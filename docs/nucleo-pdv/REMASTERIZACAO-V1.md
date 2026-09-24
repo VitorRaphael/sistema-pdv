@@ -9,7 +9,7 @@
 > É um documento **vivo e sequencial**: cada fase tem checkbox, critério de
 > pronto e como validar. Marque `[x]` só depois de a suíte de testes passar.
 > Status geral e escopo do produto continuam em [`TODO.md`](TODO.md) e
-> [`docs/arquitetura.md`](docs/arquitetura.md).
+> [`arquitetura.md`](arquitetura.md).
 >
 > **Para leitura não técnica:** o **§10** conta esta mesma remasterização em
 > português de balcão — o que o programa ganhou, sem jargão. É por onde começar

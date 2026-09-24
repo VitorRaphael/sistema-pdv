@@ -4,7 +4,7 @@
 > concluídas, guardados só como registro de por que certas decisões foram
 > tomadas. Não use nenhum deles como referência para mexer no código.
 
-Arquivados em 2026-09-06, na Fase 0 da [Remasterização da Versão 1.0](../../REMASTERIZACAO-V1.md).
+Arquivados em 2026-09-06, na Fase 0 da [Remasterização da Versão 1.0](../REMASTERIZACAO-V1.md).
 
 Motivo: a auditoria (§3.12 da Remasterização) constatou que os cinco arquivos
 abaixo, ~1.004 linhas no total, descrevem uma tela de login que **não existe
@@ -23,5 +23,5 @@ convida a uma "limpeza" que quebra o app.
 **A referência viva é:**
 
 - [`docs/arquitetura.md`](../arquitetura.md) — escopo, regras de negócio e stack
-- [`TODO.md`](../../TODO.md) — plano de implementação por fases
-- [`REMASTERIZACAO-V1.md`](../../REMASTERIZACAO-V1.md) — a faxina final antes da produção
+- [`TODO.md`](../TODO.md) — plano de implementação por fases
+- [`REMASTERIZACAO-V1.md`](../REMASTERIZACAO-V1.md) — a faxina final antes da produção

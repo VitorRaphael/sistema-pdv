@@ -1,6 +1,6 @@
 # Plano de Implementação — Gestor Comercial Python
 
-> Progresso da V1. Marcar `[x]` conforme cada etapa for concluída e testada. Detalhes de regras/escopo em [`docs/arquitetura.md`](docs/arquitetura.md).
+> Progresso da V1. Marcar `[x]` conforme cada etapa for concluída e testada. Detalhes de regras/escopo em [`arquitetura.md`](arquitetura.md).
 
 > **2026-09-06 — Remasterização da V1.0 CONCLUÍDA.** A faxina final antes da
 > produção (memória, integridade de dados, duplicação, código morto) tem plano
@@ -133,11 +133,11 @@
 
 ## Fase 5 — Empacotamento e Testes de Homologação
 - [x] `packaging/build.spec` (PyInstaller) — build local validado (migrations + seed + QSS rodando dentro do .exe)
-- [ ] Gerar `.exe` e testar em máquina limpa (sem Python instalado) — roteiro em [`docs/checklist-maquina-limpa.md`](docs/checklist-maquina-limpa.md)
+- [ ] Gerar `.exe` e testar em máquina limpa (sem Python instalado) — roteiro em [`checklist-maquina-limpa.md`](checklist-maquina-limpa.md)
 - [x] Simular quedas de energia / fechamento forçado — checar integridade do SQLite — automatizado em `tests/integration/test_resiliencia_queda_energia.py` (mata o processo de verdade no meio da escrita; confirma rollback automático sem commit e persistência com commit)
 - [x] Testes de estresse: inputs inválidos, digitação errada, dupla submissão — coberto pela suíte de services (PIN errado, quantidade 0/negativa, cancelar sem PIN de gerente, fechar sem pagamento, e o novo `test_confirmar_pagamento_duas_vezes_seguidas_e_bloqueado`)
 - [x] Ícone `.ico` do app (`resources/icons/app.ico`, gerado por `packaging/gerar_icone.py`) + `icon=` no `build.spec` e instalador (`packaging/instalador.iss`, Inno Setup) que cria atalho no Menu Iniciar/Desktop — 2026-09-01
-- [ ] Gerar em máquina limpa de verdade na loja do pai do Vitor (levar `packaging/output/GestorComercial-Setup.exe` no pendrive) e rodar o roteiro de [`docs/checklist-maquina-limpa.md`](docs/checklist-maquina-limpa.md)
+- [ ] Gerar em máquina limpa de verdade na loja do pai do Vitor (levar `packaging/output/GestorComercial-Setup.exe` no pendrive) e rodar o roteiro de [`checklist-maquina-limpa.md`](checklist-maquina-limpa.md)
 - [ ] Validação final com o pai antes de ir para produção real
 
 ## Backlog (V2/V3 — não iniciar antes da V1 estar em produção)
