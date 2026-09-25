@@ -192,6 +192,17 @@ def main() -> int:
             ponte = PonteDoServidor()
             servidor = subir_servidor(avisar_pedido=ponte.notificar)
 
+            # O espelho da nuvem (V2 Fase 3), pelas mesmas regras do servidor
+            # acima: thread própria, `Session` própria, e nunca impede o PDV de
+            # abrir. Máquina sem `nuvem.json` — que é toda máquina que não seja
+            # a do dono — recebe `None` e não fica sabendo de nada. Nenhuma
+            # referência é guardada de propósito: o worker é `daemon` e morre
+            # com o processo (ver `nuvem/worker.py`), e `encerrar()` só
+            # atrasaria o fechamento da janela.
+            from gestor_comercial.nuvem.ligacao import ligar as ligar_espelho
+
+            ligar_espelho()
+
             janela = MainWindow(
                 auth_service,
                 comanda_service,

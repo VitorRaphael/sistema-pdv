@@ -28,6 +28,14 @@ dependencies = [
     # uma roda extra para o PyInstaller empacotar.
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    # O espelho para o Firestore (V2 Fase 3) — só a assinatura da service
+    # account. O SDK `firebase-admin` puxaria `google-cloud-firestore`, `grpcio`
+    # e `protobuf` (dezenas de MB no `.exe` e metadados extras para o
+    # PyInstaller); como o espelho faz UM gesto, que é um `PATCH` HTTP, o
+    # cliente fala a API REST por `urllib` e o que entra aqui é só o que assina
+    # o token. Ver `nuvem/firestore.py`. O PDV abre igual sem ele instalado:
+    # `nuvem/firestore.abrir()` devolve `None` e registra no log.
+    "google-auth>=2.30",
 ]
 
 [project.scripts]

@@ -192,6 +192,84 @@ with UnitOfWork() as uow:
         f"{recuada} pendente(s) antes da thread",
     )
 
+# 8. O cliente de VERDADE (REST + urllib), contra um Firestore de mentira.
+#
+# A suíte já exercita o `ClienteFirestore` com transporte dublê e com socket;
+# o que só esta bancada prova é o encontro das duas metades: o documento que o
+# coletor montou a partir de uma venda de verdade, do banco de arquivo, saindo
+# pela fiação real do `urllib` no formato tipado que o Google aceita. Um erro
+# de conversão aqui é o tipo de coisa que passaria em tudo e só apareceria no
+# dia em que o dono abrisse o dashboard.
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from gestor_comercial.nuvem.firestore import ClienteFirestore, TransporteDoGoogle
+
+recebidos: list[tuple[str, dict]] = []
+
+
+class _FirestoreDeMentira(BaseHTTPRequestHandler):
+    def do_PATCH(self):  # noqa: N802 — nome exigido pelo BaseHTTPRequestHandler
+        tamanho = int(self.headers.get("Content-Length") or 0)
+        recebidos.append((self.path, json.loads(self.rfile.read(tamanho) or b"{}")))
+        corpo = b"{}"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def log_message(self, *_):
+        pass
+
+
+class _CredencialDeMentira:
+    """A superfície que o transporte usa do `google-auth`, sem chave nenhuma."""
+
+    valid = True
+
+    def apply(self, cabecalhos):
+        cabecalhos["Authorization"] = "Bearer fumaca"
+
+    def refresh(self, _pedido):
+        pass
+
+
+servidor_falso = HTTPServer(("127.0.0.1", 0), _FirestoreDeMentira)
+threading.Thread(target=servidor_falso.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{servidor_falso.server_address[1]}"
+
+with UnitOfWork() as uow:
+    linha = uow.fila_nuvem.buscar(TipoDeEnvio.VENDA, ultima.id)
+    documento = json.loads(linha.documento)
+
+ClienteFirestore("turing-fumaca", TransporteDoGoogle(_CredencialDeMentira()), base=base).enviar(
+    VENDAS, f"venda-{ultima.id}", documento
+)
+servidor_falso.shutdown()
+servidor_falso.server_close()
+
+caminho, corpo = recebidos[0] if recebidos else ("", {})
+conferir(
+    "o cliente REST bateu na URL do id derivado",
+    caminho == (
+        f"/v1/projects/turing-fumaca/databases/(default)/documents/{VENDAS}/venda-{ultima.id}"
+    ),
+    caminho,
+)
+campos = corpo.get("fields", {})
+conferir(
+    "e o documento subiu no formato tipado do Firestore",
+    campos.get("valor_total") == {"stringValue": documento["valor_total"]},
+    str(campos.get("valor_total")),
+)
+conferir(
+    "com o id inteiro como texto e nenhum campo virando float",
+    campos.get("id") == {"integerValue": str(documento["id"])}
+    and not any("doubleValue" in valor for valor in campos.values()),
+    str(campos.get("id")),
+)
+
 print()
 print("PASTA DESCARTÁVEL:", PASTA)
 print("RESULTADO:", "TUDO VERDE" if not falhas else f"{len(falhas)} FALHAS: {falhas}")

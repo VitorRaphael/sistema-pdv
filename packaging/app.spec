@@ -108,6 +108,14 @@ a = Analysis(
         "uvicorn.protocols.http.h11_impl",
         "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan.on",
+        # O espelho da nuvem (V2 Fase 3). `google.oauth2.service_account` é
+        # importado dentro de `nuvem/firestore.abrir()`, de propósito (a suíte
+        # roda sem o pacote), e `google` é um pacote de NAMESPACE — o tipo de
+        # coisa que a análise estática às vezes segue e às vezes não. Listado à
+        # mão, o `.exe` não depende dessa sorte; sem ele, a nuvem desligaria
+        # calada só na máquina do dono.
+        "google.oauth2.service_account",
+        "google.auth.crypt",
     ],
     hookspath=[],
     hooksconfig={},

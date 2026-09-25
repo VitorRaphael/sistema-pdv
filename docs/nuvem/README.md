@@ -1,9 +1,9 @@
 # Nuvem — intenção e limites
 
-> Parte do [[Projeto Turing]]. **A metade local da Fase 3 está implementada**
-> desde 2026-09-25: a fila durável, a varredura, os documentos e o worker. O
-> que ainda não existe é o cliente do Firebase de verdade — ver
-> "O que falta" no fim.
+> Parte do [[Projeto Turing]]. **A Fase 3 está implementada** desde
+> 2026-09-25: a fila durável, a varredura, os documentos, o worker, o cliente
+> do Firestore e a ligação no boot. O que falta não é código — é o projeto no
+> console do Google, em [[docs/nuvem/configurar-firebase]].
 
 ## O que a nuvem é
 
@@ -54,7 +54,10 @@ de caixa.
 | Documentos | `nuvem/documentos.py` | Entidade → o retrato que sobe. Dinheiro em texto, nomes escritos. |
 | Varredura | `nuvem/coletor.py` | Acha o que terminou e ainda não tem linha na fila. |
 | Cliente | `nuvem/cliente.py` | A fronteira com o Firebase: uma interface e os dublês da suíte. |
+| Firestore | `nuvem/firestore.py` | O cliente de verdade: REST por `urllib`, token pelo `google-auth`. |
+| Configuração | `nuvem/credenciais.py` | Onde a chave mora — na pasta de dados, fora do repo e do `.exe`. |
 | Worker | `nuvem/worker.py` | `EspelhoDaNuvem` (um ciclo, testável) e `WorkerDaNuvem` (a thread). |
+| Ligação | `nuvem/ligacao.py` | A única linha que o `main.py` conhece sobre a nuvem. |
 
 O ciclo é **varre → envia o lote → dorme**, e as duas metades são separadas de
 propósito: a varredura fala com o SQLite e não com a rede, e o envio fala com a
@@ -97,12 +100,15 @@ tira uma comanda de lá. Se um dia isso mudar,
 
 ## O que falta
 
-- **O `ClienteFirestore`.** Um projeto no console do Firebase, uma service
-  account, `firebase-admin` no `pyproject.toml`, e uma classe com um método
-  `enviar` — nada mais do resto muda, e os testes seguem rodando sem rede.
-- **Onde ficam as credenciais** na máquina do pai, e como elas não vão parar no
-  repositório nem no `.exe`.
-- **Ligar o worker no boot** (`main.py`), como o servidor da Fase 1 é ligado.
-  Hoje ele sobe por quem o chamar; `subir(None, ...)` devolve `None` sem
-  reclamar, que é o caso normal enquanto a nuvem não existe.
+- **O projeto no console do Firebase** — projeto, Firestore, service account e
+  regras. Passo a passo em [[docs/nuvem/configurar-firebase]]. Até lá o espelho
+  fica desligado dizendo o motivo no `gestor.log`, e nenhuma venda subiu de
+  verdade.
+- **O `.exe` gerado de novo**, com os `hiddenimports` que o `app.spec` já
+  lista.
 - **A coleção `metricas`**, junto com as telas da Fase 4.
+
+O que **não** falta mais: o `ClienteFirestore` (REST, sem SDK — o porquê está
+em `nuvem/firestore.py` e em `docs/V2.md`), o lugar da credencial
+(`nuvem/credenciais.py`) e o worker ligado no boot (`nuvem/ligacao.py`, chamado
+pelo `main.py`).
