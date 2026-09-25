@@ -1,19 +1,26 @@
 # Nuvem — intenção e limites
 
-> Parte do [[Projeto Turing]]. **Nada implementado ainda** (V2 Fase 3).
-> Esta pasta existe para que a decisão de fronteira fique registrada antes do
-> código, e não depois.
+> Parte do [[Projeto Turing]]. **A metade local da Fase 3 está implementada**
+> desde 2026-09-25: a fila durável, a varredura, os documentos e o worker. O
+> que ainda não existe é o cliente do Firebase de verdade — ver
+> "O que falta" no fim.
 
 ## O que a nuvem é
 
-Um **espelho de mão única** do que já terminou. O `CloudSyncWorker`, uma thread
-de fundo do Núcleo, detecta conexão e envia ao Firebase Firestore:
+Um **espelho de mão única** do que já terminou. O worker, uma thread de fundo
+do Núcleo, envia ao Firebase Firestore:
 
-- `restaurantes/{id}/vendas` — vendas fechadas
+- `restaurantes/{id}/vendas` — vendas fechadas (e canceladas, marcadas)
 - `restaurantes/{id}/turnos` — aberturas e fechamentos de caixa
-- `restaurantes/{id}/metricas` — agregados prontos, para o dashboard não somar em campo
+- `restaurantes/{id}/movimentos` — sangria, reforço, despesa, consumo de funcionário
 
 Autenticação centralizada do dono pelo Firebase Auth.
+
+> A coleção `metricas` (agregados prontos) estava prevista aqui e **não** foi
+> feita: montar agregado antes de o dashboard existir é inventar a pergunta
+> junto com a resposta. Ela entra na Fase 4, quando as telas do dono disserem
+> quais números precisam vir somados. Os três espelhos acima têm tudo que um
+> agregado desses precisaria.
 
 ## O que a nuvem não é
 
@@ -27,7 +34,10 @@ duas verdades sobre o mesmo dinheiro.
 
 **Não escreve de volta.** O app do dono, em modo nuvem, só lê. Quando ele quer
 operar (lançar um pedido), o app chaveia para a **API local** e vira mais um
-atendente — o mesmo contrato de [[docs/mobile/contrato-da-api]].
+atendente — o mesmo contrato de [[docs/mobile/contrato-da-api]]. É por isso que
+`ClienteDaNuvem` tem `enviar` e não tem `ler`: um método de leitura convidaria,
+meses depois, alguém a consultar o Firestore no caminho de uma operação de
+caixa.
 
 ## A regra que decide tudo aqui
 
@@ -35,3 +45,64 @@ atendente — o mesmo contrato de [[docs/mobile/contrato-da-api]].
 resolve por ela: fila local durável, envio idempotente por id, falha de rede que
 nunca vira erro de venda, e nenhuma leitura de nuvem no caminho de uma operação
 de caixa.
+
+## Como está feito
+
+| Peça | Onde | O que faz |
+|---|---|---|
+| Fila | `domain/fila_nuvem.py`, `repository/fila_nuvem_repository.py` | A tabela `fila_nuvem_pendente`: o que terminou e ainda não subiu. |
+| Documentos | `nuvem/documentos.py` | Entidade → o retrato que sobe. Dinheiro em texto, nomes escritos. |
+| Varredura | `nuvem/coletor.py` | Acha o que terminou e ainda não tem linha na fila. |
+| Cliente | `nuvem/cliente.py` | A fronteira com o Firebase: uma interface e os dublês da suíte. |
+| Worker | `nuvem/worker.py` | `EspelhoDaNuvem` (um ciclo, testável) e `WorkerDaNuvem` (a thread). |
+
+O ciclo é **varre → envia o lote → dorme**, e as duas metades são separadas de
+propósito: a varredura fala com o SQLite e não com a rede, e o envio fala com a
+rede com a transação do banco já fechada.
+
+### As quatro decisões
+
+**1. Varredura, não gancho no service.** A alternativa era chamar
+`enfileirar()` dentro de `PagamentoService.registrar`. Recusada: acopla o
+caminho do dinheiro à Fase 3 (hoje é barato; daqui a um ano alguém acrescenta
+uma validação ali e a venda passa a poder falhar por causa do espelho), só
+pegaria o futuro (as vendas já fechadas nunca subiriam) e não se autocorrige
+(um gancho que falhou deixou aquela venda fora do espelho para sempre). A
+varredura reencontra na passada seguinte.
+
+**2. A linha não é apagada quando sobe — ganha `enviado_em`.** É o que torna o
+espelho idempotente sem transação distribuída: a varredura só enfileira o par
+(`tipo`, `entidade_id`) que ainda não está lá, e quem recusa o duplicado é a
+chave única do banco, não um `if`. Apagar faria a varredura seguinte
+reenfileirar a mesma venda, para sempre.
+
+**3. O id do documento é derivado, não sorteado** (`venda-17`). Um envio que
+deu certo mas cuja resposta se perdeu no Wi-Fi duplicaria a venda no dashboard
+— e o dono veria o faturamento do sábado maior do que foi. Com id derivado, o
+reenvio sobrescreve o mesmo documento.
+
+**4. Desistir nunca é apagar.** O documento que o Firestore recusa por formato
+para de ser tentado ao bater o teto, mas continua **pendente e contável**
+(`contar_desistidas`), esperando alguém consertar a causa e chamar
+`reabilitar_desistidas`. A causa costuma ser externa — credencial trocada,
+regra do Firestore mais apertada — e some quando alguém a conserta.
+
+### A premissa que sustenta o retrato
+
+A fila guarda o documento montado, e não o id, pelo mesmo motivo da fila de
+impressão: remontar dias depois pegaria preço novo e item cancelado depois. Isso
+só é seguro porque **`FECHADA` e `CANCELADA` são terminais** — nenhum service
+tira uma comanda de lá. Se um dia isso mudar,
+`test_fechada_e_cancelada_sao_terminais` quebra e aponta para cá.
+
+## O que falta
+
+- **O `ClienteFirestore`.** Um projeto no console do Firebase, uma service
+  account, `firebase-admin` no `pyproject.toml`, e uma classe com um método
+  `enviar` — nada mais do resto muda, e os testes seguem rodando sem rede.
+- **Onde ficam as credenciais** na máquina do pai, e como elas não vão parar no
+  repositório nem no `.exe`.
+- **Ligar o worker no boot** (`main.py`), como o servidor da Fase 1 é ligado.
+  Hoje ele sobe por quem o chamar; `subir(None, ...)` devolve `None` sem
+  reclamar, que é o caso normal enquanto a nuvem não existe.
+- **A coleção `metricas`**, junto com as telas da Fase 4.

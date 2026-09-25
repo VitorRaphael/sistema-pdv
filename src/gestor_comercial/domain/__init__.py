@@ -4,6 +4,7 @@ from gestor_comercial.domain.combo_item import ComboItem
 from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.consumo_sessao_assinatura import ConsumoSessaoAssinatura
 from gestor_comercial.domain.fila_impressao import ItemFilaImpressao
+from gestor_comercial.domain.fila_nuvem import ItemFilaNuvem
 from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.impressora import Impressora
 from gestor_comercial.domain.item_comanda import ItemComanda
@@ -25,6 +26,7 @@ __all__ = [
     "ConsumoSessaoAssinatura",
     "Funcionario",
     "ItemFilaImpressao",
+    "ItemFilaNuvem",
     "Impressora",
     "ItemComanda",
     "LojaConfig",

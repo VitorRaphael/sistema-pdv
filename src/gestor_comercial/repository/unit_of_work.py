@@ -13,6 +13,7 @@ from gestor_comercial.repository.consumo_sessao_assinatura_repository import (
     ConsumoSessaoAssinaturaRepository,
 )
 from gestor_comercial.repository.fila_impressao_repository import FilaImpressaoRepository
+from gestor_comercial.repository.fila_nuvem_repository import FilaNuvemRepository
 from gestor_comercial.repository.funcionario_repository import FuncionarioRepository
 from gestor_comercial.repository.impressora_repository import ImpressoraRepository
 from gestor_comercial.repository.item_comanda_repository import ItemComandaRepository
@@ -60,6 +61,7 @@ class UnitOfWork:
         self.assinaturas_consumo = ConsumoSessaoAssinaturaRepository(self.session)
         self.impressoras = ImpressoraRepository(self.session)
         self.fila_impressao = FilaImpressaoRepository(self.session)
+        self.fila_nuvem = FilaNuvemRepository(self.session)
         self.loja_config = LojaConfigRepository(self.session)
         self.preferencias = PreferenciaRepository(self.session)
 
