@@ -21,6 +21,13 @@ dependencies = [
     # propósito: são extras opcionais do python-escpos e só entram quando a
     # impressora física chegar e o cabo dela for conhecido.
     "pywin32>=306; sys_platform == 'win32'",
+    # O servidor da rede local para o app do atendente (V2 Fase 1). `uvicorn`
+    # sem `[standard]` de propósito: os extras dele (uvloop, httptools,
+    # watchfiles) são para servidor de internet sob carga, e aqui é um celular
+    # numa Wi-Fi de food truck — cada um deles seria peso a mais no `.exe` e
+    # uma roda extra para o PyInstaller empacotar.
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
 ]
 
 [project.scripts]
@@ -30,6 +37,10 @@ gestor-comercial = "gestor_comercial.main:main"
 dev = [
     "pytest>=8.3",
     "pyinstaller>=6.10",
+    # Cliente HTTP dos testes da API: o `TestClient` do FastAPI é feito em cima
+    # dele, e `test_servidor_local.py` o usa direto para bater no uvicorn de
+    # verdade, com socket e tudo.
+    "httpx>=0.27",
 ]
 
 [tool.setuptools.packages.find]

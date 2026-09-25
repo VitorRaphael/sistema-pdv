@@ -1,0 +1,85 @@
+"""A seção "Atendimento pelo Celular" de Configurações — V2 Fase 1.
+
+Cobre os três estados que o cartão sabe mostrar (sem servidor, sem token,
+pareado) e o conteúdo do QR, que é contrato publicado: o texto dentro do código
+é o que o app do atendente vai analisar, e mudá-lo sem mexer em
+`docs/mobile/contrato-da-api.md` quebra o celular em campo.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from gestor_comercial.services.pareamento_service import PareamentoService
+from gestor_comercial.ui.widgets.pareamento_card import (
+    TEXTO_PAREADO,
+    TEXTO_SEM_PAREAMENTO,
+    TEXTO_SEM_SERVIDOR,
+    CartaoDePareamento,
+    url_de_pareamento,
+)
+
+URL_DE_TESTE = "http://192.168.0.12:8000"
+
+
+@pytest.fixture
+def pareamento(uow):
+    return PareamentoService(uow)
+
+
+def test_o_qr_carrega_o_endereco_e_o_token_do_contrato():
+    conteudo = url_de_pareamento(URL_DE_TESTE, "abc123")
+
+    assert conteudo == "gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=abc123"
+
+
+def test_sem_servidor_a_tela_explica_e_desliga_os_botoes(qapp, pareamento):
+    cartao = CartaoDePareamento(pareamento, url_do_servidor=None)
+
+    assert cartao._descricao.text() == TEXTO_SEM_SERVIDOR
+    assert not cartao._botao_gerar.isEnabled()
+    assert not cartao._botao_revogar.isEnabled()
+
+
+def test_sem_token_convida_a_gerar_e_nao_deixa_revogar(qapp, pareamento):
+    cartao = CartaoDePareamento(pareamento, URL_DE_TESTE)
+
+    assert cartao._descricao.text() == TEXTO_SEM_PAREAMENTO
+    assert cartao._botao_gerar.isEnabled()
+    assert not cartao._botao_revogar.isEnabled()
+    assert cartao._qr.pixmap().isNull()
+
+
+def test_gerar_desenha_o_qr_e_mostra_o_endereco(qapp, pareamento):
+    cartao = CartaoDePareamento(pareamento, URL_DE_TESTE)
+
+    cartao._botao_gerar.click()
+
+    assert cartao._descricao.text() == TEXTO_PAREADO
+    assert not cartao._qr.pixmap().isNull()
+    # O endereço fica legível e selecionável: quando a câmera não lê, ele é
+    # digitado à mão no app.
+    assert cartao._endereco.text() == URL_DE_TESTE
+    assert pareamento.token_atual() is not None
+
+
+def test_gerar_de_novo_troca_o_token(qapp, pareamento):
+    """A ferramenta de quando um celular some: o QR novo desparea o antigo."""
+    cartao = CartaoDePareamento(pareamento, URL_DE_TESTE)
+    cartao._botao_gerar.click()
+    primeiro = pareamento.token_atual()
+
+    cartao._botao_gerar.click()
+
+    assert pareamento.token_atual() != primeiro
+
+
+def test_revogar_apaga_o_qr_e_volta_ao_convite(qapp, pareamento):
+    cartao = CartaoDePareamento(pareamento, URL_DE_TESTE)
+    cartao._botao_gerar.click()
+
+    cartao._botao_revogar.click()
+
+    assert pareamento.token_atual() is None
+    assert cartao._descricao.text() == TEXTO_SEM_PAREAMENTO
+    assert cartao._qr.pixmap().isNull()

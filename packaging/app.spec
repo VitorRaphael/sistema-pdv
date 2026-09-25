@@ -99,6 +99,15 @@ a = Analysis(
         "escpos.printer",
         "win32print",
         "win32ui",
+        # O servidor da rede local (V2 Fase 1). O uvicorn resolve estes três
+        # por NOME em runtime, a partir da `Config` — não há `import` deles em
+        # lugar nenhum do código, então a análise estática do PyInstaller não os
+        # vê e o `.exe` sobe sem servidor, falhando só na máquina do pai do
+        # Vitor. É a mesma armadilha do `escpos.printer` logo acima.
+        "uvicorn.loops.asyncio",
+        "uvicorn.protocols.http.h11_impl",
+        "uvicorn.protocols.websockets.auto",
+        "uvicorn.lifespan.on",
     ],
     hookspath=[],
     hooksconfig={},

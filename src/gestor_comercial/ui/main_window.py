@@ -88,6 +88,7 @@ class MainWindow(QMainWindow):
         pagamento_service: PagamentoService,
         impressao_service: ImpressaoService,
         funcionario_service: FuncionarioService,
+        url_do_servidor: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -96,6 +97,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1024, 640)
 
         self._auth = auth_service
+        # O endereço do servidor da rede local (V2 Fase 1), ou `None` se ele não
+        # subiu. Guardado no `self` porque quem monta as páginas é
+        # `_montar_shell`, e só a tela de Configurações precisa dele.
+        self._url_do_servidor = url_do_servidor
         self._caixa_service = caixa_service
         self._pagamentos = pagamento_service
         self._impressao = impressao_service
@@ -169,7 +174,7 @@ class MainWindow(QMainWindow):
         self._relatorios_view = RelatoriosView(
             caixa_service, auth_service, self._impressao, self._funcionarios
         )
-        self._configuracoes_view = ConfiguracoesView(auth_service)
+        self._configuracoes_view = ConfiguracoesView(auth_service, self._url_do_servidor)
 
         self._loja_hub_view = LojaHubView()
         self._loja_hub_view.destino_selecionado.connect(self._navegar_agora)

@@ -1,0 +1,212 @@
+"""A seção "Atendimento pelo Celular" de Configurações — V2 Fase 1.
+
+É por esta tela que o celular do garçom entra na rede do caixa: ela mostra um
+QR com o endereço do PDV e o token, o app lê uma vez e guarda. O mesmo botão
+que gera o QR é a ferramenta de quando um aparelho some — gerar de novo
+invalida o anterior (ver `PareamentoService`).
+
+O QR é desenhado aqui, na hora, e não guardado como arquivo: o endereço muda
+quando o roteador dá outro IP à máquina, e um `.png` no disco seria um QR
+desatualizado esperando para parear o garçom com um endereço que não existe
+mais. O `qrcode` já está no projeto — veio com o `python-escpos`.
+
+Esta é a única peça da Fase 1 que conhece Qt; tudo abaixo dela (`api/`) é
+servidor puro, e essa cerca está explicada em `api/__init__.py`.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from gestor_comercial.core.resilience import logger_do_app
+from gestor_comercial.services.pareamento_service import PareamentoService
+
+# O esquema que o app registra no celular. Quem lê o QR sem o app instalado vê
+# um texto que não abre nada — de propósito: um `http://` aqui faria o
+# navegador do cliente curioso abrir a API do caixa.
+ESQUEMA = "gestorcomercial://parear"
+
+# Lado do QR na tela, em pixels. 220 é o que uma câmera de celular simples lê a
+# um palmo de distância sem precisar focar duas vezes.
+LADO_DO_QR = 220
+
+TEXTO_SEM_SERVIDOR = (
+    "O servidor da rede local não está no ar, então o celular não tem como "
+    "falar com o caixa agora. O PDV continua funcionando normalmente. "
+    "Feche e abra o programa para tentar de novo."
+)
+
+TEXTO_SEM_PAREAMENTO = (
+    "Gere o código para parear o celular do atendente. Ele lê o QR uma vez e "
+    "guarda — não precisa repetir a cada turno."
+)
+
+TEXTO_PAREADO = (
+    "Aponte a câmera do celular do atendente para o código. Gerar um código "
+    "novo desconecta os aparelhos que já estavam pareados."
+)
+
+
+def url_de_pareamento(url_do_servidor: str, token: str) -> str:
+    """O conteúdo do QR, exatamente como `docs/mobile/contrato-da-api.md` publica.
+
+    Função e não método para o teste poder conferir o texto do QR sem abrir
+    janela nenhuma — e para o dia em que o pareamento também chegar por outro
+    caminho (link colado, por exemplo).
+    """
+    return f"{ESQUEMA}?v=1&url={url_do_servidor}&token={token}"
+
+
+def _pixmap_do_qr(conteudo: str, lado: int = LADO_DO_QR) -> QPixmap | None:
+    """Desenha o QR. `None` se o `qrcode` não estiver disponível.
+
+    Degrada em vez de estourar, pelo mesmo contrato de `hardware/impressora_escpos.py`:
+    uma dependência ausente tira o QR da tela, não a tela do ar — e o endereço
+    continua escrito embaixo, para digitar à mão.
+    """
+    try:
+        import qrcode
+    except ImportError:  # pragma: no cover - o pacote vem com o python-escpos
+        logger_do_app().warning("Pacote `qrcode` ausente: a tela mostra só o endereço")
+        return None
+
+    imagem = qrcode.make(conteudo).convert("RGB")
+    qimage = QImage(
+        imagem.tobytes("raw", "RGB"),
+        imagem.width,
+        imagem.height,
+        imagem.width * 3,
+        QImage.Format.Format_RGB888,
+    # `.copy()` obrigatório: a `QImage` acima aponta para o buffer temporário do
+    # `tobytes()`, que o Python libera assim que esta linha termina. Sem a
+    # cópia, o pixmap mostra lixo — ou derruba o processo.
+    ).copy()
+    return QPixmap.fromImage(qimage).scaled(
+        lado,
+        lado,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        # `FastTransformation` e não `Smooth`: suavizar borra a borda dos
+        # quadradinhos e é exatamente o que faz a câmera falhar na leitura.
+        Qt.TransformationMode.FastTransformation,
+    )
+
+
+class CartaoDePareamento(QWidget):
+    """A seção inteira: título, QR, endereço e os botões de gerar/revogar."""
+
+    def __init__(
+        self,
+        pareamento: PareamentoService,
+        url_do_servidor: str | None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._pareamento = pareamento
+        # `None` quando o servidor não subiu (porta ocupada, por exemplo). A
+        # tela precisa saber a diferença entre "ninguém pareou ainda" e "não há
+        # servidor para parear com".
+        self._url_do_servidor = url_do_servidor
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        secao_titulo = QLabel("ATENDIMENTO PELO CELULAR")
+        secao_titulo.setObjectName("configSecaoTitulo")
+        layout.addWidget(secao_titulo)
+
+        cartao = QFrame()
+        cartao.setObjectName("configCard")
+        cartao_layout = QVBoxLayout(cartao)
+        cartao_layout.setContentsMargins(20, 20, 20, 20)
+        cartao_layout.setSpacing(4)
+
+        self._descricao = QLabel("")
+        self._descricao.setProperty("variante", "fraco")
+        self._descricao.setWordWrap(True)
+        cartao_layout.addWidget(self._descricao)
+        cartao_layout.addSpacing(12)
+
+        self._qr = QLabel("")
+        self._qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cartao_layout.addWidget(self._qr)
+
+        self._endereco = QLabel("")
+        self._endereco.setProperty("variante", "fraco")
+        self._endereco.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Selecionável com o mouse: quando a câmera não lê (luz ruim, tela
+        # suja), o endereço é digitado à mão no app.
+        self._endereco.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        cartao_layout.addWidget(self._endereco)
+        cartao_layout.addSpacing(12)
+
+        linha = QHBoxLayout()
+        linha.setSpacing(10)
+        linha.addStretch()
+
+        self._botao_revogar = QPushButton("Desconectar celulares")
+        self._botao_revogar.setProperty("variante", "secundario")
+        self._botao_revogar.clicked.connect(self._revogar)
+        linha.addWidget(self._botao_revogar)
+
+        self._botao_gerar = QPushButton("Gerar código")
+        self._botao_gerar.clicked.connect(self._gerar)
+        linha.addWidget(self._botao_gerar)
+        cartao_layout.addLayout(linha)
+
+        layout.addWidget(cartao)
+        self.atualizar()
+
+    def atualizar(self) -> None:
+        """Redesenha a seção a partir do estado real (servidor + token gravado).
+
+        Chamada no boot e depois de cada clique, e não um `if` espalhado por
+        três handlers: o estado tem três formas (sem servidor, sem token,
+        pareado) e é uma função só que decide como cada uma aparece.
+        """
+        if self._url_do_servidor is None:
+            self._descricao.setText(TEXTO_SEM_SERVIDOR)
+            self._qr.clear()
+            self._endereco.setText("")
+            self._botao_gerar.setEnabled(False)
+            self._botao_revogar.setEnabled(False)
+            return
+
+        self._botao_gerar.setEnabled(True)
+        token = self._pareamento.token_atual()
+        self._botao_revogar.setEnabled(token is not None)
+
+        if token is None:
+            self._descricao.setText(TEXTO_SEM_PAREAMENTO)
+            self._qr.clear()
+            self._endereco.setText("")
+            self._botao_gerar.setText("Gerar código")
+            return
+
+        self._descricao.setText(TEXTO_PAREADO)
+        self._botao_gerar.setText("Gerar código novo")
+        self._endereco.setText(self._url_do_servidor)
+        pixmap = _pixmap_do_qr(url_de_pareamento(self._url_do_servidor, token))
+        if pixmap is None:
+            # Sem o `qrcode`: o endereço acima continua na tela, e é por ele que
+            # o pareamento é feito à mão.
+            self._qr.setText("(não foi possível desenhar o código)")
+        else:
+            self._qr.setPixmap(pixmap)
+
+    def _gerar(self) -> None:
+        self._pareamento.gerar()
+        self.atualizar()
+
+    def _revogar(self) -> None:
+        self._pareamento.revogar()
+        self.atualizar()

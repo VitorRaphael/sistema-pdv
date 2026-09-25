@@ -95,8 +95,17 @@ _COLUNA_BOTAO = 2
 class ConfiguracoesView(QWidget):
     """Central de preferências do app: tema e Senhas e Acesso da loja."""
 
-    def __init__(self, auth_service: AuthService, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        auth_service: AuthService,
+        url_do_servidor: str | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
+        # O endereço do servidor da rede local (V2 Fase 1), ou `None` se ele
+        # não subiu. Só a seção de pareamento usa isto; o resto da tela não
+        # sabe que existe servidor nenhum.
+        self._url_do_servidor = url_do_servidor
         self._loja_config: LojaConfigService = auth_service.loja_config
         # A Session do app, e não o engine global do módulo `base`: mantém o
         # backup preso ao mesmo banco que a tela está usando.
@@ -151,6 +160,8 @@ class ConfiguracoesView(QWidget):
         layout.addWidget(self._montar_card_senhas())
         layout.addSpacing(20)
         layout.addWidget(self._montar_card_backup())
+        layout.addSpacing(20)
+        layout.addWidget(self._montar_card_pareamento())
 
         layout.addStretch()
 
@@ -403,6 +414,24 @@ class ConfiguracoesView(QWidget):
             return
         backup.limpar_backups_antigos(origem=self._sessao)
         self._valor_backup.setText(str(destino))
+
+    # ------------------------------------------------------------------
+    # Seção "Atendimento pelo Celular" (V2 Fase 1)
+    # ------------------------------------------------------------------
+
+    def _montar_card_pareamento(self) -> QWidget:
+        """O QR que parea o celular do garçom com este caixa.
+
+        O `PareamentoService` é montado sobre o MESMO `UnitOfWork` da tela: o
+        token gravado aqui tem que estar visível para o servidor na requisição
+        seguinte, e passa pelo commit do service.
+        """
+        from gestor_comercial.services.pareamento_service import PareamentoService
+        from gestor_comercial.ui.widgets.pareamento_card import CartaoDePareamento
+
+        return CartaoDePareamento(
+            PareamentoService(self._loja_config.uow), self._url_do_servidor
+        )
 
     # ------------------------------------------------------------------
     # Seção "Senhas e Acesso" (§3.13)

@@ -1,0 +1,151 @@
+"""Os corpos que trafegam no contrato v1 — o formato, não a regra.
+
+**Todo dinheiro é `str`.** Não é preciosismo: JSON só tem `number`, que é float,
+e `0.1 + 0.2` em float dá `0.30000000000000004`. O app do atendente nunca soma
+nada (regra 1 do contrato), e mandar string é o que torna essa regra impossível
+de quebrar por acidente — em JavaScript, `"38.00" + "2.00"` não vira 40, vira
+uma string esquisita que aparece na primeira tela de teste, em vez de um centavo
+errado que aparece seis meses depois no fechamento.
+
+A conversão mora em `_reais`, um lugar só, sobre o `dinheiro()` do Núcleo — o
+mesmo arredondamento do resto do sistema (ROUND_HALF_UP, §`services/dinheiro`).
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
+
+from gestor_comercial.services.dinheiro import dinheiro
+
+# A versão do contrato, repetida em TODA resposta (inclusive nas de erro? não:
+# só nas de sucesso, como o contrato descreve). Se o app receber um número
+# maior do que conhece, ele mostra "atualize o aplicativo" em vez de quebrar em
+# campo — é o que permite o Núcleo evoluir sem derrubar o celular do garçom no
+# meio do sábado.
+VERSAO_CONTRATO = 1
+
+
+def reais(valor: Decimal | int | str) -> str:
+    """`Decimal("38")` → `"38.00"`. Sempre duas casas, sempre texto."""
+    return f"{dinheiro(valor):.2f}"
+
+
+class RespostaBase(BaseModel):
+    versao_contrato: int = VERSAO_CONTRATO
+
+
+class Saude(RespostaBase):
+    """O ping. Única rota fora do token: o app precisa pingar ANTES de parear."""
+
+    loja: str | None = None
+    # Se `False`, o app sabe que qualquer outra rota vai devolver 401 e pode
+    # mandar o garçom procurar o QR, em vez de mostrar "erro de autenticação"
+    # para quem nunca pareou.
+    pareado: bool = False
+
+
+class SubcategoriaDoCardapio(BaseModel):
+    id: int
+    nome: str
+
+
+class CategoriaDoCardapio(BaseModel):
+    id: int
+    nome: str
+    subcategorias: list[SubcategoriaDoCardapio] = Field(default_factory=list)
+
+
+class ProdutoDoCardapio(BaseModel):
+    id: int
+    nome: str
+    preco: str
+    descricao: str | None = None
+    categoria_id: int
+    subcategoria_id: int | None = None
+    is_combo: bool = False
+
+
+class Cardapio(RespostaBase):
+    """Só o que é **vendável agora**.
+
+    Quem decide isso é `listar_produtos_para_lancamento()`, a MESMA consulta
+    que enche o "Adicionar item" do PDV — categoria ativa, subcategoria ativa,
+    produto ativo e não arquivado. Escrever a regra de novo aqui faria o
+    cardápio do celular divergir do cardápio da tela na primeira manutenção, e
+    o garçom venderia o que acabou.
+    """
+
+    categorias: list[CategoriaDoCardapio] = Field(default_factory=list)
+    produtos: list[ProdutoDoCardapio] = Field(default_factory=list)
+
+
+class MesaDoSalao(BaseModel):
+    id: int
+    numero: int
+    # "LIVRE" ou "OCUPADA" — o `.value` do enum, não o nome do membro em Python.
+    status: str
+    # A comanda em uso, quando há. É o que o app manda de volta em
+    # `POST /pedidos` para acrescentar itens ao que já está na mesa, em vez de
+    # abrir uma segunda conta para o mesmo cliente.
+    comanda_id: int | None = None
+    total: str = "0.00"
+
+
+class Mesas(RespostaBase):
+    mesas: list[MesaDoSalao] = Field(default_factory=list)
+
+
+class ItemDoPedido(BaseModel):
+    produto_id: int
+    quantidade: int
+    observacao: str | None = None
+
+
+class Pedido(BaseModel):
+    """O que o garçom mandou da mesa.
+
+    `mesa_id` e `comanda_id` são as duas portas de entrada: mesa, para abrir (ou
+    reaproveitar) a conta daquela mesa; comanda, para acrescentar a uma conta
+    que o app já conhece. Uma das duas, nunca as duas — quem recusa a
+    combinação é a rota, que tem a mensagem em português para devolver.
+
+    O `pin` é a **Senha de Login da loja**. Na Fase 1 não existe PIN por
+    funcionário (removido no §3.13, volta na Fase 1.5), e quem lançou vem do
+    `funcionario_id` — que o app escolhe numa lista e o Núcleo grava por
+    `definir_atendente`.
+    """
+
+    mesa_id: int | None = None
+    comanda_id: int | None = None
+    pin: str
+    funcionario_id: int | None = None
+    itens: list[ItemDoPedido] = Field(min_length=1)
+
+
+class ResultadoDaImpressao(BaseModel):
+    """Falha de impressão **não é erro** — ver a regra 2 do contrato.
+
+    A venda já está gravada e o cliente já pediu. Por isso isto é um campo
+    dentro do 201, e não um status 5xx: o app pinta em âmbar ("pedido
+    registrado, avise a cozinha") e **nunca** oferece "tentar de novo", porque
+    reenviar duplicaria o pedido.
+    """
+
+    sucesso: bool
+    # `True` quando o cupom que não saiu foi parar na fila de contingência do
+    # PDV, de onde o operador reimprime. `False` com `sucesso=False` significa
+    # que nem para a fila deu (categoria sem impressora configurada, por
+    # exemplo) — a `mensagem` diz qual dos dois.
+    enfileirado: bool = False
+    mensagem: str | None = None
+
+
+class PedidoAceito(RespostaBase):
+    comanda_id: int
+    # "MESA" ou "BALCAO", como o PDV chama nas telas.
+    origem: str
+    itens_lancados: int
+    total: str
+    impressao: ResultadoDaImpressao

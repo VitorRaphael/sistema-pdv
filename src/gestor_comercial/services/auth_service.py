@@ -152,6 +152,35 @@ class AuthService:
     def logout(self) -> None:
         self._usuario_logado = None
 
+    def assumir_operador_do_turno(self, usuario: Usuario) -> Usuario:
+        """Põe na sessão o operador que abriu o caixa, **sem pedir PIN**.
+
+        Existe por causa do servidor da rede local (V2 Fase 1): o pedido chega
+        do celular do garçom, e os services de venda exigem um `Usuario` na
+        sessão (`ComandaService._criar` chama `usuario_atual()` para gravar
+        `comanda.usuario_id`). Não há tela de login no celular para produzir
+        esse usuário — quem o define é o turno que está aberto no PDV, e a
+        venda lançada pelo app fica no mesmo turno que o pai do Vitor vê na
+        tela, com o mesmo nome no relatório.
+
+        Isto **não afrouxa** a autenticação: quem já autenticou, antes de
+        chegar aqui, foram o token do pareamento (header `X-Token-Atendente`)
+        e a Senha de Login da loja que vem no corpo do pedido. O PIN pulado
+        aqui é o do terminal, e o terminal já está destravado — é o turno
+        aberto que este método está lendo.
+
+        Sem `_lembrar_ultimo_operador`: o dropdown do próximo boot é sobre quem
+        senta no PDV, e o app do atendente não senta em lugar nenhum.
+
+        Cada requisição HTTP monta o seu próprio `AuthService`, sobre a sua
+        própria `Session` (ver `api/contexto.py`): esta sessão em memória morre
+        com a resposta e nunca encosta na do PDV.
+        """
+        if not usuario.ativo:
+            raise NaoAutorizadoError("O operador do turno aberto está inativo.")
+        self._usuario_logado = usuario
+        return usuario
+
     def usuario_atual(self) -> Usuario:
         if self._usuario_logado is None:
             raise NaoAutorizadoError("Nenhum usuário logado. Faça login para continuar.")

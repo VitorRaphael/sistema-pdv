@@ -173,6 +173,19 @@ def main() -> int:
             # tema grava na hora (ver `ThemeController.restaurar`).
             ThemeController.instancia().restaurar(PreferenciaService(uow))
 
+            # O servidor da rede local (V2 Fase 1), antes da janela para a tela
+            # de Configurações já nascer sabendo o endereço do QR. Ele NUNCA
+            # impede o PDV de abrir: se não subiu, `subir` devolve `None`,
+            # registra o motivo no `gestor.log` e a seção de pareamento explica
+            # ao dono que o celular não vai conectar hoje. A regra que não cai
+            # (`Projeto Turing.md`): o caixa não depende de rede.
+            #
+            # Cada requisição abre a SUA Session (ver `api/contexto.py`) — a
+            # `uow` daqui é do Qt e não atravessa thread.
+            from gestor_comercial.api.servidor import subir as subir_servidor
+
+            servidor = subir_servidor()
+
             janela = MainWindow(
                 auth_service,
                 comanda_service,
@@ -181,6 +194,7 @@ def main() -> int:
                 pagamento_service,
                 impressao_service,
                 funcionario_service,
+                url_do_servidor=servidor.url if servidor is not None else None,
             )
             janela.showMaximized()
             # Com o "Boot" lá de cima, dá no log o tempo que o Celeron leva até a
