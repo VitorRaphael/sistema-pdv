@@ -16,13 +16,20 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from gestor_comercial.api import erros, rotas
+from gestor_comercial.api.avisos import AvisarPedido, aviso_mudo
 from gestor_comercial.api.contexto import AbridorDeContexto, abrir_contexto_de_producao
 from gestor_comercial.api.schemas import VERSAO_CONTRATO
 
 TITULO = "Núcleo do Projeto Turing — API local"
 
 
-def criar_app(abrir_contexto: AbridorDeContexto = abrir_contexto_de_producao) -> FastAPI:
+def criar_app(
+    abrir_contexto: AbridorDeContexto = abrir_contexto_de_producao,
+    avisar_pedido: AvisarPedido = aviso_mudo,
+) -> FastAPI:
+    """`avisar_pedido` é o caminho de volta (ver `api/avisos.py`): quem o
+    preenche é o boot do PDV, com uma ponte do Qt. O padrão mudo é o que roda
+    na suíte de contrato e num servidor sem janela do outro lado."""
     app = FastAPI(
         title=TITULO,
         version=str(VERSAO_CONTRATO),
@@ -32,6 +39,7 @@ def criar_app(abrir_contexto: AbridorDeContexto = abrir_contexto_de_producao) ->
         redoc_url=None,
     )
     app.state.abrir_contexto = abrir_contexto
+    app.state.avisar_pedido = avisar_pedido
     erros.registrar_tratadores(app)
     app.include_router(rotas.roteador)
     return app

@@ -183,8 +183,14 @@ def main() -> int:
             # Cada requisição abre a SUA Session (ver `api/contexto.py`) — a
             # `uow` daqui é do Qt e não atravessa thread.
             from gestor_comercial.api.servidor import subir as subir_servidor
+            from gestor_comercial.ui.ponte_do_servidor import PonteDoServidor
 
-            servidor = subir_servidor()
+            # A ponte nasce AQUI, na thread do Qt: é a afinidade dela que faz
+            # o `invokeMethod` da thread do servidor cair na fila desta thread
+            # (ver `ui/ponte_do_servidor.py`). Criada antes de `subir`, porque
+            # é o `notificar` dela que o servidor guarda.
+            ponte = PonteDoServidor()
+            servidor = subir_servidor(avisar_pedido=ponte.notificar)
 
             janela = MainWindow(
                 auth_service,
@@ -195,7 +201,11 @@ def main() -> int:
                 impressao_service,
                 funcionario_service,
                 url_do_servidor=servidor.url if servidor is not None else None,
+                ponte_do_servidor=ponte,
             )
+            # Pai só depois de a janela existir: é o que mantém a ponte viva
+            # enquanto houver PDV, e a destrói junto com ele.
+            ponte.setParent(janela)
             janela.showMaximized()
             # Com o "Boot" lá de cima, dá no log o tempo que o Celeron leva até a
             # tela — e é a linha que a prova de fumaça do build espera ver.

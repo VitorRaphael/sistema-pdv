@@ -83,3 +83,38 @@ def test_revogar_apaga_o_qr_e_volta_ao_convite(qapp, pareamento):
     assert pareamento.token_atual() is None
     assert cartao._descricao.text() == TEXTO_SEM_PAREAMENTO
     assert cartao._qr.pixmap().isNull()
+
+
+# ----------------------------------------------------------------------
+# A segunda porta do pareamento (V2 Fase 2)
+# ----------------------------------------------------------------------
+
+
+def test_o_token_aparece_escrito_para_quem_nao_tem_camera(qapp, uow):
+    """Câmera negada ou quebrada não pode deixar o celular sem caminho.
+
+    O endereço já estava na tela; o código não estava em lugar nenhum fora do
+    QR, e sem ele digitar à mão não fecha o pareamento.
+    """
+    from gestor_comercial.services.pareamento_service import PareamentoService
+
+    servico = PareamentoService(uow)
+    token = servico.gerar()
+    cartao = CartaoDePareamento(servico, "http://192.168.0.12:8000")
+
+    assert token in cartao._token.text()
+
+
+def test_sem_pareamento_nao_sobra_codigo_na_tela(qapp, uow):
+    """Revogar apaga o código da tela junto com o QR — senão o dono acharia
+    que o que está escrito ali ainda vale."""
+    from gestor_comercial.services.pareamento_service import PareamentoService
+
+    servico = PareamentoService(uow)
+    servico.gerar()
+    cartao = CartaoDePareamento(servico, "http://192.168.0.12:8000")
+    servico.revogar()
+
+    cartao.atualizar()
+
+    assert cartao._token.text() == ""

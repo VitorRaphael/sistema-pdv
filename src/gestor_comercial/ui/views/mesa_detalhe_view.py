@@ -345,6 +345,15 @@ class MesaDetalheView(QWidget):
         self.atualizar()
 
     @property
+    def comanda_id(self) -> int | None:
+        """Qual conta está aberta nesta tela, ou `None` se nenhuma.
+
+        Lido de fora pelo caminho de volta do app do atendente: o pedido que
+        chega do celular só faz esta tela se atualizar quando é a conta dela.
+        """
+        return self._comanda_id
+
+    @property
     def painel(self) -> PainelDaComanda | None:
         """O instantâneo que está na tela agora."""
         return self._painel

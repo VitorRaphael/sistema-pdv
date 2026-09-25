@@ -48,3 +48,9 @@ App_Pendrive.montando/
 # Graphify (regenerável, não versionar cache pesado)
 graphify-out/*.log
 graphify-out/cache/
+
+# App do Atendente (V2 Fase 2) — o que o npm/Expo regenera
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/*.log

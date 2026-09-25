@@ -1,9 +1,11 @@
 # Contrato da API local — Núcleo ↔ App do Atendente
 
 > Parte do [[Projeto Turing]]. Serve o app de `mobile/` (V2 Fase 2).
-> **Versão do contrato: 1** — IMPLEMENTADO em 2026-09-24 (V2 Fase 1). As quatro
-> rotas existem em `src/gestor_comercial/api/` e estão trancadas por
-> `tests/integration/test_api_local.py`. Este documento é a verdade: mudar uma
+> **Versão do contrato: 1** — IMPLEMENTADO em 2026-09-24 (V2 Fase 1) e
+> CONSUMIDO desde 2026-09-25 (V2 Fase 2). As quatro rotas existem em
+> `src/gestor_comercial/api/` e estão trancadas por
+> `tests/integration/test_api_local.py`; do outro lado, `mobile/src/contrato.ts`
+> é o espelho delas em TypeScript. Este documento é a verdade: mudar uma
 > resposta aqui é quebrar o celular do garçom em campo, então a ordem é mexer
 > no documento primeiro.
 
@@ -21,6 +23,11 @@ A tela de pareamento do PDV mostra um QR com:
 ```
 gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=<token>
 ```
+
+O endereço **e o token** também aparecem escritos embaixo do QR, selecionáveis:
+é a segunda porta do pareamento, para câmera negada ou quebrada não deixar um
+aparelho inútil no meio do salão (V2 Fase 2). Revogar apaga os dois da tela
+junto com o QR.
 
 O token é gerado com `secrets.token_urlsafe(32)`, vive um de cada vez e pode ser
 revogado a qualquer momento pela mesma tela — a seção "Atendimento pelo Celular"
@@ -114,6 +121,12 @@ Quem fica gravado como usuário da venda é o **operador que abriu o caixa** no
 PDV (decisão de 2026-09-24): o pedido do celular cai no mesmo turno que o dono
 vê na tela, com o mesmo nome no relatório de fechamento. Sem caixa aberto, 409
 com a mesma frase que o PDV mostra.
+
+> **Buraco conhecido do v1 (2026-09-25):** não existe rota que liste
+> funcionários, então o app **não tem de onde tirar** o `funcionario_id` e não
+> manda o campo — a comanda vinda do celular fica sem garçom vinculado. É a
+> única coisa que este documento promete e o app não faz. Resolver é acrescentar
+> a rota aqui primeiro.
 
 O `pin` é a **Senha de Login da loja** (na Fase 1 o sistema não tem PIN por
 funcionário — ele foi removido no §3.13 e volta na Fase 1.5). Quem lançou vem do

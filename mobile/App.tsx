@@ -1,0 +1,180 @@
+/**
+ * O app do atendente — Projeto Turing, V2 Fase 2.
+ *
+ * O fluxo inteiro é uma linha reta: parear → salão → mesa → enviar → salão. Por
+ * isso a navegação é um estado e não uma biblioteca de rotas: são quatro telas,
+ * ninguém digita URL num food truck, e cada peça a mais é superfície para
+ * manter numa coisa que precisa abrir rápido no celular do garçom.
+ *
+ * O que este arquivo decide, e nenhuma tela decide sozinha:
+ *
+ * - **Token caído derruba o pareamento.** O dono gerar um QR novo é a
+ *   ferramenta dele quando um celular some (contrato, "Pareamento"): quando
+ *   qualquer tela toma 401 de token, o segredo guardado é apagado e o app volta
+ *   para o QR. Deixar a tela mostrando "erro de autenticação" daria ao garçom
+ *   um aparelho que parece funcionar e não lança nada.
+ * - **App velho não insiste.** `versao_contrato` maior que a conhecida vira uma
+ *   tela que só diz para atualizar — sem botão de tentar de novo, porque tentar
+ *   de novo não vai resolver.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+// `react-native-safe-area-context` e não o `SafeAreaView` do React Native, que
+// está deprecado e avisa no console a cada abertura. Este vem dentro do Expo Go.
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+
+import { cores } from './src/cores';
+import { MesaDoSalao, PedidoAceito } from './src/contrato';
+import { FalhaDoNucleo, saude } from './src/nucleo';
+import { Credenciais, esquecer, guardar, recuperar } from './src/pareamento';
+import { PareamentoTela } from './src/telas/PareamentoTela';
+import { PedidoTela } from './src/telas/PedidoTela';
+import { ResultadoTela } from './src/telas/ResultadoTela';
+import { SalaoTela } from './src/telas/SalaoTela';
+
+type Tela =
+  | { nome: 'abrindo' }
+  | { nome: 'parear' }
+  | { nome: 'salao' }
+  | { nome: 'pedido'; mesa: MesaDoSalao }
+  | { nome: 'resultado'; mesa: MesaDoSalao; resultado: PedidoAceito }
+  | { nome: 'app_velho'; mensagem: string };
+
+export default function App() {
+  const [tela, setTela] = useState<Tela>({ nome: 'abrindo' });
+  const [credenciais, setCredenciais] = useState<Credenciais | null>(null);
+  const [loja, setLoja] = useState('Caixa');
+  /** Muda para pedir ao salão que releia — depois de enviar um pedido. */
+  const [recarregarSalao, setRecarregarSalao] = useState(0);
+
+  // Na abertura: já pareado vai direto para o salão. O `saude` aqui é só para
+  // pegar o nome da loja; se ele falhar, o salão mostra o erro com o botão de
+  // recarregar, que é onde o garçom vai estar olhando mesmo.
+  useEffect(() => {
+    (async () => {
+      const guardadas = await recuperar();
+      if (!guardadas) {
+        setTela({ nome: 'parear' });
+        return;
+      }
+      setCredenciais(guardadas);
+      try {
+        setLoja((await saude(guardadas.conexao.url)).loja);
+      } catch {
+        // Silêncio de propósito: o nome da loja é enfeite de cabeçalho.
+      }
+      setTela({ nome: 'salao' });
+    })();
+  }, []);
+
+  const aoFalhar = useCallback(async (falha: FalhaDoNucleo) => {
+    if (falha.codigo === 'APP_VELHO') {
+      setTela({ nome: 'app_velho', mensagem: falha.message });
+      return;
+    }
+    // Token: o pareamento acabou. Apagar o segredo é parte do tratamento —
+    // guardar um token morto faria o app tentar de novo a cada abertura.
+    await esquecer();
+    setCredenciais(null);
+    setTela({ nome: 'parear' });
+  }, []);
+
+  async function concluirPareamento(novas: Credenciais, nomeDaLoja: string) {
+    await guardar(novas);
+    setCredenciais(novas);
+    setLoja(nomeDaLoja);
+    setTela({ nome: 'salao' });
+  }
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={estilos.raiz}>
+        <StatusBar style="light" />
+        {tela.nome === 'abrindo' ? (
+          <View style={estilos.centro}>
+            <ActivityIndicator color={cores.acento} size="large" />
+          </View>
+        ) : null}
+
+        {tela.nome === 'parear' ? <PareamentoTela aoParear={concluirPareamento} /> : null}
+
+        {tela.nome === 'salao' && credenciais ? (
+          <SalaoTela
+            conexao={credenciais.conexao}
+            loja={loja}
+            recarregarEm={recarregarSalao}
+            aoEscolherMesa={(mesa) => setTela({ nome: 'pedido', mesa })}
+            aoFalhar={aoFalhar}
+          />
+        ) : null}
+
+        {tela.nome === 'pedido' && credenciais ? (
+          <PedidoTela
+            conexao={credenciais.conexao}
+            senha={credenciais.senha}
+            mesa={tela.mesa}
+            aoVoltar={() => setTela({ nome: 'salao' })}
+            aoEnviar={(resultado) =>
+              setTela({ nome: 'resultado', mesa: tela.mesa, resultado })
+            }
+            aoFalhar={aoFalhar}
+          />
+        ) : null}
+
+        {tela.nome === 'resultado' ? (
+          <ResultadoTela
+            resultado={tela.resultado}
+            numeroDaMesa={tela.mesa.numero}
+            aoVoltarAoSalao={() => {
+              setRecarregarSalao((n) => n + 1);
+              setTela({ nome: 'salao' });
+            }}
+            aoContinuarNaMesa={() =>
+              // A mesa agora TEM conta aberta: o próximo pedido tem que ir pela
+              // comanda, senão o Núcleo recusa com 409 (mesa e comanda juntas).
+              setTela({
+                nome: 'pedido',
+                mesa: { ...tela.mesa, comanda_id: tela.resultado.comanda_id, status: 'OCUPADA', total: tela.resultado.total },
+              })
+            }
+          />
+        ) : null}
+
+        {tela.nome === 'app_velho' ? (
+          <View style={estilos.centro}>
+            <Text style={estilos.titulo}>Atualize o aplicativo</Text>
+            <Text style={estilos.texto}>{tela.mensagem}</Text>
+          </View>
+        ) : null}
+
+        {/* O caminho de fuga: sempre alcançável, em qualquer tela pareada. */}
+        {credenciais && tela.nome !== 'parear' ? (
+          <Pressable
+            onPress={async () => {
+              await esquecer();
+              setCredenciais(null);
+              setTela({ nome: 'parear' });
+            }}
+          >
+            <Text style={estilos.desparear}>Desconectar deste caixa</Text>
+          </Pressable>
+        ) : null}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+const estilos = StyleSheet.create({
+  raiz: { flex: 1, backgroundColor: cores.fundo },
+  centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 12 },
+  titulo: { color: cores.texto, fontSize: 24, fontWeight: '800' },
+  texto: { color: cores.textoFraco, fontSize: 16, textAlign: 'center', lineHeight: 22 },
+  desparear: {
+    color: cores.textoFraquissimo,
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 10,
+  },
+});

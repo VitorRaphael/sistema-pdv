@@ -147,6 +147,19 @@ class CartaoDePareamento(QWidget):
         # suja), o endereço é digitado à mão no app.
         self._endereco.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         cartao_layout.addWidget(self._endereco)
+
+        # O token escrito por extenso, e não só dentro do QR. É a segunda porta
+        # do pareamento: câmera negada, lente quebrada ou tela riscada deixariam
+        # o celular sem nenhum caminho até o caixa, e um aparelho inútil no meio
+        # do salão é pior do que quarenta caracteres digitados uma vez na vida.
+        # Quebra linha porque são ~43 caracteres e o cartão tem largura fixa.
+        self._token = QLabel("")
+        self._token.setObjectName("tokenDePareamento")
+        self._token.setProperty("variante", "fraco")
+        self._token.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._token.setWordWrap(True)
+        self._token.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        cartao_layout.addWidget(self._token)
         cartao_layout.addSpacing(12)
 
         linha = QHBoxLayout()
@@ -177,6 +190,7 @@ class CartaoDePareamento(QWidget):
             self._descricao.setText(TEXTO_SEM_SERVIDOR)
             self._qr.clear()
             self._endereco.setText("")
+            self._token.setText("")
             self._botao_gerar.setEnabled(False)
             self._botao_revogar.setEnabled(False)
             return
@@ -189,12 +203,14 @@ class CartaoDePareamento(QWidget):
             self._descricao.setText(TEXTO_SEM_PAREAMENTO)
             self._qr.clear()
             self._endereco.setText("")
+            self._token.setText("")
             self._botao_gerar.setText("Gerar código")
             return
 
         self._descricao.setText(TEXTO_PAREADO)
         self._botao_gerar.setText("Gerar código novo")
         self._endereco.setText(self._url_do_servidor)
+        self._token.setText(f"Código: {token}")
         pixmap = _pixmap_do_qr(url_de_pareamento(self._url_do_servidor, token))
         if pixmap is None:
             # Sem o `qrcode`: o endereço acima continua na tela, e é por ele que

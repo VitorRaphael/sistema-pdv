@@ -27,6 +27,7 @@ from dataclasses import dataclass
 import uvicorn
 
 from gestor_comercial.api.app import criar_app
+from gestor_comercial.api.avisos import AvisarPedido, aviso_mudo
 from gestor_comercial.api.contexto import AbridorDeContexto, abrir_contexto_de_producao
 from gestor_comercial.core.resilience import logger_do_app
 
@@ -116,6 +117,7 @@ def primeira_porta_livre(inicio: int = PORTA_INICIAL, fim: int = PORTA_FINAL) ->
 def subir(
     abrir_contexto: AbridorDeContexto = abrir_contexto_de_producao,
     porta: int | None = None,
+    avisar_pedido: AvisarPedido = aviso_mudo,
 ) -> ServidorLocal | None:
     """Sobe o servidor numa thread daemon. `None` quando não foi possível.
 
@@ -134,7 +136,7 @@ def subir(
         return None
 
     config = uvicorn.Config(
-        criar_app(abrir_contexto),
+        criar_app(abrir_contexto, avisar_pedido),
         host=ENDERECO_DE_ESCUTA,
         port=escolhida,
         # O uvicorn reconfigura o `logging` inteiro do processo quando pode, e

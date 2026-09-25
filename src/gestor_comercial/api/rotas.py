@@ -20,6 +20,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, Header, Request, Response
 
 from gestor_comercial.api import schemas
+from gestor_comercial.api.avisos import avisar_sem_quebrar
 from gestor_comercial.api.contexto import ContextoDaRequisicao
 from gestor_comercial.services.exceptions import NaoAutorizadoError, RegraDeNegocioError
 
@@ -140,6 +141,7 @@ def mesas(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.Mes
 @roteador.post("/pedidos", response_model=schemas.PedidoAceito, status_code=201)
 def lancar_pedido(
     pedido: schemas.Pedido,
+    request: Request,
     response: Response,
     contexto: ContextoDaRequisicao = Depends(exigir_token),
 ) -> schemas.PedidoAceito:
@@ -168,6 +170,12 @@ def lancar_pedido(
     impressao = _imprimir_a_producao(contexto, comanda.id)
 
     painel = contexto.comandas.painel_da_comanda(comanda.id)
+
+    # O caminho de volta, DEPOIS de gravar e imprimir e ANTES de responder:
+    # quando a tela do PDV reagir, o que ela vai ler do banco já é o estado
+    # final deste pedido. Nunca levanta — ver `api/avisos.py`.
+    avisar_sem_quebrar(request.app.state.avisar_pedido, comanda.id)
+
     response.status_code = 201
     return schemas.PedidoAceito(
         comanda_id=comanda.id,

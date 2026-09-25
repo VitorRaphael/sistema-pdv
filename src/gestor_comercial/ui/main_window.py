@@ -40,6 +40,7 @@ from gestor_comercial.services.exceptions import (
 from gestor_comercial.services.funcionario_service import FuncionarioService
 from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.pagamento_service import PagamentoService
+from gestor_comercial.ui.ponte_do_servidor import PonteDoServidor
 from gestor_comercial.ui.rotulo_identidade import IdentidadeDoTurno
 from gestor_comercial.ui.views.caixa_view import CaixaView
 from gestor_comercial.ui.views.cardapio_view import CardapioView
@@ -89,6 +90,7 @@ class MainWindow(QMainWindow):
         impressao_service: ImpressaoService,
         funcionario_service: FuncionarioService,
         url_do_servidor: str | None = None,
+        ponte_do_servidor: PonteDoServidor | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -125,6 +127,13 @@ class MainWindow(QMainWindow):
         self._identidade.rotulo_mudou.connect(self._mostrar_identidade)
         self._caixa_view.turno_alterado.connect(self._identidade.recalcular)
         self._funcionarios_view.cadastro_alterado.connect(self._identidade.recalcular)
+
+        # O caminho de volta (V2 Fase 2): o pedido lançado no celular do garçom
+        # aparece na tela sem ninguém recarregar nada. `None` quando o servidor
+        # da rede local não subiu — e aí não há celular para avisar.
+        self._comandas = comanda_service
+        if ponte_do_servidor is not None:
+            ponte_do_servidor.pedido_recebido.connect(self._ao_pedido_do_celular)
 
     # ------------------------------------------------------------------
     # Montagem do shell autenticado: sidebar + páginas
@@ -411,6 +420,35 @@ class MainWindow(QMainWindow):
 
     def _voltar_para_mesas(self) -> None:
         self._navegar("Mesas")
+
+    def _ao_pedido_do_celular(self, comanda_id: int) -> None:
+        """Chegou pedido pelo app do atendente: a tela aberta se atualiza sozinha.
+
+        Já roda na thread do Qt: o sinal vem da `PonteDoServidor`, que
+        enfileira a entrega e junta rajada (ver o cabeçalho dela).
+
+        Só a página **visível** recarrega. As outras não precisam: toda
+        navegação da sidebar já recarrega a tela de destino, então marcar
+        pendência aqui seria uma segunda verdade sobre a mesma recarga.
+
+        Quando a Session do PDV não pode ser renovada (o operador está no meio
+        de um gesto com gravação pendente), nada é feito: recarregar leria os
+        dados velhos e daria a impressão de que o pedido do celular sumiu, que
+        é pior do que a tela simplesmente não mexer. Ver `renovar_leitura`.
+        """
+        if not self._comandas.uow.renovar_leitura():
+            return
+
+        pagina = self._paginas.currentWidget()
+        if pagina is self._mesas_view:
+            self._mesas_view.carregar_mesas()
+        elif pagina is self._mesa_detalhe_view and (
+            self._mesa_detalhe_view.comanda_id == comanda_id
+        ):
+            # Só a comanda que mudou. Recarregar a tela de detalhe de OUTRA
+            # mesa por causa de um pedido que não é dela tiraria a seleção e o
+            # rolamento de quem está trabalhando nela.
+            self._mesa_detalhe_view.atualizar()
 
     def _ao_comanda_cancelada(self, _comanda_id: int) -> None:
         # Comanda cancelada não tem mais nada a mostrar nesta tela — e a

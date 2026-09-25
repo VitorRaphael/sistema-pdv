@@ -1,0 +1,97 @@
+/**
+ * O pareamento: ler o QR, guardar o segredo, esquecer o segredo.
+ *
+ * O QR que a tela de Configurações do PDV mostra é uma URL de esquema próprio:
+ *
+ *     gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=<token>
+ *
+ * **Por que a leitura é escrita à mão e não com `new URL()`.** O `URL` do
+ * JavaScript Core do React Native não desmonta esquema desconhecido do mesmo
+ * jeito em toda plataforma, e `searchParams` chega a não existir dependendo do
+ * motor. Uma falha dessas aparece no celular do garçom e em lugar nenhum
+ * antes; a leitura por expressão regular é chata e é previsível.
+ *
+ * O que fica guardado no aparelho (`expo-secure-store`, que no Android é o
+ * Keystore e no iOS o Keychain) são três coisas: o endereço, o token e a Senha
+ * de Login da loja. A senha ficar aqui foi decisão do Vitor — ela é da LOJA e
+ * não de uma pessoa, e quem tem o celular pareado já consegue lançar pedido de
+ * qualquer jeito, então pedir os quatro dígitos a cada comanda cobraria do
+ * garçom no meio do atendimento sem proteger nada a mais.
+ */
+
+import * as SecureStore from 'expo-secure-store';
+
+import { Conexao } from './nucleo';
+
+const CHAVE_URL = 'nucleo_url';
+const CHAVE_TOKEN = 'nucleo_token';
+const CHAVE_SENHA = 'nucleo_senha';
+
+export type Pareamento = Conexao;
+
+/** O que o QR carrega. `null` quando o que foi lido não é um QR deste sistema. */
+export function lerQr(conteudo: string): Pareamento | null {
+  if (!conteudo.startsWith('gestorcomercial://parear')) return null;
+
+  const url = decodeURIComponent(conteudo.match(/[?&]url=([^&]+)/)?.[1] ?? '');
+  const token = decodeURIComponent(conteudo.match(/[?&]token=([^&]+)/)?.[1] ?? '');
+  if (!url || !token) return null;
+
+  // A versão do QR não é conferida aqui de propósito: quem diz se o app
+  // entende este PDV é a `versao_contrato` de toda resposta, que é uma verdade
+  // só e vale para as quatro rotas. Conferir nos dois lugares abriria a porta
+  // para eles discordarem.
+  return { url: semBarraNoFim(url), token };
+}
+
+/** `http://ip:porta/` e `http://ip:porta` têm que virar a mesma coisa — as
+ * rotas são montadas com `${url}/api/v1/...` e a barra dupla dá 404. */
+function semBarraNoFim(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+/** O endereço digitado à mão, quando a câmera não é uma opção. */
+export function lerEnderecoDigitado(texto: string): string | null {
+  const limpo = texto.trim();
+  if (!limpo) return null;
+  // Sem esquema, assume `http://`: ninguém digita "http://" de propósito, e o
+  // contrato não tem TLS (rede fechada do food truck).
+  const comEsquema = /^https?:\/\//i.test(limpo) ? limpo : `http://${limpo}`;
+  // Porta ausente vira a do contrato, que é o caso comum.
+  const comPorta = /:\d+$/.test(semBarraNoFim(comEsquema))
+    ? comEsquema
+    : `${semBarraNoFim(comEsquema)}:8000`;
+  return semBarraNoFim(comPorta);
+}
+
+export type Credenciais = {
+  conexao: Conexao;
+  senha: string;
+};
+
+export async function guardar(credenciais: Credenciais): Promise<void> {
+  await SecureStore.setItemAsync(CHAVE_URL, credenciais.conexao.url);
+  await SecureStore.setItemAsync(CHAVE_TOKEN, credenciais.conexao.token);
+  await SecureStore.setItemAsync(CHAVE_SENHA, credenciais.senha);
+}
+
+/** O que está guardado, ou `null` se este aparelho nunca pareou. */
+export async function recuperar(): Promise<Credenciais | null> {
+  const [url, token, senha] = await Promise.all([
+    SecureStore.getItemAsync(CHAVE_URL),
+    SecureStore.getItemAsync(CHAVE_TOKEN),
+    SecureStore.getItemAsync(CHAVE_SENHA),
+  ]);
+  // Os três ou nenhum: um aparelho com token e sem senha travaria no envio do
+  // primeiro pedido, que é o pior momento possível para descobrir isso.
+  if (!url || !token || !senha) return null;
+  return { conexao: { url, token }, senha };
+}
+
+export async function esquecer(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(CHAVE_URL),
+    SecureStore.deleteItemAsync(CHAVE_TOKEN),
+    SecureStore.deleteItemAsync(CHAVE_SENHA),
+  ]);
+}
