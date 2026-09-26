@@ -1,8 +1,12 @@
 # Configurar o Firebase — o que só quem tem a conta pode fazer
 
-> Parte do [[Projeto Turing]], V2 Fase 3. O código está pronto e testado; o que
-> falta é o projeto do lado do Google. Este documento é a lista do que fazer no
-> console, na ordem, e o que cada escolha significa depois.
+> Parte do [[Projeto Turing]], V2 Fase 3. Este documento é a lista do que fazer
+> no console, na ordem, e o que cada escolha significa depois.
+>
+> **Feito em 2026-09-26 para o projeto `projeto-turing`** (diário em
+> [[docs/V2]] §"Fase 3, a ligação"). O que está aqui segue valendo para a
+> máquina do pai, que ainda precisa da etapa 5, e para qualquer instalação
+> nova.
 >
 > Enquanto nada disto for feito, o PDV abre e vende igual — o espelho fica
 > desligado e diz o motivo no `gestor.log`. Isso é de propósito
@@ -19,8 +23,12 @@
 
 ## 2. O Firestore
 
-1. **Criar banco de dados** → modo **produção** (regras fechadas; quem abre a
-   porta somos nós, na etapa 4).
+1. **Criar banco de dados** → **Edição Standard** (a Enterprise é a de
+   pipelines e MongoDB, com endpoint diferente do que o `ClienteFirestore`
+   fala) → ID `(default)` → modo **produção** (regras fechadas; quem abre a
+   porta somos nós, na etapa 4). Os **backups programados** do último passo
+   ficam desligados: é recurso do plano Blaze, e o histórico de verdade mora no
+   SQLite da máquina do pai — a nuvem aqui é espelho, não fonte.
 2. Local: `southamerica-east1` (São Paulo). **Não dá para mudar depois** —
    trocar de região é criar outro projeto e migrar tudo.
 3. Não crie coleção nenhuma à mão. O espelho cria
@@ -40,6 +48,9 @@
 > pendente, sem perder venda nenhuma.
 
 ## 4. As regras de segurança
+
+**Na prática esta etapa não dá trabalho:** as regras que o "modo de produção"
+da etapa 2 instala são, letra por letra, as de baixo. Confira e siga.
 
 O PDV escreve com a service account, que passa **por cima** das regras — elas
 não protegem o espelho, protegem o app do dono (Fase 4), que vai ler
@@ -91,7 +102,11 @@ E o `nuvem.json`:
   credencial).
 - `restaurante_id` é o dono do caminho `restaurantes/{id}/vendas`. É livre, mas
   **não mude depois**: mudar não move o que já subiu, e o dashboard passaria a
-  enxergar um restaurante vazio ao lado de outro com o histórico todo.
+  enxergar um restaurante vazio ao lado de outro com o histórico todo. Por isso
+  **a máquina do pai é `foodtruck` e mais ninguém**: a de desenvolvimento usa
+  `dev`, porque o banco dela tem venda de teste e o `enfileirar_tudo` varre o
+  passado inteiro — misturar os dois sujaria de forma permanente a coleção que
+  o dashboard da Fase 4 vai ler.
 - `credencial` é opcional; sem ele vale `credencial.json` ao lado. Um caminho
   relativo é resolvido a partir desta pasta, para o par andar junto quando a
   pasta é copiada.
