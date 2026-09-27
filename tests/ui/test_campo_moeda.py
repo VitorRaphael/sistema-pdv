@@ -397,8 +397,33 @@ def test_preco_vazio_e_preco_zero_tem_frases_proprias(cadastro, digitado, frase)
     assert dialogo._campo_preco.property("erro") is True
 
 
-def test_custo_vazio_vai_como_zero(cadastro):
+def test_custo_vazio_vai_como_nao_informado_e_nao_como_zero(cadastro):
+    """Custo em branco atravessa como `None`.
+
+    Era `ZERO`, e é por isso que o teste mudou de nome junto com o contrato: zero
+    gravado fazia `margem_percentual` responder 100% (preço inteiro menos custo
+    nenhum), e desde a `e7c3b5a90d14` esse 100% seria CONGELADO na linha da venda
+    e lido pelo app do dono como lucro real. A migração provou que o caso é o
+    normal e não a exceção: os 193 produtos do cardápio estavam todos em zero por
+    nunca terem tido custo preenchido.
+
+    Continua sem marcar erro — custo é opcional, ao contrário do preço.
+    """
     dialogo = cadastro(nome_inicial="X Tudo", preco_inicial=Decimal("10"))
+    assert dialogo._validar()
+    assert dialogo.resultado().custo is None
+
+
+def test_custo_zero_digitado_continua_sendo_zero(cadastro):
+    """Quem DIGITA zero grava zero — a outra metade da distinção acima.
+
+    Sem este teste ao lado, "custo vazio vira None" poderia ser implementado
+    tratando todo zero como ausente, e aí o gerente que afirma "este item não me
+    custa nada" seria sobrescrito para "não sei quanto custa".
+    """
+    dialogo = cadastro(nome_inicial="X Tudo", preco_inicial=Decimal("10"))
+    QTest.keyClicks(dialogo._campo_custo, "0,00")
+
     assert dialogo._validar()
     assert dialogo.resultado().custo == ZERO
 

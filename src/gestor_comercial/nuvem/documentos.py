@@ -108,6 +108,13 @@ def documento_da_venda(comanda: Comanda) -> dict:
 def _linha_do_item(item) -> dict:
     quantidade = item.quantidade
     unitario = dinheiro(item.preco_unit_congelado)
+    # Custo congelado no lançamento (`e7c3b5a90d14`). `None` é um dos três
+    # estados que o dashboard tem que distinguir: lucro conhecido, lucro zero e
+    # lucro DESCONHECIDO. Uma venda anterior àquela migração, ou de um produto
+    # sem custo informado, não pode entrar num "lucro do mês" como se fosse
+    # R$ 0,00 — afundaria a média do mês inteiro. Quem soma diz sobre quantas
+    # vendas somou.
+    custo = dinheiro(item.custo_unit_congelado) if item.custo_unit_congelado is not None else None
     return {
         "id": item.id,
         "produto": item.produto.nome if item.produto is not None else None,
@@ -122,6 +129,14 @@ def _linha_do_item(item) -> dict:
         # O total da linha sobe pronto pelo mesmo motivo de o app do atendente
         # não somar nada: quem calcula dinheiro neste sistema é o Núcleo.
         "total": reais(unitario * quantidade),
+        "custo_unitario": reais(custo),
+        "custo_total": reais(custo * quantidade) if custo is not None else None,
+        # O lucro também sobe pronto, e não é o dashboard que subtrai: a
+        # definição de lucro da linha mora aqui, num lugar só, como a de margem
+        # mora em `margem_percentual`. Duas fórmulas divergiriam na primeira vez
+        # que alguém mudasse uma.
+        "lucro_total": reais((unitario - custo) * quantidade) if custo is not None else None,
+        "lancado_em": instante(item.lancado_em),
         "observacao": item.observacao,
         "cancelado": item.cancelado,
         "cancelado_em": instante(item.cancelado_em),

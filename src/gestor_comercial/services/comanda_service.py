@@ -431,6 +431,16 @@ class ComandaService:
             # Preço congelado: se o cardápio subir de preço no meio do
             # atendimento, a conta do cliente continua a que ele viu.
             preco_unit_congelado=dinheiro(produto.preco),
+            # Custo congelado NO MESMO instante que o preço, e não no fechamento
+            # da conta: são as duas metades da mesma comparação, e tiradas em
+            # instantes diferentes elas comparariam o preço de segunda com o
+            # custo de quarta. Sem esta cópia, mudar o custo de um produto
+            # reescrevia a margem de toda venda passada dele (`e7c3b5a90d14`).
+            #
+            # `None` passa direto como `None`: produto sem custo informado gera
+            # item sem custo conhecido, e não item que custou zero.
+            custo_unit_congelado=dinheiro(produto.custo) if produto.custo is not None else None,
+            lancado_em=datetime.now(),
             observacao=self._limpar_texto(observacao),
             cancelado=False,
         )

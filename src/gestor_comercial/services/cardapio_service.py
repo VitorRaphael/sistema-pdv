@@ -64,7 +64,7 @@ _ID_USB = re.compile(r"(0[xX])?[0-9a-fA-F]{1,4}")
 _CARACTERES_PROIBIDOS_EM_ARQUIVO = re.compile(r'[<>:"/\\|?*\s]+')
 
 
-def margem_percentual(preco: Decimal | None, custo: Decimal | None) -> float:
+def margem_percentual(preco: Decimal | None, custo: Decimal | None) -> float | None:
     """Quanto do preço sobra depois do custo, em pontos percentuais.
 
     `(preço − custo) / preço × 100`. Morava na tela do Cardápio como função
@@ -77,10 +77,18 @@ def margem_percentual(preco: Decimal | None, custo: Decimal | None) -> float:
     entra em soma de caixa. Custo acima do preço dá margem negativa, que é a
     informação certa (vende no prejuízo); preço ausente ou zero dá 0, porque
     não existe margem de quem não tem preço.
+
+    **Custo ausente devolve `None`, e não 100%.** Era `custo or ZERO`, e por
+    isso os 193 produtos do cardápio real — todos sem custo preenchido —
+    apareciam com margem cheia, o número mais otimista possível justamente onde
+    não havia informação. `None` obriga quem mostra a dizer "não informado", e
+    mantém o zero disponível para quem realmente digitar zero.
     """
     if preco is None or preco <= 0:
         return 0.0
-    return float((preco - (custo or ZERO)) / preco * 100)
+    if custo is None:
+        return None
+    return float((preco - custo) / preco * 100)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +108,14 @@ class ResumoCardapio:
     preco_medio: Decimal
     # Média das margens de cada produto — a margem típica de um item, e não a
     # margem do cardápio somado, que um único produto caro dominaria.
-    margem_media: float
+    #
+    # `None` quando NENHUM produto tem custo informado, que é o estado do
+    # cardápio real hoje. Não é 0.0: zero por cento é "vendo no que me custa", e
+    # o KPI diria uma notícia grave sobre um dado que não existe. `medidos` diz
+    # sobre quantos produtos a média foi tirada, para a tela não apresentar a
+    # margem de 3 itens como a margem do cardápio.
+    margem_media: float | None
+    margem_medidos: int
 
 
 def contagem(total: int, singular: str) -> str:
@@ -659,13 +674,21 @@ class CardapioService:
         subcategorias = self.uow.subcategorias.listar_todos()
 
         precificados = [p for p in produtos if p.preco is not None and p.preco > 0]
-        if precificados:
-            preco_medio = dinheiro(sum((p.preco for p in precificados), ZERO) / len(precificados))
-            margem_media = sum(margem_percentual(p.preco, p.custo) for p in precificados) / len(
-                precificados
-            )
-        else:
-            preco_medio, margem_media = ZERO, 0.0
+        preco_medio = (
+            dinheiro(sum((p.preco for p in precificados), ZERO) / len(precificados))
+            if precificados
+            else ZERO
+        )
+
+        # A média sai só de quem tem custo informado. Antes ela saía de todos, e
+        # quem não tinha custo entrava como margem cheia — com o cardápio real
+        # inteiro sem custo, o KPI dizia "100% de margem média" sobre nada.
+        margens = [
+            margem
+            for margem in (margem_percentual(p.preco, p.custo) for p in precificados)
+            if margem is not None
+        ]
+        margem_media = sum(margens) / len(margens) if margens else None
 
         return ResumoCardapio(
             categorias=len(categorias),
@@ -674,6 +697,7 @@ class CardapioService:
             produtos=len(produtos),
             preco_medio=preco_medio,
             margem_media=margem_media,
+            margem_medidos=len(margens),
         )
 
     # ------------------------------------------------------------------
@@ -685,7 +709,9 @@ class CardapioService:
         nome: str,
         preco: Decimal,
         categoria_id: int,
-        custo: Decimal = ZERO,
+        # `None` = custo não informado (o padrão, e o estado de todo o cardápio
+        # real). Era `ZERO`, que gravava "custo zero" e virava margem de 100%.
+        custo: Decimal | None = None,
         descricao: str | None = None,
         is_combo: bool = False,
         imagem_path: str | None = None,
@@ -734,7 +760,7 @@ class CardapioService:
         produto_id: int,
         nome: str,
         preco: Decimal,
-        custo: Decimal,
+        custo: Decimal | None,
         categoria_id: int,
         descricao: str | None = None,
         imagem_path: str | None = None,
@@ -1395,7 +1421,17 @@ class CardapioService:
             raise RegraDeNegocioError("O preço do produto deve ser maior que zero.")
         return valor
 
-    def _custo_valido(self, custo: Decimal) -> Decimal:
+    def _custo_valido(self, custo: Decimal | None) -> Decimal | None:
+        """`None` atravessa como `None`: custo é opcional, e ausente não é zero.
+
+        Ao contrário de `_preco_valido`, aqui `None` não é erro — o gerente pode
+        cadastrar o produto antes de saber quanto ele custa, e era assim que os
+        193 produtos do cardápio real entraram. O que mudou na `e7c3b5a90d14` é
+        que essa ausência deixou de virar `0` no banco: zero fazia
+        `margem_percentual` responder 100% e o custo em branco virar lucro total.
+        """
+        if custo is None:
+            return None
         valor = self._valor_monetario(custo, "custo")
         if valor < ZERO:
             raise RegraDeNegocioError("O custo do produto não pode ser negativo.")

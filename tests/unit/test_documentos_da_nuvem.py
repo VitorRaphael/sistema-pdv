@@ -158,3 +158,77 @@ def test_o_movimento_sobe_separado_da_venda(uow, caixa_aberto, gerente):
     assert documento["valor"] == "200.00"
     assert documento["operador"] == "Gerente"
     assert documento["turno_id"] == caixa_aberto.id
+
+
+# ----------------------------------------------------------------------
+# Custo e lucro na linha (`e7c3b5a90d14`)
+# ----------------------------------------------------------------------
+
+
+def test_a_linha_sobe_com_custo_e_lucro_prontos(
+    uow, comandas, mesa, gerente, caixa_aberto, categoria
+):
+    """O lucro é calculado AQUI, e não no dashboard.
+
+    Mesma regra do `total` da linha: a definição de lucro mora num lugar só. Se o
+    app do dono subtraísse por conta própria, a primeira mudança de regra (um
+    desconto que entra no custo, por exemplo) teria que ser feita em dois lugares
+    e divergiria no primeiro esquecimento.
+    """
+    from gestor_comercial.domain.produto import Produto
+
+    lanche = uow.produtos.salvar(
+        Produto(
+            nome="X-Bacon",
+            preco=Decimal("15.00"),
+            custo=Decimal("6.00"),
+            categoria_id=categoria.id,
+        )
+    )
+    comanda = comandas.abrir_por_mesa(mesa.id)
+    comandas.lancar_item(comanda.id, lanche.id, quantidade=3)
+    uow.commit()
+
+    linha = documento_da_venda(comanda)["itens"][0]
+
+    assert linha["preco_unitario"] == "15.00"
+    assert linha["custo_unitario"] == "6.00"
+    assert linha["custo_total"] == "18.00"
+    assert linha["lucro_total"] == "27.00"  # (15 - 6) * 3
+    assert linha["total"] == "45.00"
+
+
+def test_custo_desconhecido_sobe_como_nulo_e_nao_como_lucro_cheio(
+    uow, comandas, mesa, produto, gerente, caixa_aberto
+):
+    """A fixture `produto` não tem custo informado — o estado do cardápio real.
+
+    O `None` aqui é o que impede o dashboard de somar essa venda como lucro
+    integral. Se subisse `"45.00"` de lucro sobre custo nenhum, o app do dono
+    mostraria a margem mais otimista possível exatamente onde não há informação, e
+    ninguém saberia que aquele número foi inventado.
+    """
+    comanda = comandas.abrir_por_mesa(mesa.id)
+    comandas.lancar_item(comanda.id, produto.id, quantidade=2)
+    uow.commit()
+
+    linha = documento_da_venda(comanda)["itens"][0]
+
+    assert linha["custo_unitario"] is None
+    assert linha["custo_total"] is None
+    assert linha["lucro_total"] is None
+    # O que é conhecido continua subindo normalmente.
+    assert linha["total"] == "20.00"
+
+
+def test_a_hora_do_lancamento_sobe_na_linha(
+    uow, comandas, mesa, produto, gerente, caixa_aberto
+):
+    comanda = comandas.abrir_por_mesa(mesa.id)
+    item = comandas.lancar_item(comanda.id, produto.id, quantidade=1)
+    uow.commit()
+
+    linha = documento_da_venda(comanda)["itens"][0]
+
+    assert linha["lancado_em"] == instante(item.lancado_em)
+    assert linha["lancado_em"] is not None

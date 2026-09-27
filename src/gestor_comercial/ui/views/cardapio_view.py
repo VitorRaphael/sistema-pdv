@@ -91,7 +91,7 @@ from gestor_comercial.services.imagem_service import (
     remover_thumbnail,
 )
 from gestor_comercial.services.texto import chave_de_agrupamento
-from gestor_comercial.ui.formatacao import formatar_reais
+from gestor_comercial.ui.formatacao import SEM_CUSTO, formatar_reais
 from gestor_comercial.ui.widgets.campo_moeda import CampoMoeda
 from gestor_comercial.ui.widgets.cardapio_cartoes import (
     GLIFO_CAIXA,
@@ -227,7 +227,9 @@ class DadosProduto:
 
     nome: str
     preco: Decimal
-    custo: Decimal
+    # `None` = custo não informado. Ao contrário do preço, o custo é opcional, e
+    # a diferença entre ausente e zero é o que impede a margem de 100% falsa.
+    custo: Decimal | None
     categoria_id: int
     descricao: str | None
     imagem_path: str | None
@@ -291,7 +293,9 @@ def _fotografar(produto: Produto, nome_da_subcategoria: str | None) -> FotoProdu
         produto_id=produto.id,
         nome=produto.nome,
         preco_texto=formatar_reais(produto.preco),
-        custo_texto=formatar_reais(produto.custo),
+        # Custo ausente não vira "R$ 0,00": a linha mostra um travessão, que é o
+        # que o gerente precisa ver para saber que falta preencher.
+        custo_texto=formatar_reais(produto.custo) if produto.custo is not None else SEM_CUSTO,
         margem=margem_percentual(produto.preco, produto.custo),
         ativo=produto.ativo,
         selos=tuple(selos),
@@ -330,6 +334,26 @@ def _legenda_das_categorias(resumo: ResumoCardapio) -> str:
     return (
         f"{_plural(resumo.categorias_ativas, 'ativo', 'ativos')} · "
         f"{_plural(desativadas, 'desativado', 'desativados')}"
+    )
+
+
+def _legenda_da_margem(resumo: ResumoCardapio) -> str:
+    """A margem média, e sobre quantos produtos ela foi medida.
+
+    Antes era sempre `"{margem:.0f}% de margem média"`, e com o cardápio real
+    inteiro sem custo informado isso lia "100% de margem média" — o número mais
+    otimista possível, sobre nenhuma informação. Hoje a ausência aparece como
+    ausência, e uma média tirada de parte do cardápio diz de que parte: 40% sobre
+    3 dos 193 produtos não é a margem do cardápio, e o KPI não pode deixar
+    parecer que é.
+    """
+    if resumo.margem_media is None:
+        return "custos não informados"
+    if resumo.margem_medidos == resumo.produtos:
+        return f"{resumo.margem_media:.0f}% de margem média"
+    return (
+        f"{resumo.margem_media:.0f}% de margem em "
+        f"{resumo.margem_medidos} de {resumo.produtos}"
     )
 
 
@@ -527,7 +551,7 @@ class CardapioView(QWidget):
         self._kpi_subcategorias.definir(str(resumo.subcategorias), "divisões organizadas")
         self._kpi_produtos.definir(str(resumo.produtos), "itens cadastrados")
         self._kpi_preco_medio.definir(
-            formatar_reais(resumo.preco_medio), f"{resumo.margem_media:.0f}% de margem média"
+            formatar_reais(resumo.preco_medio), _legenda_da_margem(resumo)
         )
 
     def _mostrar_erro(self, mensagem: str) -> None:
@@ -2352,9 +2376,11 @@ class _ProdutoDialog(QDialog):
         # morrer sem explicação.
         nome = self._campo_nome.text().strip()
         preco = self._campo_preco.valor() or ZERO
-        # Custo em branco é legítimo (produto sem custo cadastrado ainda), e é
-        # por isso que ele cai no zero em vez de marcar erro.
-        custo = self._campo_custo.valor() or ZERO
+        # Custo em branco é legítimo (produto sem custo cadastrado ainda) e
+        # atravessa como `None`, não como zero: zero fazia o produto aparecer com
+        # margem de 100% e, desde a `e7c3b5a90d14`, congelava esse 100% dentro do
+        # histórico da venda. Quem não informou o custo não tem margem calculada.
+        custo = self._campo_custo.valor()
         return DadosProduto(
             nome=nome,
             preco=preco,

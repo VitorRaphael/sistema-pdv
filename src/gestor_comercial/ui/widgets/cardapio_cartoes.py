@@ -75,6 +75,7 @@ from PySide6.QtWidgets import (
 )
 
 from gestor_comercial.core.resilience import nao_deixa_escapar
+from gestor_comercial.ui.formatacao import SEM_CUSTO
 from gestor_comercial.ui.theme.controller import ThemeController
 from gestor_comercial.ui.theme.cores import cor_do_token
 from gestor_comercial.ui.widgets.thumbnail_cache import obter_pixmap
@@ -1176,7 +1177,10 @@ class FotoProduto:
     nome: str
     preco_texto: str
     custo_texto: str
-    margem: float
+    # `None` = custo não informado, então não há margem a desenhar. Era `float`
+    # com o ausente valendo 100%, e o cardápio real inteiro pintava a barra cheia
+    # sobre nenhuma informação (`e7c3b5a90d14`).
+    margem: float | None
     ativo: bool
     # Os selos ao lado do nome ("COMBO", "DESATIVADO"). A subcategoria NÃO é
     # um deles, e isto é de propósito desde o §9.9: quem diz a subdivisão é o
@@ -1187,6 +1191,8 @@ class FotoProduto:
 
     @property
     def margem_texto(self) -> str:
+        if self.margem is None:
+            return SEM_CUSTO
         return f"{self.margem:.0f}%"
 
 
@@ -1631,11 +1637,15 @@ class DelegadoProdutos(QStyledItemDelegate):
 
         # Barra de margem: trilho + preenchimento proporcional (0 a 100%). Numa
         # linha estreita demais ela sai (largura zero) e fica só o percentual.
+        # Custo não informado: o trilho aparece VAZIO e não há preenchimento. O
+        # trilho fica porque a linha precisa manter a mesma altura e o mesmo
+        # alinhamento das vizinhas; o que não pode aparecer é barra cheia, que
+        # era o que a margem de 100% desenhava sobre custo em branco.
         if colunas.barra.width() > 0:
             pintor.setPen(Qt.PenStyle.NoPen)
             pintor.setBrush(cor_do_token(tokens["cardapio_margem_trilho"]))
             pintor.drawRoundedRect(colunas.barra, 3.0, 3.0)
-            proporcao = max(0.0, min(100.0, produto.margem)) / 100.0
+            proporcao = 0.0 if produto.margem is None else max(0.0, min(100.0, produto.margem)) / 100.0
             if proporcao > 0:
                 cheia = QRectF(colunas.barra)
                 cheia.setWidth(max(6.0, colunas.barra.width() * proporcao))
@@ -1644,7 +1654,12 @@ class DelegadoProdutos(QStyledItemDelegate):
         # Margem negativa é produto vendido no prejuízo: a barra fica vazia e o
         # número sai no vermelho de alerta, que é a leitura que interessa.
         pintor.setFont(fontes["percentual"])
-        cor_pct = "perigo" if produto.margem < 0 else "texto"
+        # Sem custo informado o travessão sai apagado, e não no vermelho de
+        # prejuízo: falta de dado não é má notícia, é falta de dado.
+        if produto.margem is None:
+            cor_pct = "texto_fraquissimo"
+        else:
+            cor_pct = "perigo" if produto.margem < 0 else "texto"
         pintor.setPen(cor_do_token(tokens[cor_pct]))
         pintor.drawText(colunas.percentual, direita_e_centro, produto.margem_texto)
 
@@ -1741,10 +1756,16 @@ class ListaDeProdutos(QListWidget):
                 if dado.tipo is TipoDeItem.PRODUTO and dado.produto is not None:
                     item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                     produto = dado.produto
-                    item.setToolTip(
-                        f"{produto.nome}\nPreço {produto.preco_texto} · "
-                        f"Custo {produto.custo_texto} · Margem {produto.margem_texto}"
-                    )
+                    # Sem custo informado o tooltip diz isso em palavras, em vez
+                    # de "Custo — · Margem —", que faria o gerente procurar o
+                    # defeito na tela em lugar do campo em branco no cadastro.
+                    if produto.margem is None:
+                        detalhe = "Custo não informado"
+                    else:
+                        detalhe = (
+                            f"Custo {produto.custo_texto} · Margem {produto.margem_texto}"
+                        )
+                    item.setToolTip(f"{produto.nome}\nPreço {produto.preco_texto} · {detalhe}")
                     if produto.produto_id == selecionar:
                         alvo = item
                 else:

@@ -12,7 +12,12 @@ class Produto(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
     preco: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    custo: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0, nullable=False)
+    # NULL = custo não informado, e não "custo zero" — a distinção que a
+    # migração `e7c3b5a90d14` criou. Era `NOT NULL DEFAULT 0`, e com isso os 193
+    # produtos do cardápio real (nenhum com custo preenchido) davam margem de
+    # 100% em `margem_percentual`. Quem não tem custo não tem margem; quem tem
+    # custo zero digitou o zero.
+    custo: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     descricao: Mapped[str | None] = mapped_column(String(500))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # Excluído de verdade, mas com a linha de pé (§9.13). NÃO é o mesmo que

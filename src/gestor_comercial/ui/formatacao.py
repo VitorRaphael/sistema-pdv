@@ -53,6 +53,12 @@ _SEPARADORES = frozenset(",.")
 # travessão diz isso sem o operador precisar comparar o número com zero.
 SEM_DIFERENCA = "—"
 
+# Custo de produto não preenchido. O mesmo travessão e pelo mesmo motivo: custo
+# ausente não é "R$ 0,00", que faria o item parecer de graça e a margem parecer
+# cheia. Constante separada de `SEM_DIFERENCA` embora o texto coincida — são
+# duas ausências diferentes, e uma delas pode mudar de grafia sem a outra.
+SEM_CUSTO = "—"
+
 
 def formatar_reais(valor: Decimal | int | str) -> str:
     """`Decimal("1234.5")` vira `'R$ 1.234,50'`.

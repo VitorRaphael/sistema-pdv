@@ -290,11 +290,25 @@ def test_criar_produto_grava_valores_e_nasce_ativo(cardapio, categoria):
     assert novo.is_combo is False
 
 
-def test_criar_produto_sem_custo_fica_zerado(cardapio, categoria):
+def test_criar_produto_sem_custo_fica_nao_informado(cardapio, categoria):
+    """Era "fica zerado", e o zero era o defeito (`e7c3b5a90d14`).
+
+    Custo continua opcional — criar sem ele não é erro. O que mudou é o que fica
+    gravado: `None` ("não informado") em vez de `0` ("custa zero"), porque o zero
+    fazia `margem_percentual` responder 100% e, a partir desta revisão, esse 100%
+    seria congelado na linha da venda e lido pelo app do dono como lucro real.
+    """
     novo = cardapio.criar_produto("Água", Decimal("5.00"), categoria.id)
 
-    assert novo.custo == Decimal("0.00")
+    assert novo.custo is None
     assert novo.descricao is None
+
+
+def test_criar_produto_com_custo_zero_grava_zero(cardapio, categoria):
+    """O par do teste acima: o zero DIGITADO é respeitado e não vira `None`."""
+    novo = cardapio.criar_produto("Brinde", Decimal("1.00"), categoria.id, Decimal("0.00"))
+
+    assert novo.custo == Decimal("0.00")
 
 
 def test_criar_produto_arredonda_meio_centavo_pra_cima(cardapio, categoria):
