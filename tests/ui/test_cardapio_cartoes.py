@@ -566,12 +566,18 @@ def _kpi(card) -> tuple[str, str]:
 
 
 def test_os_kpis_do_topo(tela, cardapio, lanches):
-    """(13 + 16 + 28 + 8) / 4 = R$ 16,25 de preço médio; custo zero em tudo,
-    margem de 100%. É o service quem faz a conta — a tela só escreve."""
+    """(13 + 16 + 28 + 8) / 4 = R$ 16,25 de preço médio. É o service quem faz a
+    conta — a tela só escreve.
+
+    A legenda da margem dizia "100% de margem média", porque nenhum dos quatro
+    produtos tem custo informado e o custo ausente valia zero. Era o defeito do
+    cardápio real em miniatura: o número mais otimista possível sobre nenhuma
+    informação. Hoje a ausência aparece como ausência (`e7c3b5a90d14`).
+    """
     assert _kpi(tela._kpi_categorias) == ("2", "grupos ativos")
     assert _kpi(tela._kpi_subcategorias) == ("2", "divisões organizadas")
     assert _kpi(tela._kpi_produtos) == ("4", "itens cadastrados")
-    assert _kpi(tela._kpi_preco_medio) == ("R$ 16,25", "100% de margem média")
+    assert _kpi(tela._kpi_preco_medio) == ("R$ 16,25", "custos não informados")
 
 
 def test_os_kpis_acompanham_o_cadastro(tela, cardapio, lanches):
@@ -588,9 +594,14 @@ def test_os_kpis_acompanham_o_cadastro(tela, cardapio, lanches):
 
     tela.atualizar()
 
-    # Margens: 50% (X Burguer) e 100% nos outros três — média de 87,5, que o
-    # rótulo arredonda como o resto da tela.
-    assert _kpi(tela._kpi_preco_medio) == ("R$ 16,25", "88% de margem média")
+    # Só o X Burguer tem custo informado (6,50 sobre 13,00 = 50%), então a média
+    # sai DELE e a legenda diz de quantos produtos saiu. Antes o rótulo era
+    # "88% de margem média": os outros três entravam como 100% por não terem
+    # custo, e a média de um cardápio que ninguém precificou parecia medida.
+    # Este é o teste que prende a diferença — com o custo ausente valendo zero,
+    # acrescentar custo a UM produto FAZIA A MARGEM MÉDIA CAIR (de 100% para
+    # 88%), o que é o oposto do que o gerente acabou de fazer.
+    assert _kpi(tela._kpi_preco_medio) == ("R$ 16,25", "50% de margem em 1 de 4")
     assert _kpi(tela._kpi_categorias) == ("2", "1 ativo · 1 desativado")
 
 
