@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Atendente",
+    "name": "Projeto Turing",
     "slug": "projeto-turing-atendente",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -21,6 +21,14 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "firebase": {
+        "apiKey": "",
+        "authDomain": "",
+        "projectId": "",
+        "appId": ""
+      }
     },
     "plugins": [
       "expo-secure-store",

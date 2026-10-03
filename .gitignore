@@ -13,6 +13,11 @@ __pycache__/
 build/
 dist/
 
+# Cópias do banco tiradas antes de uma migração arriscada. Elas têm venda real
+# da loja, e o repositório nunca foi lugar de dado de venda — o mesmo motivo
+# pelo qual o `.db` de trabalho também não está aqui.
+backups/
+
 # Ambientes virtuais
 .venv/
 venv/

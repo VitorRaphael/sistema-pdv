@@ -1,10 +1,17 @@
 /**
- * O app do atendente — Projeto Turing, V2 Fase 2.
+ * O app do Projeto Turing — atendente (V2 Fase 2) e dono (V2 Fase 4).
  *
- * O fluxo inteiro é uma linha reta: parear → salão → mesa → enviar → salão. Por
- * isso a navegação é um estado e não uma biblioteca de rotas: são quatro telas,
- * ninguém digita URL num food truck, e cada peça a mais é superfície para
- * manter numa coisa que precisa abrir rápido no celular do garçom.
+ * O fluxo do atendente é uma linha reta: parear → salão → mesa → enviar →
+ * salão. Por isso a navegação é um estado e não uma biblioteca de rotas: são
+ * quatro telas, ninguém digita URL num food truck, e cada peça a mais é
+ * superfície para manter numa coisa que precisa abrir rápido no celular do
+ * garçom. A Fase 4 acrescentou um papel, não um labirinto: o fluxo do dono
+ * inteiro é um componente só (`FluxoDoDono`), com ciclo de vida próprio.
+ *
+ * **A porta de entrada não fica no caminho de quem já sabe quem é.** A ordem da
+ * abertura é: papel guardado → pareamento → pergunta. O celular que pareou na
+ * Fase 2 continua caindo direto no salão, sem um toque a mais; o do dono abre
+ * na sessão dele. A pergunta aparece só no aparelho que não sabe quem é.
  *
  * O que este arquivo decide, e nenhuma tela decide sozinha:
  *
@@ -27,8 +34,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { cores } from './src/cores';
 import { MesaDoSalao, PedidoAceito } from './src/contrato';
+import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
+import { esquecerPapel, guardarPapel, papelGuardado } from './src/papel';
 import { Credenciais, esquecer, guardar, recuperar } from './src/pareamento';
+import { EntradaTela } from './src/telas/EntradaTela';
 import { PareamentoTela } from './src/telas/PareamentoTela';
 import { PedidoTela } from './src/telas/PedidoTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
@@ -36,6 +46,8 @@ import { SalaoTela } from './src/telas/SalaoTela';
 
 type Tela =
   | { nome: 'abrindo' }
+  | { nome: 'entrada' }
+  | { nome: 'dono' }
   | { nome: 'parear' }
   | { nome: 'salao' }
   | { nome: 'pedido'; mesa: MesaDoSalao }
@@ -49,14 +61,24 @@ export default function App() {
   /** Muda para pedir ao salão que releia — depois de enviar um pedido. */
   const [recarregarSalao, setRecarregarSalao] = useState(0);
 
-  // Na abertura: já pareado vai direto para o salão. O `saude` aqui é só para
-  // pegar o nome da loja; se ele falhar, o salão mostra o erro com o botão de
-  // recarregar, que é onde o garçom vai estar olhando mesmo.
+  // Na abertura: o papel guardado manda primeiro, depois o pareamento. O
+  // `saude` aqui é só para pegar o nome da loja; se ele falhar, o salão mostra
+  // o erro com o botão de recarregar, que é onde o garçom vai estar olhando
+  // mesmo.
   useEffect(() => {
     (async () => {
+      const papel = await papelGuardado();
+      if (papel === 'dono') {
+        setTela({ nome: 'dono' });
+        return;
+      }
+
       const guardadas = await recuperar();
       if (!guardadas) {
-        setTela({ nome: 'parear' });
+        // Nunca pareou e nunca escolheu papel: é aparelho novo, e a pergunta é
+        // a tela certa. Quem já pareou e desapareou cai direto no QR, porque o
+        // papel "atendente" continua guardado.
+        setTela({ nome: papel === 'atendente' ? 'parear' : 'entrada' });
         return;
       }
       setCredenciais(guardadas);
@@ -96,6 +118,28 @@ export default function App() {
           <View style={estilos.centro}>
             <ActivityIndicator color={cores.acento} size="large" />
           </View>
+        ) : null}
+
+        {tela.nome === 'entrada' ? (
+          <EntradaTela
+            aoEscolherAtendente={async () => {
+              await guardarPapel('atendente');
+              setTela({ nome: 'parear' });
+            }}
+            aoEscolherDono={async () => {
+              await guardarPapel('dono');
+              setTela({ nome: 'dono' });
+            }}
+          />
+        ) : null}
+
+        {tela.nome === 'dono' ? (
+          <FluxoDoDono
+            aoVoltar={async () => {
+              await esquecerPapel();
+              setTela({ nome: 'entrada' });
+            }}
+          />
         ) : null}
 
         {tela.nome === 'parear' ? <PareamentoTela aoParear={concluirPareamento} /> : null}
@@ -147,6 +191,19 @@ export default function App() {
             <Text style={estilos.titulo}>Atualize o aplicativo</Text>
             <Text style={estilos.texto}>{tela.mensagem}</Text>
           </View>
+        ) : null}
+
+        {/* O caminho de volta de quem escolheu o papel errado. Só na tela do
+            QR: depois de pareado, o caminho é o "Desconectar" abaixo. */}
+        {tela.nome === 'parear' && !credenciais ? (
+          <Pressable
+            onPress={async () => {
+              await esquecerPapel();
+              setTela({ nome: 'entrada' });
+            }}
+          >
+            <Text style={estilos.desparear}>Este aparelho não é do atendente</Text>
+          </Pressable>
         ) : null}
 
         {/* O caminho de fuga: sempre alcançável, em qualquer tela pareada. */}

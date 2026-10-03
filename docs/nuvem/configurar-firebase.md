@@ -69,7 +69,8 @@ service cloud.firestore {
 ```
 
 Na Fase 4 isso vira "só o dono lê, ninguém escreve" — a nuvem nunca escreve de
-volta ([[docs/nuvem/README]]).
+volta ([[docs/nuvem/README]]). **Feito em 2026-10-03**, e é a etapa 8 deste
+documento: as regras de baixo continuam valendo para todo o resto do banco.
 
 ## 5. Ligar na máquina do pai
 
@@ -137,3 +138,142 @@ O `packaging/app.spec` já lista `google.oauth2.service_account` e
 no log do `.exe` que a linha do espelho aparece — se disser "o pacote
 google-auth não está instalado" rodando do `.exe`, o empacotamento perdeu o
 pacote e é ali que se conserta, não na máquina do pai.
+
+## 8. O app do dono (V2 Fase 4)
+
+Esta etapa é a que abre a porta de leitura. Até ela ser feita, o app do dono
+instala, abre e mostra exatamente o que falta — e o PDV continua vendendo e
+espelhando igual, porque a service account passa por cima das regras.
+
+### 8.1. O app Web
+
+A configuração que o celular usa é a de um **app Web**, e não de um app
+Android: quem fala com o Firebase aqui é o SDK JavaScript dentro do React
+Native.
+
+1. Engrenagem → **Configurações do projeto** → aba **Geral** → em "Seus apps",
+   **Web** (o ícone `</>`).
+2. Apelido: `App do dono`. **Não** marque o Firebase Hosting.
+3. O console mostra um `firebaseConfig`. Copie quatro campos dele para
+   `mobile/app.json` → `expo.extra.firebase`:
+
+```json
+"extra": {
+  "firebase": {
+    "apiKey": "AIza...",
+    "authDomain": "projeto-turing.firebaseapp.com",
+    "projectId": "projeto-turing",
+    "appId": "1:000000000000:web:0000000000000000000000"
+  }
+}
+```
+
+> **Estes quatro valores não são segredo.** A configuração Web viaja dentro de
+> qualquer app que a use, e o Google documenta isso: o que protege os dados são
+> as regras da etapa 8.4 e o Auth, não o sigilo da `apiKey`. É por isso que ela
+> pode ficar no repositório — ao contrário da chave da etapa 3, que dá
+> **escrita** e nunca entra aqui.
+>
+> Os campos `databaseURL`, `storageBucket`, `messagingSenderId` e
+> `measurementId` que o console mostra ficam de fora de propósito: são de
+> produtos que este app não usa.
+
+### 8.2. Ligar o login por e-mail e senha
+
+**Criação** → **Authentication** → **Começar** → aba **Sign-in method** →
+**E-mail/senha** → ativar. O "link de e-mail (login sem senha)" fica desligado.
+
+Sem esta etapa o app diz, com estas palavras, que o login por e-mail e senha
+não está ligado no projeto.
+
+### 8.3. A conta do dono, e por que ela nasce aqui
+
+Aba **Users** → **Adicionar usuário** → e-mail e senha do dono.
+
+**Não existe cadastro dentro do app, de propósito.** Se existisse, qualquer
+pessoa que instalasse o aplicativo poderia criar uma conta — e a etapa seguinte
+é a única coisa entre uma conta e o faturamento da loja. Trocar a senha ou
+tirar o acesso de alguém é feito aqui, no console, e vale na próxima abertura
+do app.
+
+Anote o **UID** que a lista mostra (algo como `k3Jd9...`): é o que a etapa 8.4
+precisa.
+
+### 8.4. O vínculo: qual loja esta conta lê
+
+No **Firestore**, criar à mão **um** documento:
+
+```
+donos/{UID}        →  restaurante_id: "foodtruck"     (texto)
+```
+
+É o único documento criado à mão em todo o sistema, e ele faz duas coisas ao
+mesmo tempo: o app **descobre** por ele qual loja ler, e as regras **conferem**
+por ele quem pode ler. Sendo o mesmo documento, não há como a tela achar que
+pode ler o que o banco vai recusar.
+
+Na máquina de desenvolvimento o valor é `dev`, pela razão da etapa 5 — e é por
+isso que o vínculo é dado e não código: o mesmo app, sem rebuild, lê a loja de
+quem entrou.
+
+Conta sem este documento entra e vê uma frase dizendo que falta criá-lo, **com
+o UID escrito na tela** — é o número que se copia para cá.
+
+### 8.5. As regras de segurança, agora com o dono dentro
+
+Substituem as da etapa 4:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // O dono lê o próprio vínculo, e só o próprio.
+    match /donos/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // E lê o restaurante ao qual o vínculo dele aponta.
+    match /restaurantes/{restaurante}/{documento=**} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/donos/$(request.auth.uid))
+             .data.restaurante_id == restaurante;
+      allow write: if false;
+    }
+
+    match /{documento=**} {
+      allow read, write: if false;
+    }
+  }
+}
+```
+
+Três coisas aqui são decisão, e não formalidade:
+
+- **`allow write: if false` em tudo, inclusive para o dono.** O espelho é de
+  mão única ([[docs/nuvem/README]]): a verdade mora no SQLite da máquina do pai.
+  Escrita pela nuvem criaria uma segunda verdade sobre o mesmo dinheiro, e um
+  app que pudesse apagar venda do espelho seria um app que pode esconder venda
+  do histórico. Quem escreve é a service account, que não passa pelas regras.
+- **O dono não lê `donos/` dos outros.** `uid == uid` é o que impede que uma
+  conta liste quem mais tem acesso.
+- **A regra lê o vínculo com `get()`.** Cada consulta do app custa essa leitura
+  a mais; o Firestore a cobra como leitura de documento. É o preço de o
+  restaurante ser dado em vez de código, e com um dono e um restaurante ele é
+  irrelevante.
+
+### 8.6. Conferir que ligou
+
+Abrir o app → **Dono** → entrar. A tela que aparece é **provisória** e é a
+prova da ligação: ela diz o `restaurante_id` da conta, conta quantas vendas,
+turnos e movimentos existem no espelho e mostra a última venda com o valor
+**como o espelho gravou** (texto, duas casas).
+
+- "O Firestore recusou a leitura" → etapa 8.5 não aplicada, ou o
+  `restaurante_id` do documento aponta para outra loja.
+- "não está ligada a nenhuma loja" → falta a etapa 8.4 (o UID está na tela).
+- "Falta configurar o Firebase" → falta a etapa 8.1, e a tela lista o campo.
+
+O menu de verdade do app do dono ainda vai ser projetado; o alicerce (porta de
+entrada, login, vínculo e leitura) é o que esta fase entregou.

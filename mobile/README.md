@@ -1,4 +1,17 @@
-# App do Atendente — Projeto Turing (V2 Fase 2)
+# App do Projeto Turing — atendente (V2 Fase 2) e dono (V2 Fase 4)
+
+Um aplicativo, dois papéis, escolhidos numa porta de entrada que só aparece no
+aparelho que ainda não sabe quem é:
+
+| Papel | Com quem fala | Precisa de |
+|---|---|---|
+| **Atendente** | o **Núcleo** (o PDV), pela Wi-Fi da loja | o QR do caixa; **nada de internet** |
+| **Dono** | o **Firestore**, pela internet | e-mail, senha e o vínculo com a loja |
+
+A ordem da abertura é **papel guardado → pareamento → pergunta**: o celular que
+já pareou cai direto no salão, sem um toque a mais.
+
+## Atendente
 
 O garçom lança o pedido na mesa pelo celular, falando com o **Núcleo** (o PDV)
 pela Wi-Fi da loja. Não há nuvem no meio: o contrato é
@@ -34,7 +47,7 @@ PDV.
 ## Conferências
 
 ```bash
-npm test           # 27 testes (jest-expo): leitura do QR e conversa com o Núcleo
+npm test           # 56 testes (jest-expo): QR, conversa com o Núcleo, login e leitura da nuvem
 npx tsc --noEmit   # tipos
 npx expo lint      # regras do React e do TypeScript
 npx expo-doctor    # configuração e versões
@@ -48,9 +61,37 @@ npx expo-doctor    # configuração e versões
 | Salão | `src/telas/SalaoTela.tsx` | A grade de mesas, com as cores do PDV |
 | Pedido | `src/telas/PedidoTela.tsx` | Cardápio, carrinho e envio |
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
+| Entrada | `src/telas/EntradaTela.tsx` | Atendente ou dono |
+| Login do dono | `src/telas/DonoLoginTela.tsx` | E-mail e senha, ou o que falta configurar |
+| Início do dono | `src/telas/DonoInicioTela.tsx` | **Provisória**: a prova de que a leitura da nuvem está de pé |
 
-A navegação é um estado em `App.tsx`, não uma biblioteca de rotas: são quatro
-telas numa linha reta e ninguém digita URL num food truck.
+A navegação é um estado em `App.tsx`, não uma biblioteca de rotas: o fluxo do
+atendente são quatro telas numa linha reta e ninguém digita URL num food truck.
+O fluxo do dono inteiro é um componente só, `src/dono/FluxoDoDono.tsx`.
+
+## Dono
+
+O app do dono lê o **espelho** que o PDV sobe para o Firestore (V2 Fase 3): o
+que já fechou, nunca o que está acontecendo agora. Ele **não escreve nada** —
+`allow write: if false` vale para ele também, porque a verdade mora no SQLite
+da máquina do pai.
+
+Antes de ele funcionar, alguém com a conta do Firebase precisa fazer as etapas
+**8.1 a 8.5** de
+[`../docs/nuvem/configurar-firebase.md`](../docs/nuvem/configurar-firebase.md):
+criar o app Web e copiar quatro campos para `app.json` →
+`expo.extra.firebase`, ligar o login por e-mail/senha, criar a conta do dono,
+criar o documento `donos/{uid}` com o `restaurante_id` da loja e publicar as
+regras. Enquanto faltar, o app **diz na tela exatamente o que falta** e o PDV
+continua vendendo igual.
+
+**A primeira tela é provisória, e isso está escrito nela.** O menu inicial do
+app do dono ainda vai ser projetado; o que esta fase entregou é o alicerce —
+entrada, login, vínculo e leitura.
+
+Não há cadastro nem "esqueci minha senha" dentro do app, de propósito: a conta
+nasce e muda no console, e é isso que impede que qualquer pessoa que instale o
+aplicativo peça acesso ao faturamento.
 
 ## As regras que este app obedece
 
