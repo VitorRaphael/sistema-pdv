@@ -44,7 +44,7 @@ def test_nenhuma_linha_da_tabela_passa_da_bobina(largura):
         assert len(linha) <= largura, linha
 
 
-@pytest.mark.parametrize("largura", [48, 64, 80])
+@pytest.mark.parametrize("largura", [48, 64])
 def test_a_tabela_larga_tem_as_cinco_colunas_numa_linha(largura):
     linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
 
@@ -260,3 +260,41 @@ def test_o_total_do_item_segue_o_arredondamento_do_sistema():
     item = ItemDoRecibo(1, "Suco", Decimal("3.335"), 3)
 
     assert item.total == Decimal("10.02")
+
+
+# ----------------------------------------------------------------------
+# Relatório de 80 colunas (layout fixo)
+# ----------------------------------------------------------------------
+
+
+def test_o_relatorio_de_80_colunas_tem_toda_linha_com_80_caracteres():
+    loja = DadosDaLoja("Scooby Lanches - Desk", "(21) 9704-01136", None, "RJ")
+    documento = (
+        recibo.cabecalho(loja, "RECIBO", 37457, AGORA, 80, 1, "RELATÓRIO DE CONSUMO")
+        + recibo.tabela_de_itens(ITENS, 80)
+        + recibo.total_em_destaque("TOTAL", Decimal("23"), 80, 1, ".")
+        + recibo.rodape("Valentina", "Mesa 2", "43min", 80)
+    )
+    for linha in _textos(documento):
+        assert len(linha) == 80, linha
+
+
+def test_as_colunas_fixas_do_relatorio_de_80():
+    linhas = _textos(recibo.tabela_de_itens(ITENS, 80))
+    cabecalho = linhas[1]
+    assert cabecalho.startswith("CÓDIGO   DESCRIÇÃO") and cabecalho.endswith("QTD         TOTAL")
+    longa = linhas[3]
+    assert longa[8:50] == " X-Burger Duplo Especial com Bacon e Chedd"
+    assert longa[50:60] == "     32,90"
+    assert longa[60:66] == "   002"
+    assert longa[66:] == "         65,80"
+    assert "00000113" in linhas[-2] and linhas[-2][60:66] == "   001"
+
+
+def test_helpers_de_80_colunas():
+    assert recibo.pad_end("abc", 5) == "abc  "
+    assert recibo.pad_start("abc", 5) == "  abc"
+    assert recibo.pad_start("abcdef", 4) == "abcd"
+    assert len(recibo.centralizado("TESTE")) == 80
+    linha = recibo.linha_pontilhada("TOTAL", "R$ 23,00")
+    assert len(linha) == 80 and linha.startswith("TOTAL . .") and linha.endswith("R$ 23,00")

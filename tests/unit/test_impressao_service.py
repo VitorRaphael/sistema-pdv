@@ -1237,7 +1237,7 @@ def test_divisores_regua_e_valores_seguem_as_colunas(uow, impressao, driver, ger
     assert len(conexao) == colunas and conexao.endswith("ARQUIVO")
 
 
-@pytest.mark.parametrize("colunas", [32, 48, 64, 80])
+@pytest.mark.parametrize("colunas", [32, 48, 64])
 def test_o_recibo_encosta_o_preco_na_coluna_cadastrada(uow, impressao, driver, gerente, caixa_aberto, colunas):
     """A tabela em colunas (§9.30) vem das colunas cadastradas: o TOTAL do item
     termina exatamente na última coluna da bobina — na linha do item a partir

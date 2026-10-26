@@ -51,6 +51,16 @@ AVISO_FISCAL = "NÃO É DOCUMENTO FISCAL"
 # curta demais para ler um nome de produto — e a tabela passa a empilhar.
 LARGURA_MINIMA_DA_DESCRICAO = 12
 
+# Largura do relatório em papel largo (impressora de 80 colunas). Nela o cupom
+# usa o layout FIXO abaixo, em vez das colunas calculadas pelos dados.
+LARGURA_RELATORIO = 80
+COL_CODIGO = 8
+COL_DESCRICAO = 42
+COL_PRECO = 10
+COL_QTD = 6
+COL_TOTAL = 14
+
+ROTULO_PRECO_UNIT = "PREÇO UNIT"
 ROTULO_CODIGO = "CÓDIGO"
 ROTULO_CODIGO_CURTO = "CÓD"
 ROTULO_DESCRICAO = "DESCRIÇÃO"
@@ -120,6 +130,38 @@ class _Colunas:
     empilhada: bool
 
 
+def cortar(texto: str, largura: int) -> str:
+    """Corta o que passar de `largura`. Nenhuma coluna estoura."""
+    return str(texto)[: max(int(largura), 0)]
+
+
+def pad_end(texto: str, largura: int) -> str:
+    """Alinha à esquerda: corta em `largura` e completa com espaços à direita."""
+    return cortar(texto, largura).ljust(largura)
+
+
+def pad_start(texto: str, largura: int) -> str:
+    """Alinha à direita: corta em `largura` e completa com espaços à esquerda."""
+    return cortar(texto, largura).rjust(largura)
+
+
+def centralizado(texto: str, largura: int = LARGURA_RELATORIO) -> str:
+    """Texto centralizado, preenchido até `largura` (a linha sai com a largura exata)."""
+    return cortar(texto, largura).center(largura)
+
+
+def linha_pontilhada(
+    rotulo: str, valor: str, largura: int = LARGURA_RELATORIO, margem: int = 2
+) -> str:
+    """'TOTAL . . . . . R$ 23,00': pontos alternados com espaço entre rótulo e valor.
+
+    `margem` é o vão em branco antes do valor. A linha sai com `largura` exata.
+    """
+    valor_txt = f"{' ' * margem}{valor}"
+    vao = max(largura - len(rotulo) - len(valor_txt), 0)
+    return cortar(f"{rotulo}{(' .' * vao)[:vao]}{valor_txt}", largura).ljust(largura)
+
+
 def largura_ampliada(largura: int, escala: int) -> int:
     """Quantos caracteres cabem numa linha ampliada: a largura dividida pela escala."""
     return max(int(largura) // max(int(escala), 1), 1)
@@ -157,6 +199,8 @@ def cabecalho(
     O nome da loja é a linha ampliada. Loja sem nome cadastrado não imprime
     "SEM NOME": quem sobe para o destaque é o título do cupom (RECIBO).
     """
+    if largura == LARGURA_RELATORIO:
+        return _cabecalho_80(loja, titulo, numero_comanda, agora, subtitulo)
     documento: Documento = []
     nome = " ".join((loja.nome or "").split())
     destaque = nome.upper() if nome else titulo
@@ -222,6 +266,8 @@ def _numeros(preco: str, qtd: str, total: str, c: _Colunas) -> str:
 
 def tabela_de_itens(itens: Sequence[ItemDoRecibo], largura: int) -> Documento:
     """Cabeçalho de colunas e uma (ou duas) linhas por item, entre tracejados."""
+    if largura == LARGURA_RELATORIO:
+        return _tabela_80(itens)
     c = _colunas(itens, largura)
     documento: Documento = [BlocoTexto(cupom.separador(largura))]
 
@@ -284,6 +330,10 @@ def total_em_destaque(
     negrito no tamanho normal — cortado pela impressora, o total mentiria.
     """
     valor_texto = f"R$ {cupom.moeda(valor)}"
+    if largura == LARGURA_RELATORIO:
+        # Papel largo: o total não é ampliado (40 colunas ampliadas), é a linha
+        # pontilhada de 80 colunas, logo abaixo do tracejado que fecha a tabela.
+        return [BlocoTexto(linha_pontilhada(rotulo, valor_texto, largura), negrito=True)]
     estreita = largura_ampliada(largura, escala)
     if len(rotulo) + 1 + len(valor_texto) <= estreita:
         # Os pontinhos (§9.32) só entram na linha que CABE inteira. Nas duas
@@ -316,6 +366,8 @@ def rodape(
     despedida: str | None = None,
 ) -> Documento:
     """Operador, local, permanência (quando houver) e o aviso fiscal."""
+    if largura == LARGURA_RELATORIO:
+        return _rodape_80(operador, local, tempo, despedida)
     documento: Documento = [BlocoTexto(cupom.separador(largura))]
     linhas = [f"OPERADOR(A): {operador}"]
     # LOCAL e permanência dividem a linha (§9.32): são a mesma informação
@@ -352,4 +404,105 @@ def rodape(
     if despedida:
         for linha in cupom.quebrar(despedida, largura):
             documento.append(BlocoTexto(linha, centralizado=True))
+    return documento
+
+
+# ---------------------------------------------------------------------------
+# Layout fixo de 80 colunas
+# ---------------------------------------------------------------------------
+
+
+def _cabecalho_80(
+    loja: DadosDaLoja,
+    titulo: str,
+    numero_comanda: int,
+    agora: datetime,
+    subtitulo: str | None,
+) -> Documento:
+    """Loja, telefone e UF centralizados; data à esquerda e pedido à direita."""
+    L = LARGURA_RELATORIO
+    nome = " ".join((loja.nome or "").split())
+    contato = " - ".join(
+        parte
+        for parte in (
+            f"Tel: {loja.telefone.strip()}" if loja.telefone and loja.telefone.strip() else "",
+            loja.cidade_uf(),
+        )
+        if parte
+    )
+    documento: Documento = [BlocoTexto("=" * L)]
+    documento.append(BlocoTexto(centralizado((nome or titulo).upper(), L), negrito=True))
+    if contato:
+        documento.append(BlocoTexto(centralizado(contato, L)))
+    documento.append(BlocoTexto("=" * L))
+    esquerda = f"DATA DE IMPRESSÃO: {agora:%d/%m/%y %H:%M:%S}"
+    direita = f"PEDIDO: {numero_comanda:06d}"
+    documento.append(BlocoTexto(esquerda + pad_start(direita, L - len(esquerda)), negrito=True))
+    documento.append(BlocoTexto(centralizado(subtitulo or titulo, L), negrito=True))
+    return documento
+
+
+def _linha_da_tabela_80(
+    codigo: str, descricao: str, preco: str, qtd: str, total: str
+) -> str:
+    # A descrição ocupa 42 colunas e abre com um espaço, que separa o código:
+    # o texto útil são 41 caracteres. A soma fecha em 80, sem folga nem estouro.
+    return (
+        pad_end(codigo, COL_CODIGO)
+        + pad_end(" " + descricao, COL_DESCRICAO)
+        + pad_start(preco, COL_PRECO)
+        + pad_start(qtd, COL_QTD)
+        + pad_start(total, COL_TOTAL)
+    )
+
+
+def _tabela_80(itens: Sequence[ItemDoRecibo]) -> Documento:
+    L = LARGURA_RELATORIO
+    documento: Documento = [
+        BlocoTexto("-" * L),
+        BlocoTexto(
+            _linha_da_tabela_80(
+                ROTULO_CODIGO, ROTULO_DESCRICAO, ROTULO_PRECO_UNIT, ROTULO_QTD, ROTULO_TOTAL
+            ),
+            negrito=True,
+        ),
+        BlocoTexto("-" * L),
+    ]
+    for item in itens:
+        documento.append(
+            BlocoTexto(
+                _linha_da_tabela_80(
+                    f"{item.codigo:08d}",
+                    " ".join(item.descricao.split()),
+                    cupom.moeda(item.preco_unitario),
+                    f"{item.quantidade:03d}",
+                    cupom.moeda(item.total),
+                )
+            )
+        )
+        for linha in cupom.linha_secundaria(item.observacao, L, prefixo="Obs: "):
+            documento.append(BlocoTexto(pad_end(linha, L)))
+    documento.append(BlocoTexto("-" * L))
+    return documento
+
+
+def _rodape_80(
+    operador: str, local: str, tempo: str | None, despedida: str | None
+) -> Documento:
+    L = LARGURA_RELATORIO
+    documento: Documento = [BlocoTexto("-" * L)]
+    documento.append(BlocoTexto(pad_end(f"OPERADOR(A): {operador}", L)))
+    esquerda = f"LOCAL: {local}"
+    if tempo:
+        direita = f"Permanência: {tempo}"
+        documento.extend(
+            BlocoTexto(linha)
+            for linha in cupom.duas_colunas_ou_empilhado(esquerda, direita, L)
+        )
+    else:
+        documento.append(BlocoTexto(pad_end(esquerda, L)))
+    documento.append(BlocoTexto(centralizado(AVISO_FISCAL, L), negrito=True))
+    if despedida:
+        documento.append(BlocoTexto(centralizado(despedida, L)))
+    documento.append(BlocoTexto("=" * L))
     return documento

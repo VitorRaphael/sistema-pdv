@@ -50,9 +50,8 @@ App_Pendrive.montando/
 .vscode/
 .idea/
 
-# Graphify (regenerável, não versionar cache pesado)
-graphify-out/*.log
-graphify-out/cache/
+# Graphify (regenerável: o grafo tem ~12 MB e se refaz com /graphify)
+graphify-out/
 
 # App do Atendente (V2 Fase 2) — o que o npm/Expo regenera
 mobile/node_modules/
