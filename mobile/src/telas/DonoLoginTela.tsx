@@ -15,16 +15,10 @@
  */
 
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
+import { Botao, Campo, Cartao, Insignia } from '../ui';
 
 type Props = {
   /** `null` quando o build está configurado; a lista do que falta quando não. */
@@ -58,102 +52,91 @@ export function DonoLoginTela({ faltandoNaConfiguracao, aoEntrar, aoVoltar }: Pr
     return (
       <View style={estilos.tela}>
         <View style={estilos.centro}>
-          <Text style={estilos.titulo}>Falta configurar o Firebase</Text>
+          <Insignia glifo="!" cor={cores.aviso} />
+          <Text accessibilityRole="header" style={estilos.titulo}>
+            Falta configurar o Firebase
+          </Text>
           <Text style={estilos.texto}>
             Este aplicativo foi montado sem a configuração do app Web do
             Firebase, então não há onde entrar. Preencha em{' '}
             <Text style={estilos.mono}>app.json</Text> →{' '}
             <Text style={estilos.mono}>expo.extra.firebase</Text>:
           </Text>
-          <Text style={estilos.mono}>{faltandoNaConfiguracao.join(', ')}</Text>
+          <Cartao tom="aviso">
+            <Text style={estilos.mono}>{faltandoNaConfiguracao.join(', ')}</Text>
+          </Cartao>
           <Text style={estilos.texto}>
             O passo a passo está em docs/nuvem/configurar-firebase.md. O caixa da
             loja não depende disto.
           </Text>
         </View>
-        <Pressable onPress={aoVoltar}>
-          <Text style={estilos.link}>Voltar</Text>
-        </Pressable>
+        <View style={estilos.rodape}>
+          <Botao rotulo="Voltar" variante="link" aoTocar={aoVoltar} />
+        </View>
       </View>
     );
   }
 
   return (
-    <View style={estilos.tela}>
-      <View style={estilos.centro}>
-        <Text style={estilos.titulo}>Entrar como dono</Text>
+    <KeyboardAvoidingView
+      style={estilos.tela}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView contentContainerStyle={estilos.centro} keyboardShouldPersistTaps="handled">
+        <Insignia glifo="▤" />
+        <Text accessibilityRole="header" style={estilos.titulo}>
+          Entrar como dono
+        </Text>
         <Text style={estilos.texto}>
           A conta é a que está cadastrada no Firebase da loja.
         </Text>
 
-        <TextInput
-          style={estilos.campo}
+        <Campo
           value={email}
           onChangeText={setEmail}
           placeholder="e-mail"
-          placeholderTextColor={cores.textoFraquissimo}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="email-address"
           inputMode="email"
+          autoComplete="email"
+          returnKeyType="next"
           editable={!entrando}
         />
-        <TextInput
-          style={estilos.campo}
+        <Campo
           value={senha}
           onChangeText={setSenha}
           placeholder="senha"
-          placeholderTextColor={cores.textoFraquissimo}
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry
+          autoComplete="current-password"
           editable={!entrando}
           onSubmitEditing={tentar}
           returnKeyType="go"
         />
 
-        {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
-      </View>
+        {erro ? (
+          <Cartao tom="perigo">
+            <Text style={estilos.erro}>{erro}</Text>
+          </Cartao>
+        ) : null}
+      </ScrollView>
 
       <View style={estilos.rodape}>
-        <Pressable
-          style={[estilos.botao, !podeEntrar ? estilos.botaoApagado : null]}
-          onPress={tentar}
-          disabled={!podeEntrar}
-        >
-          {entrando ? (
-            <ActivityIndicator color={cores.acentoTexto} />
-          ) : (
-            <Text style={estilos.botaoTexto}>Entrar</Text>
-          )}
-        </Pressable>
-        <Pressable onPress={aoVoltar} disabled={entrando}>
-          <Text style={estilos.link}>Voltar</Text>
-        </Pressable>
+        <Botao rotulo="Entrar" aoTocar={tentar} desligado={!podeEntrar && !entrando} ocupado={entrando} />
+        <Botao rotulo="Voltar" variante="link" aoTocar={aoVoltar} desligado={entrando} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'space-between' },
-  centro: { flex: 1, justifyContent: 'center', padding: 24, gap: 12 },
-  titulo: { color: cores.texto, fontSize: 26, fontWeight: '800' },
+  centro: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
+  titulo: { color: cores.texto, fontSize: 26, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 15, lineHeight: 21 },
   mono: { color: cores.acento, fontSize: 14, fontFamily: 'monospace' },
-  campo: {
-    backgroundColor: cores.superficie2,
-    borderColor: cores.borda,
-    borderWidth: 1,
-    borderRadius: 12,
-    color: cores.texto,
-    fontSize: 17,
-    padding: 16,
-  },
   erro: { color: cores.perigo, fontSize: 15, lineHeight: 21 },
-  rodape: { padding: 20, gap: 4 },
-  botao: { backgroundColor: cores.acento, borderRadius: 12, padding: 18, alignItems: 'center' },
-  botaoApagado: { opacity: 0.4 },
-  botaoTexto: { color: cores.acentoTexto, fontSize: 17, fontWeight: '800' },
-  link: { color: cores.acento, fontSize: 16, textAlign: 'center', padding: 12 },
+  rodape: { padding: 20, gap: 2 },
 });

@@ -14,21 +14,12 @@
 
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
 import { FalhaDoNucleo, saude } from '../nucleo';
 import { Credenciais, lerEnderecoDigitado, lerQr } from '../pareamento';
+import { Botao, Campo, Cartao, batida } from '../ui';
 
 type Props = {
   aoParear: (credenciais: Credenciais, loja: string) => void;
@@ -83,6 +74,7 @@ export function PareamentoTela({ aoParear }: Props) {
       return;
     }
     setErro(null);
+    batida('sucesso');
     setPendente(lido);
   }
 
@@ -114,36 +106,40 @@ export function PareamentoTela({ aoParear }: Props) {
             É a Senha de Login usada no PDV. Ela fica guardada neste aparelho, para o
             atendimento não parar a cada pedido.
           </Text>
-          <Text style={estilos.endereco}>{pendente.url}</Text>
+          <Cartao tom="marca">
+            <Text style={estilos.endereco}>{pendente.url}</Text>
+          </Cartao>
 
-          <TextInput
-            style={estilos.campo}
+          <Campo
             value={senha}
             onChangeText={setSenha}
             placeholder="Senha de Login"
-            placeholderTextColor={cores.textoFraquissimo}
             secureTextEntry
             keyboardType="number-pad"
             autoFocus
           />
 
-          {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+          {erro ? (
+            <Cartao tom="perigo">
+              <Text style={estilos.erro}>{erro}</Text>
+            </Cartao>
+          ) : null}
 
-          <Pressable
-            style={[estilos.botao, (!senha || conferindo) && estilos.botaoDesligado]}
-            disabled={!senha || conferindo}
-            onPress={() => concluir(pendente.url, pendente.token, senha)}
-          >
-            {conferindo ? (
-              <ActivityIndicator color={cores.acentoTexto} />
-            ) : (
-              <Text style={estilos.botaoTexto}>Conectar ao caixa</Text>
-            )}
-          </Pressable>
-
-          <Pressable onPress={() => { setPendente(null); setSenha(''); setErro(null); }}>
-            <Text style={estilos.link}>Voltar</Text>
-          </Pressable>
+          <Botao
+            rotulo="Conectar ao caixa"
+            desligado={!senha}
+            ocupado={conferindo}
+            aoTocar={() => void concluir(pendente.url, pendente.token, senha)}
+          />
+          <Botao
+            rotulo="Voltar"
+            variante="link"
+            aoTocar={() => {
+              setPendente(null);
+              setSenha('');
+              setErro(null);
+            }}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -165,35 +161,39 @@ export function PareamentoTela({ aoParear }: Props) {
             aparecem escritos embaixo do QR.
           </Text>
 
-          <TextInput
-            style={estilos.campo}
+          <Campo
             value={urlDigitada}
             onChangeText={setUrlDigitada}
             placeholder="192.168.0.12:8000"
-            placeholderTextColor={cores.textoFraquissimo}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
           />
-          <TextInput
-            style={[estilos.campo, estilos.campoLongo]}
+          <Campo
+            style={estilos.campoLongo}
             value={tokenDigitado}
             onChangeText={setTokenDigitado}
             placeholder="Código do pareamento"
-            placeholderTextColor={cores.textoFraquissimo}
             autoCapitalize="none"
             autoCorrect={false}
             multiline
           />
 
-          {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+          {erro ? (
+            <Cartao tom="perigo">
+              <Text style={estilos.erro}>{erro}</Text>
+            </Cartao>
+          ) : null}
 
-          <Pressable style={estilos.botao} onPress={confirmarDigitado}>
-            <Text style={estilos.botaoTexto}>Continuar</Text>
-          </Pressable>
-          <Pressable onPress={() => { setModo('camera'); setErro(null); }}>
-            <Text style={estilos.link}>Usar a câmera</Text>
-          </Pressable>
+          <Botao rotulo="Continuar" aoTocar={confirmarDigitado} />
+          <Botao
+            rotulo="Usar a câmera"
+            variante="link"
+            aoTocar={() => {
+              setModo('camera');
+              setErro(null);
+            }}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -219,6 +219,9 @@ export function PareamentoTela({ aoParear }: Props) {
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             onBarcodeScanned={({ data }) => aoLerCodigo(data)}
           />
+        ) : null}
+        {permissao?.granted ? (
+          <View pointerEvents="none" style={estilos.mira} />
         ) : (
           <View style={estilos.visorVazio}>
             <Text style={estilos.ajuda}>
@@ -227,19 +230,26 @@ export function PareamentoTela({ aoParear }: Props) {
                 : 'Para ler o código, o aplicativo precisa da câmera.'}
             </Text>
             {permissao?.canAskAgain !== false ? (
-              <Pressable style={estilos.botao} onPress={() => pedirPermissao()}>
-                <Text style={estilos.botaoTexto}>Liberar câmera</Text>
-              </Pressable>
+              <Botao rotulo="Liberar câmera" aoTocar={() => void pedirPermissao()} />
             ) : null}
           </View>
         )}
       </View>
 
       <View style={estilos.conteudo}>
-        {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
-        <Pressable onPress={() => { setModo('digitar'); setErro(null); }}>
-          <Text style={estilos.link}>Digitar à mão</Text>
-        </Pressable>
+        {erro ? (
+          <Cartao tom="perigo">
+            <Text style={estilos.erro}>{erro}</Text>
+          </Cartao>
+        ) : null}
+        <Botao
+          rotulo="Digitar à mão"
+          variante="secundario"
+          aoTocar={() => {
+            setModo('digitar');
+            setErro(null);
+          }}
+        />
       </View>
     </View>
   );
@@ -248,7 +258,7 @@ export function PareamentoTela({ aoParear }: Props) {
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   conteudo: { padding: 24, gap: 12 },
-  titulo: { color: cores.texto, fontSize: 26, fontWeight: '800' },
+  titulo: { color: cores.texto, fontSize: 26, fontWeight: '900' },
   ajuda: { color: cores.textoFraco, fontSize: 15, lineHeight: 21 },
   endereco: { color: cores.acento, fontSize: 14 },
   visor: {
@@ -260,25 +270,18 @@ const estilos = StyleSheet.create({
     borderWidth: 1,
     borderColor: cores.borda,
   },
+  mira: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '22%',
+    width: '62%',
+    aspectRatio: 1,
+    borderWidth: 3,
+    borderColor: cores.acento,
+    borderRadius: 20,
+    opacity: 0.85,
+  },
   visorVazio: { flex: 1, justifyContent: 'center', padding: 24, gap: 16 },
-  campo: {
-    backgroundColor: cores.superficie2,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    borderRadius: 12,
-    padding: 16,
-    color: cores.texto,
-    fontSize: 17,
-  },
   campoLongo: { minHeight: 90, textAlignVertical: 'top' },
-  botao: {
-    backgroundColor: cores.acento,
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-  },
-  botaoDesligado: { opacity: 0.4 },
-  botaoTexto: { color: cores.acentoTexto, fontSize: 17, fontWeight: '800' },
-  link: { color: cores.acento, fontSize: 16, textAlign: 'center', padding: 12 },
   erro: { color: cores.perigo, fontSize: 15, lineHeight: 21 },
 });

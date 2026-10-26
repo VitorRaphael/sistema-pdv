@@ -22,17 +22,16 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
 import { cores } from '../cores';
 import { Cardapio, MesaDoSalao, PedidoAceito, ProdutoDoCardapio } from '../contrato';
 import { Conexao, FalhaDoNucleo, cardapio as buscarCardapio, enviarPedido } from '../nucleo';
+import { Botao, Cabecalho, Campo, Cartao, Pilula, Rotulo, Toque } from '../ui';
 
 type Props = {
   conexao: Conexao;
@@ -57,6 +56,7 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
+  const [carrinhoAberto, setCarrinhoAberto] = useState(true);
 
   useEffect(() => {
     let vivo = true;
@@ -92,6 +92,16 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
   }, [menu, categoriaAberta, busca]);
 
   const itens = carrinho.reduce((soma, linha) => soma + linha.quantidade, 0);
+
+  // Quantas unidades de cada produto já estão no carrinho — contagem, não
+  // dinheiro. É o que deixa a lista dizer "este já foi" sem abrir o carrinho.
+  const noCarrinho = useMemo(() => {
+    const por = new Map<number, number>();
+    for (const linha of carrinho) {
+      por.set(linha.produto.id, (por.get(linha.produto.id) ?? 0) + linha.quantidade);
+    }
+    return por;
+  }, [carrinho]);
 
   function acrescentar(produto: ProdutoDoCardapio) {
     setCarrinho((atual) => {
@@ -169,27 +179,25 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
       style={estilos.tela}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={estilos.cabecalho}>
-        <Pressable onPress={aoVoltar} hitSlop={12}>
-          <Text style={estilos.voltar}>← Salão</Text>
-        </Pressable>
-        <Text style={estilos.titulo}>Mesa {mesa.numero}</Text>
-        {mesa.comanda_id !== null ? (
-          <Text style={estilos.subtitulo}>
-            Acrescentando na conta aberta · R$ {mesa.total}
-          </Text>
-        ) : (
-          <Text style={estilos.subtitulo}>Abrindo a conta desta mesa</Text>
-        )}
-      </View>
+      <Cabecalho
+        aoVoltar={aoVoltar}
+        rotuloVoltar="Salão"
+        titulo={`Mesa ${mesa.numero}`}
+        apoio={
+          mesa.comanda_id !== null
+            ? `Acrescentando na conta aberta · R$ ${mesa.total}`
+            : 'Abrindo a conta desta mesa'
+        }
+      />
 
-      <TextInput
+      <Campo
         style={estilos.busca}
         value={busca}
         onChangeText={setBusca}
         placeholder="Buscar no cardápio"
-        placeholderTextColor={cores.textoFraquissimo}
         autoCorrect={false}
+        returnKeyType="search"
+        clearButtonMode="while-editing"
       />
 
       {!busca.trim() ? (
@@ -199,20 +207,12 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
           contentContainerStyle={estilos.abas}
         >
           {menu?.categorias.map((categoria) => (
-            <Pressable
+            <Pilula
               key={categoria.id}
-              onPress={() => setCategoriaAberta(categoria.id)}
-              style={[estilos.aba, categoria.id === categoriaAberta && estilos.abaAtiva]}
-            >
-              <Text
-                style={[
-                  estilos.abaTexto,
-                  categoria.id === categoriaAberta && estilos.abaTextoAtivo,
-                ]}
-              >
-                {categoria.nome}
-              </Text>
-            </Pressable>
+              rotulo={categoria.nome}
+              ativa={categoria.id === categoriaAberta}
+              aoTocar={() => setCategoriaAberta(categoria.id)}
+            />
           ))}
         </ScrollView>
       ) : null}
@@ -227,68 +227,105 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
             {busca.trim() ? 'Nada com esse nome no cardápio.' : 'Esta categoria está vazia.'}
           </Text>
         }
-        renderItem={({ item }) => (
-          <Pressable style={estilos.produto} onPress={() => acrescentar(item)}>
-            <View style={estilos.produtoTexto}>
-              <Text style={estilos.produtoNome}>{item.nome}</Text>
-              {item.descricao ? (
-                <Text style={estilos.produtoDescricao} numberOfLines={1}>
-                  {item.descricao}
-                </Text>
+        renderItem={({ item }) => {
+          const qtd = noCarrinho.get(item.id) ?? 0;
+          return (
+            <Toque
+              accessibilityRole="button"
+              accessibilityLabel={`Adicionar ${item.nome}, R$ ${item.preco}${qtd ? `, ${qtd} no pedido` : ''}`}
+              style={[estilos.produto, qtd > 0 && estilos.produtoNoCarrinho]}
+              onPress={() => acrescentar(item)}
+            >
+              <View style={estilos.produtoTexto}>
+                <Text style={estilos.produtoNome}>{item.nome}</Text>
+                {item.descricao ? (
+                  <Text style={estilos.produtoDescricao} numberOfLines={1}>
+                    {item.descricao}
+                  </Text>
+                ) : null}
+              </View>
+              {qtd > 0 ? (
+                <View style={estilos.contador}>
+                  <Text style={estilos.contadorTexto}>{qtd}</Text>
+                </View>
               ) : null}
-            </View>
-            {/* String, como veio. */}
-            <Text style={estilos.produtoPreco}>R$ {item.preco}</Text>
-          </Pressable>
-        )}
+              {/* String, como veio. */}
+              <Text style={estilos.produtoPreco}>R$ {item.preco}</Text>
+            </Toque>
+          );
+        }}
       />
 
       {carrinho.length > 0 ? (
-        <ScrollView style={estilos.carrinho} keyboardShouldPersistTaps="handled">
-          {carrinho.map((linha, indice) => (
-            <View key={`${linha.produto.id}-${indice}`} style={estilos.linhaCarrinho}>
-              <View style={estilos.stepper}>
-                <Pressable onPress={() => mudarQuantidade(indice, -1)} hitSlop={10}>
-                  <Text style={estilos.stepperBotao}>−</Text>
-                </Pressable>
-                <Text style={estilos.stepperValor}>{linha.quantidade}</Text>
-                <Pressable onPress={() => mudarQuantidade(indice, +1)} hitSlop={10}>
-                  <Text style={estilos.stepperBotao}>+</Text>
-                </Pressable>
-              </View>
-              <View style={estilos.linhaTexto}>
-                <Text style={estilos.produtoNome}>{linha.produto.nome}</Text>
-                <TextInput
-                  style={estilos.observacao}
-                  value={linha.observacao}
-                  onChangeText={(texto) => mudarObservacao(indice, texto)}
-                  placeholder="Observação (ex.: sem cebola)"
-                  placeholderTextColor={cores.textoFraquissimo}
-                />
-              </View>
-            </View>
-          ))}
-        </ScrollView>
+        <View style={estilos.carrinhoCaixa}>
+          <Toque
+            accessibilityRole="button"
+            accessibilityLabel={carrinhoAberto ? 'Recolher o pedido' : 'Abrir o pedido'}
+            vibrar={false}
+            onPress={() => setCarrinhoAberto((aberto) => !aberto)}
+            style={estilos.carrinhoTopo}
+          >
+            <Rotulo>Pedido · {itens} {itens === 1 ? 'item' : 'itens'}</Rotulo>
+            <Text style={estilos.carrinhoSeta}>{carrinhoAberto ? '⌄' : '⌃'}</Text>
+          </Toque>
+          {carrinhoAberto ? (
+            <ScrollView style={estilos.carrinho} keyboardShouldPersistTaps="handled">
+              {carrinho.map((linha, indice) => (
+                <View key={`${linha.produto.id}-${indice}`} style={estilos.linhaCarrinho}>
+                  <View style={estilos.stepper}>
+                    <Toque
+                      accessibilityRole="button"
+                      accessibilityLabel={`Diminuir ${linha.produto.nome}`}
+                      onPress={() => mudarQuantidade(indice, -1)}
+                      hitSlop={10}
+                      style={estilos.stepperToque}
+                    >
+                      <Text style={estilos.stepperBotao}>−</Text>
+                    </Toque>
+                    <Text style={estilos.stepperValor}>{linha.quantidade}</Text>
+                    <Toque
+                      accessibilityRole="button"
+                      accessibilityLabel={`Aumentar ${linha.produto.nome}`}
+                      onPress={() => mudarQuantidade(indice, +1)}
+                      hitSlop={10}
+                      style={estilos.stepperToque}
+                    >
+                      <Text style={estilos.stepperBotao}>+</Text>
+                    </Toque>
+                  </View>
+                  <View style={estilos.linhaTexto}>
+                    <Text style={estilos.produtoNome}>{linha.produto.nome}</Text>
+                    <Campo
+                      style={estilos.observacao}
+                      value={linha.observacao}
+                      onChangeText={(texto) => mudarObservacao(indice, texto)}
+                      placeholder="Observação (ex.: sem cebola)"
+                    />
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
       ) : null}
 
-      {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+      {erro ? (
+        <Cartao tom="perigo" style={estilos.erroCartao}>
+          <Text style={estilos.erro}>{erro}</Text>
+        </Cartao>
+      ) : null}
 
       <View style={estilos.rodape}>
-        <Pressable
-          style={[estilos.botao, (carrinho.length === 0 || enviando) && estilos.botaoDesligado]}
-          disabled={carrinho.length === 0 || enviando}
-          onPress={enviar}
-        >
-          {enviando ? (
-            <ActivityIndicator color={cores.acentoTexto} />
-          ) : (
-            <Text style={estilos.botaoTexto}>
-              {itens === 0
-                ? 'Toque num produto para começar'
-                : `Enviar ${itens} ${itens === 1 ? 'item' : 'itens'} para a produção`}
-            </Text>
-          )}
-        </Pressable>
+        <Botao
+          rotulo={
+            itens === 0
+              ? 'Toque num produto para começar'
+              : `Enviar ${itens} ${itens === 1 ? 'item' : 'itens'} para a produção`
+          }
+          desligado={carrinho.length === 0}
+          ocupado={enviando}
+          aoTocar={() => void enviar()}
+        />
       </View>
     </KeyboardAvoidingView>
   );
@@ -297,84 +334,71 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   centro: { justifyContent: 'center', alignItems: 'center' },
-  cabecalho: { paddingHorizontal: 20, paddingTop: 16, gap: 2 },
-  voltar: { color: cores.acento, fontSize: 16, paddingVertical: 6 },
-  titulo: { color: cores.texto, fontSize: 26, fontWeight: '800' },
-  subtitulo: { color: cores.textoFraco, fontSize: 14 },
-  busca: {
-    margin: 16,
-    marginBottom: 8,
-    backgroundColor: cores.superficie2,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    borderRadius: 12,
-    padding: 14,
-    color: cores.texto,
-    fontSize: 16,
-  },
+  busca: { marginHorizontal: 16, marginTop: 4, marginBottom: 8 },
   abas: { paddingHorizontal: 16, gap: 8, paddingBottom: 8 },
-  aba: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    backgroundColor: cores.superficie,
-  },
-  abaAtiva: { backgroundColor: cores.acento, borderColor: cores.acento },
-  abaTexto: { color: cores.textoFraco, fontSize: 14, fontWeight: '700' },
-  abaTextoAtivo: { color: cores.acentoTexto },
   lista: { flex: 1 },
   produto: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    minHeight: 64,
     marginHorizontal: 16,
     marginVertical: 4,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 14,
     backgroundColor: cores.superficie,
     borderWidth: 1,
     borderColor: cores.borda,
   },
+  produtoNoCarrinho: { borderColor: cores.acento },
   produtoTexto: { flex: 1, gap: 2 },
   produtoNome: { color: cores.texto, fontSize: 16, fontWeight: '700' },
   produtoDescricao: { color: cores.textoFraquissimo, fontSize: 13 },
-  produtoPreco: { color: cores.acento, fontSize: 16, fontWeight: '700' },
+  produtoPreco: { color: cores.acento, fontSize: 16, fontWeight: '800' },
+  contador: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    paddingHorizontal: 6,
+    backgroundColor: cores.acento,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contadorTexto: { color: cores.acentoTexto, fontSize: 13, fontWeight: '900' },
   vazio: { color: cores.textoFraco, padding: 24, textAlign: 'center' },
-  carrinho: {
-    maxHeight: 220,
+  carrinhoCaixa: {
     borderTopWidth: 1,
     borderTopColor: cores.borda,
     backgroundColor: cores.superficie,
   },
+  carrinhoTopo: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+  },
+  carrinhoSeta: { color: cores.textoFraco, fontSize: 18, fontWeight: '800' },
+  carrinho: { maxHeight: 200 },
   linhaCarrinho: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
     backgroundColor: cores.superficie2,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
   },
-  stepperBotao: { color: cores.acento, fontSize: 22, fontWeight: '800' },
-  stepperValor: { color: cores.texto, fontSize: 17, fontWeight: '800', minWidth: 18, textAlign: 'center' },
+  stepperToque: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  stepperBotao: { color: cores.acento, fontSize: 24, fontWeight: '800' },
+  stepperValor: { color: cores.texto, fontSize: 17, fontWeight: '800', minWidth: 20, textAlign: 'center' },
   linhaTexto: { flex: 1, gap: 4 },
-  observacao: {
-    color: cores.textoFraco,
-    fontSize: 14,
-    paddingVertical: 2,
-  },
+  observacao: { minHeight: 40, paddingVertical: 8, fontSize: 14, color: cores.textoFraco },
   rodape: { padding: 16, borderTopWidth: 1, borderTopColor: cores.borda },
-  botao: { backgroundColor: cores.acento, borderRadius: 12, padding: 18, alignItems: 'center' },
-  botaoDesligado: { opacity: 0.4 },
-  botaoTexto: { color: cores.acentoTexto, fontSize: 17, fontWeight: '800' },
-  erro: { color: cores.perigo, paddingHorizontal: 20, paddingTop: 8, lineHeight: 21 },
+  erroCartao: { marginHorizontal: 16, marginTop: 8 },
+  erro: { color: cores.perigo, lineHeight: 21 },
 });

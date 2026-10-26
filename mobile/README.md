@@ -62,6 +62,7 @@ npx expo-doctor    # configuração e versões
 | Pedido | `src/telas/PedidoTela.tsx` | Cardápio, carrinho e envio |
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
 | Entrada | `src/telas/EntradaTela.tsx` | Atendente ou dono |
+| Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`) |
 | Login do dono | `src/telas/DonoLoginTela.tsx` | E-mail e senha, ou o que falta configurar |
 | Início do dono | `src/telas/DonoInicioTela.tsx` | **Provisória**: a prova de que a leitura da nuvem está de pé |
 

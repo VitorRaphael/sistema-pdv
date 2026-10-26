@@ -13,11 +13,10 @@
  * pedido recarrega — que são os dois momentos em que o salão mudou.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -27,6 +26,9 @@ import {
 import { cores } from '../cores';
 import { MesaDoSalao } from '../contrato';
 import { Conexao, FalhaDoNucleo, mesas as buscarMesas } from '../nucleo';
+import { Cabecalho, Cartao, Pilula, Ponto, Toque } from '../ui';
+
+type Filtro = 'todas' | 'livres' | 'ocupadas';
 
 type Props = {
   conexao: Conexao;
@@ -45,6 +47,7 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
   // uma segunda renderização à toa e o lint do React reprova.
   const [recarregando, setRecarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [filtro, setFiltro] = useState<Filtro>('todas');
 
   /** A leitura em si. Todo `setState` daqui acontece DEPOIS do `await`. */
   const buscar = useCallback(async () => {
@@ -87,6 +90,20 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
     })();
   }, [buscar, recarregarEm]);
 
+  // Contagem de mesas, não de dinheiro: a regra 1 do contrato fala de valores.
+  const { ocupadas, livres, visiveis } = useMemo(() => {
+    const todas = salao ?? [];
+    const cheias = todas.filter((m) => m.status === 'OCUPADA').length;
+    return {
+      ocupadas: cheias,
+      livres: todas.length - cheias,
+      visiveis:
+        filtro === 'todas'
+          ? todas
+          : todas.filter((m) => (m.status === 'OCUPADA') === (filtro === 'ocupadas')),
+    };
+  }, [salao, filtro]);
+
   if (salao === null && recarregando) {
     return (
       <View style={[estilos.tela, estilos.centro]}>
@@ -97,18 +114,37 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
 
   return (
     <View style={estilos.tela}>
-      <View style={estilos.cabecalho}>
-        <Text style={estilos.loja}>{loja}</Text>
-        <Text style={estilos.titulo}>Salão</Text>
+      <Cabecalho sobretitulo={loja} titulo="Salão" />
+
+      <View style={estilos.legenda}>
+        <Ponto cor={cores.textoFraco} />
+        <Text style={estilos.legendaTexto}>{livres} livres</Text>
+        <Ponto cor={cores.mesaOcupadaBorda} />
+        <Text style={estilos.legendaTexto}>{ocupadas} ocupadas</Text>
       </View>
 
-      {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+      <View style={estilos.filtros}>
+        <Pilula rotulo="Todas" ativa={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
+        <Pilula rotulo="Livres" ativa={filtro === 'livres'} aoTocar={() => setFiltro('livres')} />
+        <Pilula
+          rotulo="Ocupadas"
+          ativa={filtro === 'ocupadas'}
+          aoTocar={() => setFiltro('ocupadas')}
+        />
+      </View>
+
+      {erro ? (
+        <Cartao tom="perigo" style={estilos.erroCartao}>
+          <Text style={estilos.erro}>{erro}</Text>
+        </Cartao>
+      ) : null}
 
       <FlatList
-        data={salao ?? []}
+        data={visiveis}
         keyExtractor={(mesa) => String(mesa.id)}
         numColumns={2}
         columnWrapperStyle={estilos.linha}
+        removeClippedSubviews
         contentContainerStyle={estilos.grade}
         refreshControl={
           <RefreshControl
@@ -120,7 +156,9 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
         ListEmptyComponent={
           !recarregando ? (
             <Text style={estilos.vazio}>
-              Nenhuma mesa cadastrada no caixa. Puxe para baixo para tentar de novo.
+              {filtro === 'todas'
+                ? 'Nenhuma mesa cadastrada no caixa. Puxe para baixo para tentar de novo.'
+                : 'Nenhuma mesa neste filtro.'}
             </Text>
           ) : undefined
         }
@@ -139,7 +177,11 @@ function CartaoDeMesa({
 }) {
   const ocupada = mesa.status === 'OCUPADA';
   return (
-    <Pressable
+    <Toque
+      accessibilityRole="button"
+      accessibilityLabel={
+        ocupada ? `Mesa ${mesa.numero}, ocupada, total R$ ${mesa.total}` : `Mesa ${mesa.numero}, livre`
+      }
       style={[estilos.cartao, ocupada && estilos.cartaoOcupado]}
       onPress={() => aoTocar(mesa)}
     >
@@ -149,16 +191,23 @@ function CartaoDeMesa({
       </Text>
       {/* Escrito como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
       {ocupada ? <Text style={estilos.total}>R$ {mesa.total}</Text> : null}
-    </Pressable>
+    </Toque>
   );
 }
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   centro: { justifyContent: 'center', alignItems: 'center' },
-  cabecalho: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
-  loja: { color: cores.acento, fontSize: 13, fontWeight: '700', letterSpacing: 1 },
-  titulo: { color: cores.texto, fontSize: 28, fontWeight: '800' },
+  legenda: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+  },
+  legendaTexto: { color: cores.textoFraco, fontSize: 13, fontWeight: '700', marginRight: 10 },
+  filtros: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingBottom: 6 },
+  erroCartao: { marginHorizontal: 20, marginBottom: 8 },
   grade: { padding: 12, paddingBottom: 32 },
   linha: { gap: 12 },
   cartao: {
@@ -176,10 +225,10 @@ const estilos = StyleSheet.create({
     backgroundColor: cores.mesaOcupadaFundo,
     borderColor: cores.mesaOcupadaBorda,
   },
-  numero: { color: cores.texto, fontSize: 30, fontWeight: '800' },
+  numero: { color: cores.texto, fontSize: 32, fontWeight: '900' },
   situacao: { color: cores.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
   situacaoOcupada: { color: cores.mesaOcupadaTag },
   total: { color: cores.texto, fontSize: 17, fontWeight: '700' },
   vazio: { color: cores.textoFraco, padding: 24, textAlign: 'center', lineHeight: 21 },
-  erro: { color: cores.perigo, paddingHorizontal: 20, paddingBottom: 8, lineHeight: 21 },
+  erro: { color: cores.perigo, lineHeight: 21 },
 });

@@ -26,7 +26,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 // `react-native-safe-area-context` e não o `SafeAreaView` do React Native, que
 // está deprecado e avisa no console a cada abertura. Este vem dentro do Expo Go.
@@ -43,6 +43,7 @@ import { PareamentoTela } from './src/telas/PareamentoTela';
 import { PedidoTela } from './src/telas/PedidoTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
 import { SalaoTela } from './src/telas/SalaoTela';
+import { Botao } from './src/ui';
 
 type Tela =
   | { nome: 'abrindo' }
@@ -196,27 +197,29 @@ export default function App() {
         {/* O caminho de volta de quem escolheu o papel errado. Só na tela do
             QR: depois de pareado, o caminho é o "Desconectar" abaixo. */}
         {tela.nome === 'parear' && !credenciais ? (
-          <Pressable
-            onPress={async () => {
+          <Botao
+            rotulo="Este aparelho não é do atendente"
+            variante="link"
+            style={estilos.desparear}
+            aoTocar={async () => {
               await esquecerPapel();
               setTela({ nome: 'entrada' });
             }}
-          >
-            <Text style={estilos.desparear}>Este aparelho não é do atendente</Text>
-          </Pressable>
+          />
         ) : null}
 
         {/* O caminho de fuga: sempre alcançável, em qualquer tela pareada. */}
         {credenciais && tela.nome !== 'parear' ? (
-          <Pressable
-            onPress={async () => {
+          <Botao
+            rotulo="Desconectar deste caixa"
+            variante="link"
+            style={estilos.desparear}
+            aoTocar={async () => {
               await esquecer();
               setCredenciais(null);
               setTela({ nome: 'parear' });
             }}
-          >
-            <Text style={estilos.desparear}>Desconectar deste caixa</Text>
-          </Pressable>
+          />
         ) : null}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -226,12 +229,7 @@ export default function App() {
 const estilos = StyleSheet.create({
   raiz: { flex: 1, backgroundColor: cores.fundo },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 12 },
-  titulo: { color: cores.texto, fontSize: 24, fontWeight: '800' },
+  titulo: { color: cores.texto, fontSize: 24, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 16, textAlign: 'center', lineHeight: 22 },
-  desparear: {
-    color: cores.textoFraquissimo,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 10,
-  },
+  desparear: { minHeight: 40 },
 });

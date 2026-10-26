@@ -11,10 +11,12 @@
  * O total vem pronto do Núcleo e é escrito como veio.
  */
 
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
 import { PedidoAceito } from '../contrato';
+import { Botao, Cartao, Rotulo, batida } from '../ui';
 
 type Props = {
   resultado: PedidoAceito;
@@ -30,11 +32,22 @@ export function ResultadoTela({
   aoContinuarNaMesa,
 }: Props) {
   const impressao = resultado.impressao;
+
+  // A batida distingue o que a cor também distingue: pedido e cupom ok é uma
+  // pancada de sucesso; pedido gravado com cupom que não saiu é o aviso.
+  useEffect(() => {
+    batida(impressao.sucesso ? 'sucesso' : 'aviso');
+  }, [impressao.sucesso]);
+
   return (
     <View style={estilos.tela}>
       <View style={estilos.centro}>
-        <Text style={estilos.selo}>✓</Text>
-        <Text style={estilos.titulo}>Pedido enviado</Text>
+        <View style={estilos.selo}>
+          <Text style={estilos.seloGlifo}>✓</Text>
+        </View>
+        <Text accessibilityRole="header" style={estilos.titulo}>
+          Pedido enviado
+        </Text>
         <Text style={estilos.linha}>
           Mesa {numeroDaMesa} · comanda #{resultado.comanda_id}
         </Text>
@@ -43,11 +56,14 @@ export function ResultadoTela({
           {resultado.itens_lancados === 1 ? 'item lançado' : 'itens lançados'}
         </Text>
 
-        <Text style={estilos.total}>R$ {resultado.total}</Text>
-        <Text style={estilos.totalRotulo}>TOTAL DA CONTA</Text>
+        <Cartao style={estilos.totalCartao}>
+          <Rotulo>Total da conta</Rotulo>
+          {/* Como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
+          <Text style={estilos.total}>R$ {resultado.total}</Text>
+        </Cartao>
 
         {!impressao.sucesso ? (
-          <View style={estilos.avisoCartao}>
+          <Cartao tom="aviso" style={estilos.aviso}>
             <Text style={estilos.avisoTitulo}>
               {impressao.enfileirado
                 ? 'O cupom ficou guardado para reimprimir'
@@ -57,17 +73,13 @@ export function ResultadoTela({
               O pedido está registrado. Avise a cozinha.
               {impressao.mensagem ? `\n\n${impressao.mensagem}` : ''}
             </Text>
-          </View>
+          </Cartao>
         ) : null}
       </View>
 
       <View style={estilos.rodape}>
-        <Pressable style={estilos.botao} onPress={aoVoltarAoSalao}>
-          <Text style={estilos.botaoTexto}>Voltar ao salão</Text>
-        </Pressable>
-        <Pressable onPress={aoContinuarNaMesa}>
-          <Text style={estilos.link}>Lançar mais nesta mesa</Text>
-        </Pressable>
+        <Botao rotulo="Voltar ao salão" aoTocar={aoVoltarAoSalao} />
+        <Botao rotulo="Lançar mais nesta mesa" variante="link" aoTocar={aoContinuarNaMesa} />
       </View>
     </View>
   );
@@ -76,25 +88,25 @@ export function ResultadoTela({
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'space-between' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 6 },
-  selo: { color: cores.sucesso, fontSize: 56, fontWeight: '800' },
-  titulo: { color: cores.texto, fontSize: 26, fontWeight: '800', marginBottom: 6 },
-  linha: { color: cores.textoFraco, fontSize: 15 },
-  total: { color: cores.acento, fontSize: 40, fontWeight: '800', marginTop: 20 },
-  totalRotulo: { color: cores.textoFraquissimo, fontSize: 12, letterSpacing: 2 },
-  avisoCartao: {
-    marginTop: 28,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    // Âmbar, nunca vermelho. Ver o cabeçalho.
-    borderColor: cores.aviso,
+  selo: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 2,
+    borderColor: cores.sucesso,
     backgroundColor: cores.superficie,
-    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
   },
+  seloGlifo: { color: cores.sucesso, fontSize: 44, fontWeight: '800' },
+  titulo: { color: cores.texto, fontSize: 26, fontWeight: '900', marginBottom: 4 },
+  linha: { color: cores.textoFraco, fontSize: 15 },
+  totalCartao: { marginTop: 22, alignItems: 'center', alignSelf: 'stretch', paddingVertical: 18 },
+  total: { color: cores.acento, fontSize: 42, fontWeight: '900' },
+  // Âmbar, nunca vermelho. Ver o cabeçalho.
+  aviso: { marginTop: 14, alignSelf: 'stretch' },
   avisoTitulo: { color: cores.aviso, fontSize: 16, fontWeight: '800' },
   avisoTexto: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
-  rodape: { padding: 20, gap: 4 },
-  botao: { backgroundColor: cores.acento, borderRadius: 12, padding: 18, alignItems: 'center' },
-  botaoTexto: { color: cores.acentoTexto, fontSize: 17, fontWeight: '800' },
-  link: { color: cores.acento, fontSize: 16, textAlign: 'center', padding: 12 },
+  rodape: { padding: 20, gap: 2 },
 });

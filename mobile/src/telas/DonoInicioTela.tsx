@@ -16,10 +16,11 @@
  * gravou. Nada aqui soma dinheiro (`mobile/AGENTS.md`).
  */
 
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
 import { ResumoDoEspelho } from '../dono/nuvem';
+import { Botao, Cartao, Rotulo } from '../ui';
 
 export type EstadoDoInicio =
   | { nome: 'carregando' }
@@ -36,20 +37,29 @@ type Props = {
 export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
   return (
     <View style={estilos.tela}>
-      <ScrollView contentContainerStyle={estilos.conteudo}>
-        <Text style={estilos.rotulo}>LOJA</Text>
+      <ScrollView
+        contentContainerStyle={estilos.conteudo}
+        refreshControl={
+          <RefreshControl
+            refreshing={estado.nome === 'carregando'}
+            onRefresh={aoRecarregar}
+            tintColor={cores.acento}
+          />
+        }
+      >
+        <Rotulo>Loja</Rotulo>
         <Text style={estilos.titulo}>
           {estado.nome === 'pronto' ? estado.restauranteId : '—'}
         </Text>
         <Text style={estilos.texto}>{email}</Text>
 
-        <View style={estilos.provisorio}>
+        <Cartao tom="aviso" style={estilos.provisorio}>
           <Text style={estilos.provisorioTitulo}>Tela provisória</Text>
           <Text style={estilos.provisorioTexto}>
             O menu inicial do app do dono ainda vai ser projetado. O que aparece
             abaixo é a conferência de que a leitura da nuvem está de pé.
           </Text>
-        </View>
+        </Cartao>
 
         {estado.nome === 'carregando' ? (
           <View style={estilos.centro}>
@@ -58,10 +68,10 @@ export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
         ) : null}
 
         {estado.nome === 'erro' ? (
-          <View style={estilos.erroCartao}>
+          <Cartao tom="perigo" style={estilos.erroCartao}>
             <Text style={estilos.erroTitulo}>Não deu para ler</Text>
             <Text style={estilos.texto}>{estado.mensagem}</Text>
-          </View>
+          </Cartao>
         ) : null}
 
         {estado.nome === 'pronto' ? (
@@ -72,8 +82,8 @@ export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
               <Numero valor={estado.resumo.movimentos} rotulo="MOVIMENTOS" />
             </View>
 
-            <View style={estilos.cartao}>
-              <Text style={estilos.rotulo}>ÚLTIMA VENDA ESPELHADA</Text>
+            <Cartao style={estilos.cartao}>
+              <Rotulo>Última venda espelhada</Rotulo>
               {estado.resumo.ultimaVenda ? (
                 <>
                   <Text style={estilos.valor}>
@@ -95,22 +105,14 @@ export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
                   fecha e houver internet.
                 </Text>
               )}
-            </View>
+            </Cartao>
           </>
         ) : null}
       </ScrollView>
 
       <View style={estilos.rodape}>
-        <Pressable
-          style={estilos.botao}
-          onPress={aoRecarregar}
-          disabled={estado.nome === 'carregando'}
-        >
-          <Text style={estilos.botaoTexto}>Atualizar</Text>
-        </Pressable>
-        <Pressable onPress={aoSair}>
-          <Text style={estilos.link}>Sair desta conta</Text>
-        </Pressable>
+        <Botao rotulo="Atualizar" aoTocar={aoRecarregar} ocupado={estado.nome === 'carregando'} />
+        <Botao rotulo="Sair desta conta" variante="link" aoTocar={aoSair} />
       </View>
     </View>
   );
@@ -118,66 +120,28 @@ export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
 
 function Numero({ valor, rotulo }: { valor: number; rotulo: string }) {
   return (
-    <View style={estilos.numeroCartao}>
+    <Cartao style={estilos.numeroCartao}>
       <Text style={estilos.numero}>{valor}</Text>
-      <Text style={estilos.rotulo}>{rotulo}</Text>
-    </View>
+      <Rotulo>{rotulo}</Rotulo>
+    </Cartao>
   );
 }
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'space-between' },
   conteudo: { padding: 20, gap: 10 },
-  rotulo: { color: cores.textoFraquissimo, fontSize: 11, letterSpacing: 1.5 },
-  titulo: { color: cores.texto, fontSize: 28, fontWeight: '800' },
+  titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
   centro: { paddingVertical: 40, alignItems: 'center' },
-  provisorio: {
-    marginTop: 14,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    // Âmbar: é um aviso, e não uma falha. A mesma regra de cor do resultado do
-    // pedido (regra 2 do contrato).
-    borderColor: cores.aviso,
-    backgroundColor: cores.superficie,
-    gap: 4,
-  },
+  provisorio: { marginTop: 14 },
   provisorioTitulo: { color: cores.aviso, fontSize: 15, fontWeight: '800' },
   provisorioTexto: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
   numeros: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  numeroCartao: {
-    flex: 1,
-    backgroundColor: cores.superficie,
-    borderColor: cores.borda,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    gap: 4,
-  },
+  numeroCartao: { flex: 1, padding: 14 },
   numero: { color: cores.acento, fontSize: 26, fontWeight: '800' },
-  cartao: {
-    marginTop: 12,
-    backgroundColor: cores.superficie,
-    borderColor: cores.borda,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 16,
-    gap: 6,
-  },
+  cartao: { marginTop: 12 },
   valor: { color: cores.texto, fontSize: 24, fontWeight: '800' },
-  erroCartao: {
-    marginTop: 16,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: cores.perigo,
-    backgroundColor: cores.superficie,
-    gap: 6,
-  },
+  erroCartao: { marginTop: 16 },
   erroTitulo: { color: cores.perigo, fontSize: 16, fontWeight: '800' },
-  rodape: { padding: 20, gap: 4 },
-  botao: { backgroundColor: cores.acento, borderRadius: 12, padding: 18, alignItems: 'center' },
-  botaoTexto: { color: cores.acentoTexto, fontSize: 17, fontWeight: '800' },
-  link: { color: cores.acento, fontSize: 16, textAlign: 'center', padding: 12 },
+  rodape: { padding: 20, gap: 2 },
 });

@@ -1,0 +1,348 @@
+/**
+ * As peças comuns das telas: o vocabulário do PDV (cartão, pílula, botão
+ * âmbar, campo com anel de foco) traduzido para o toque.
+ *
+ * Existe porque as sete telas repetiam o mesmo botão, o mesmo campo e o mesmo
+ * cartão com valores copiados — e uma peça que diverge entre telas é o que faz
+ * um app parecer três. O que é só do toque mora aqui: área mínima de 48px,
+ * resposta visível ao pressionar (sem ela o garçom toca duas vezes e, no
+ * pedido, duplica a comanda) e uma batida de vibração curta.
+ *
+ * Nada aqui conhece dinheiro, rede ou regra do contrato.
+ */
+
+import * as Haptics from 'expo-haptics';
+import { ReactNode, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  PressableProps,
+  StyleProp,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  TextStyle,
+  View,
+  ViewStyle,
+} from 'react-native';
+
+import { cores } from './cores';
+
+/** A escala do PDV (cartões de 14px, pílulas redondas), uma só para o app. */
+export const medidas = {
+  raioCartao: 14,
+  raioCampo: 12,
+  alvoMinimo: 48,
+} as const;
+
+/** Vibração curta. Falha em silêncio: aparelho sem motor não é erro de tela. */
+export function batida(tipo: 'leve' | 'sucesso' | 'aviso' = 'leve') {
+  try {
+    if (tipo === 'leve') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    else
+      void Haptics.notificationAsync(
+        tipo === 'sucesso'
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Warning,
+      );
+  } catch {
+    // sem motor de vibração
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Toque
+// ---------------------------------------------------------------------------
+
+type ToqueProps = Omit<PressableProps, 'style'> & {
+  style?: StyleProp<ViewStyle>;
+  /** Estilo extra enquanto o dedo está em cima. */
+  estiloPressionado?: StyleProp<ViewStyle>;
+  /** `false` para telas em que a batida seria ruído (a lista de produtos usa). */
+  vibrar?: boolean;
+  children: ReactNode;
+};
+
+/** `Pressable` com resposta visível e vibração. É a base de todo toque do app. */
+export function Toque({
+  style,
+  estiloPressionado,
+  vibrar = true,
+  onPress,
+  children,
+  ...resto
+}: ToqueProps) {
+  return (
+    <Pressable
+      {...resto}
+      onPress={(evento) => {
+        if (vibrar) batida('leve');
+        onPress?.(evento);
+      }}
+      style={({ pressed }) => [style, pressed && estilos.pressionado, pressed && estiloPressionado]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Botão
+// ---------------------------------------------------------------------------
+
+type BotaoProps = {
+  rotulo: string;
+  aoTocar: () => void;
+  /** `primario` é o âmbar cheio; `secundario` é o contorno; `link` é só texto. */
+  variante?: 'primario' | 'secundario' | 'link';
+  desligado?: boolean;
+  ocupado?: boolean;
+  style?: StyleProp<ViewStyle>;
+};
+
+export function Botao({
+  rotulo,
+  aoTocar,
+  variante = 'primario',
+  desligado = false,
+  ocupado = false,
+  style,
+}: BotaoProps) {
+  const inerte = desligado || ocupado;
+  return (
+    <Toque
+      accessibilityRole="button"
+      accessibilityLabel={rotulo}
+      accessibilityState={{ disabled: inerte, busy: ocupado }}
+      disabled={inerte}
+      onPress={aoTocar}
+      style={[
+        estilos.botao,
+        variante === 'primario' && estilos.botaoPrimario,
+        variante === 'secundario' && estilos.botaoSecundario,
+        variante === 'link' && estilos.botaoLink,
+        desligado && estilos.botaoDesligado,
+        style,
+      ]}
+    >
+      {ocupado ? (
+        <ActivityIndicator color={variante === 'primario' ? cores.acentoTexto : cores.acento} />
+      ) : (
+        <Text
+          style={[
+            estilos.botaoTexto,
+            variante === 'primario' ? estilos.botaoTextoPrimario : estilos.botaoTextoClaro,
+          ]}
+        >
+          {rotulo}
+        </Text>
+      )}
+    </Toque>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cartão, pílula, insígnia, rótulo
+// ---------------------------------------------------------------------------
+
+type CartaoProps = {
+  children: ReactNode;
+  /** A cor da borda: `aviso` e `perigo` são decisão de cor do contrato. */
+  tom?: 'neutro' | 'aviso' | 'perigo' | 'marca';
+  style?: StyleProp<ViewStyle>;
+};
+
+const bordaDoTom = {
+  neutro: cores.borda,
+  aviso: cores.aviso,
+  perigo: cores.perigo,
+  marca: cores.acento,
+} as const;
+
+export function Cartao({ children, tom = 'neutro', style }: CartaoProps) {
+  return (
+    <View style={[estilos.cartao, { borderColor: bordaDoTom[tom] }, style]}>{children}</View>
+  );
+}
+
+type PilulaProps = {
+  rotulo: string;
+  ativa: boolean;
+  aoTocar: () => void;
+};
+
+/** A pílula de filtro do PDV: âmbar quando escolhida, apagada quando não. */
+export function Pilula({ rotulo, ativa, aoTocar }: PilulaProps) {
+  return (
+    <Toque
+      accessibilityRole="button"
+      accessibilityState={{ selected: ativa }}
+      onPress={aoTocar}
+      style={[estilos.pilula, ativa && estilos.pilulaAtiva]}
+    >
+      <Text style={[estilos.pilulaTexto, ativa && estilos.pilulaTextoAtiva]}>{rotulo}</Text>
+    </Toque>
+  );
+}
+
+/** A etiqueta miúda em caixa-alta que o PDV usa para dizer "o que é isto". */
+export function Rotulo({ children, style }: { children: ReactNode; style?: StyleProp<TextStyle> }) {
+  return <Text style={[estilos.rotulo, style]}>{children}</Text>;
+}
+
+/** O ponto colorido das legendas (livre/ocupada, ok/falha). */
+export function Ponto({ cor }: { cor: string }) {
+  return <View style={[estilos.ponto, { backgroundColor: cor }]} />;
+}
+
+/** O círculo com glifo que abre os cartões do PDV. */
+export function Insignia({ glifo, cor = cores.acento }: { glifo: string; cor?: string }) {
+  return (
+    <View style={[estilos.insignia, { borderColor: cor }]}>
+      <Text style={[estilos.insigniaGlifo, { color: cor }]}>{glifo}</Text>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Campo
+// ---------------------------------------------------------------------------
+
+/** Campo com o anel âmbar no foco — o mesmo gesto da busca do PDV. */
+export function Campo(props: TextInputProps) {
+  const [focado, setFocado] = useState(false);
+  return (
+    <TextInput
+      placeholderTextColor={cores.textoFraquissimo}
+      selectionColor={cores.acento}
+      cursorColor={cores.acento}
+      {...props}
+      onFocus={(e) => {
+        setFocado(true);
+        props.onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocado(false);
+        props.onBlur?.(e);
+      }}
+      style={[estilos.campo, focado && estilos.campoFocado, props.style]}
+    />
+  );
+}
+
+/** O cabeçalho das telas: marca em âmbar, título grande, linha de apoio. */
+export function Cabecalho({
+  sobretitulo,
+  titulo,
+  apoio,
+  aoVoltar,
+  rotuloVoltar = 'Voltar',
+}: {
+  sobretitulo?: string;
+  titulo: string;
+  apoio?: string;
+  aoVoltar?: () => void;
+  rotuloVoltar?: string;
+}) {
+  return (
+    <View style={estilos.cabecalho}>
+      {aoVoltar ? (
+        <Toque
+          accessibilityRole="button"
+          accessibilityLabel={rotuloVoltar}
+          onPress={aoVoltar}
+          hitSlop={12}
+          style={estilos.voltar}
+        >
+          <Text style={estilos.voltarTexto}>← {rotuloVoltar}</Text>
+        </Toque>
+      ) : null}
+      {sobretitulo ? <Rotulo style={estilos.sobretitulo}>{sobretitulo}</Rotulo> : null}
+      <Text accessibilityRole="header" style={estilos.cabecalhoTitulo}>
+        {titulo}
+      </Text>
+      {apoio ? <Text style={estilos.cabecalhoApoio}>{apoio}</Text> : null}
+    </View>
+  );
+}
+
+const estilos = StyleSheet.create({
+  pressionado: { opacity: 0.72, transform: [{ scale: 0.985 }] },
+
+  botao: {
+    minHeight: medidas.alvoMinimo + 8,
+    borderRadius: medidas.raioCampo,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  botaoPrimario: { backgroundColor: cores.acento },
+  botaoSecundario: { borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.superficie },
+  botaoLink: { minHeight: medidas.alvoMinimo },
+  botaoDesligado: { opacity: 0.4 },
+  botaoTexto: { fontSize: 17, fontWeight: '800' },
+  botaoTextoPrimario: { color: cores.acentoTexto },
+  botaoTextoClaro: { color: cores.acento, fontSize: 16, fontWeight: '700' },
+
+  cartao: {
+    backgroundColor: cores.superficie,
+    borderWidth: 1,
+    borderRadius: medidas.raioCartao,
+    padding: 16,
+    gap: 6,
+  },
+
+  pilula: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    backgroundColor: cores.superficie,
+  },
+  pilulaAtiva: { backgroundColor: cores.acento, borderColor: cores.acento },
+  pilulaTexto: { color: cores.textoFraco, fontSize: 14, fontWeight: '700' },
+  pilulaTextoAtiva: { color: cores.acentoTexto },
+
+  rotulo: {
+    color: cores.textoFraquissimo,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  ponto: { width: 8, height: 8, borderRadius: 4 },
+
+  insignia: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: cores.superficie2,
+  },
+  insigniaGlifo: { fontSize: 20, fontWeight: '800' },
+
+  campo: {
+    minHeight: medidas.alvoMinimo + 6,
+    backgroundColor: cores.superficie2,
+    borderWidth: 1.5,
+    borderColor: cores.borda,
+    borderRadius: medidas.raioCampo,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    color: cores.texto,
+    fontSize: 17,
+  },
+  campoFocado: { borderColor: cores.acento },
+
+  cabecalho: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, gap: 2 },
+  voltar: { alignSelf: 'flex-start', minHeight: medidas.alvoMinimo - 8, justifyContent: 'center' },
+  voltarTexto: { color: cores.acento, fontSize: 16, fontWeight: '700' },
+  sobretitulo: { color: cores.acento },
+  cabecalhoTitulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
+  cabecalhoApoio: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
+});
