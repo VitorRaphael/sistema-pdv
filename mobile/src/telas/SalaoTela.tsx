@@ -122,7 +122,7 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
             <Text style={estilos.vazio}>
               Nenhuma mesa cadastrada no caixa. Puxe para baixo para tentar de novo.
             </Text>
-          ) : null
+          ) : undefined
         }
         renderItem={({ item }) => <CartaoDeMesa mesa={item} aoTocar={aoEscolherMesa} />}
       />

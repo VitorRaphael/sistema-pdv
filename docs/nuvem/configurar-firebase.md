@@ -14,6 +14,11 @@
 
 ## 1. O projeto
 
+> **Conta dona do projeto:** `dono@exemplo.com`. É nela que o
+> `projeto-turing` existe. Quem entra no Console com outra conta (por exemplo
+> a `178515023+VitorRaphael@users.noreply.github.com`) vê só projetos de exemplo, sem o nosso. Na
+> URL do Console isso aparece como `/u/1/` (segunda conta logada) em vez de `/u/0/`.
+
 1. <https://console.firebase.google.com> → **Adicionar projeto**.
 2. Nome: `projeto-turing` (o id que o Google gerar, algo como
    `projeto-turing-4a91`, é o que vai em `projeto_id` mais adiante — anote).
@@ -277,3 +282,13 @@ turnos e movimentos existem no espelho e mostra a última venda com o valor
 
 O menu de verdade do app do dono ainda vai ser projetado; o alicerce (porta de
 entrada, login, vínculo e leitura) é o que esta fase entregou.
+
+### Feito em 2026-10-26 (8.1 a 8.6)
+
+App Web `App do dono` registrado, e-mail/senha ligado, conta do dono criada
+(e-mail dedicado, só para este uso), `donos/{UID}` apontando para `dev`, regras
+da 8.5 publicadas. A prova da 8.6 passou no celular, pelo Expo Go: loja `dev`,
+18 vendas, 5 turnos, 4 movimentos, última venda `R$ 8.00` (`venda-9`). O
+`restaurante_id` da máquina do pai (`foodtruck`) continua para quando ela for
+ligada. No mesmo dia o app subiu do Expo SDK 57 para o **58**, porque o Expo Go
+da loja só abre o SDK atual.
