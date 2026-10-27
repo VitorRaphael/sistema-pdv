@@ -32,7 +32,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from datetime import datetime
 from decimal import Decimal
 
@@ -161,6 +162,36 @@ class _GrupoDeImpressao:
 
 
 @transacional
+def _tamanhos_do_cupom(impressora: Impressora) -> tuple[int, "Fraction", int, int]:
+    """(largura do corpo, razão destaque/corpo, escala do corpo, escala do destaque).
+
+    O "Tamanho da fonte" cadastrado (2x, 3x, 4x) é o do DESTAQUE — título e
+    TOTAL. O corpo do cupom sobe um passo atrás dele: 2x → corpo normal, 3x →
+    corpo em 2x, 4x → corpo em 3x. Assim a nota inteira cresce junto e o
+    destaque continua maior que o resto. O corpo ampliado tem menos colunas
+    (colunas // corpo), e o cupom é montado nessa largura.
+    """
+    destaque = escala_de(impressora)
+    corpo = max(destaque - 1, 1)
+    largura = cupom.largura_util(max(int(impressora.colunas) // corpo, 1))
+    return largura, Fraction(destaque, corpo), corpo, destaque
+
+
+def _aplicar_tamanho(documento: Documento, corpo: int, destaque: int) -> Documento:
+    """Grava no papel o tamanho de cada bloco: o corpo em `corpo`, o destaque em `destaque`."""
+    saida: Documento = []
+    for bloco in documento:
+        if bloco.escala is not None:
+            saida.append(bloco)
+        elif bloco.ampliado:
+            saida.append(replace(bloco, escala=destaque))
+        elif corpo > 1:
+            saida.append(replace(bloco, escala=corpo))
+        else:
+            saida.append(bloco)
+    return saida
+
+
 class ImpressaoService:
     """Roteia e imprime comanda de produção, recibo do cliente e fechamento (§3.12)."""
 
@@ -770,8 +801,7 @@ class ImpressaoService:
         `recibo_formatter` (§9.30); aqui fica só o que é do recibo: os
         pagamentos, o troco e o que ficou a receber.
         """
-        largura = cupom.largura_util(impressora.colunas)
-        escala = escala_de(impressora)
+        largura, escala, corpo, destaque = _tamanhos_do_cupom(impressora)
         total = self._comandas.calcular_total(comanda.id)
         pagos_por_forma, troco, total_pago = self._pagamentos_da_comanda(comanda.id)
 
@@ -815,7 +845,7 @@ class ImpressaoService:
                 despedida="Obrigado e volte sempre!",
             )
         )
-        return documento
+        return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_pre_conta(
         self,
@@ -830,8 +860,7 @@ class ImpressaoService:
         avisa explicitamente que isto não substitui o recibo/pagamento, para
         o cliente não confundir a pré-conta com prova de quitação.
         """
-        largura = cupom.largura_util(impressora.colunas)
-        escala = escala_de(impressora)
+        largura, escala, corpo, destaque = _tamanhos_do_cupom(impressora)
         subtotal = self._comandas.calcular_total(comanda.id)
         total_a_pagar = self._comandas.calcular_total_a_pagar(comanda.id)
 
@@ -866,7 +895,7 @@ class ImpressaoService:
                 despedida="Pague na mesa ou no caixa",
             )
         )
-        return documento
+        return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_fechamento(
         self,

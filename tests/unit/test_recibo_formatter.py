@@ -44,7 +44,7 @@ def test_nenhuma_linha_da_tabela_passa_da_bobina(largura):
         assert len(linha) <= largura, linha
 
 
-@pytest.mark.parametrize("largura", [48, 64])
+@pytest.mark.parametrize("largura", [44, 47])
 def test_a_tabela_larga_tem_as_cinco_colunas_numa_linha(largura):
     linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
 
@@ -85,7 +85,7 @@ def test_valor_grande_alarga_a_coluna_em_vez_de_ser_cortado():
 
 
 def test_descricao_comprida_quebra_dentro_da_coluna():
-    linhas = _textos(recibo.tabela_de_itens(ITENS, 48))
+    linhas = _textos(recibo.tabela_de_itens(ITENS, 44))
 
     inicio = next(i for i, linha in enumerate(linhas) if linha.startswith("12 "))
     continuacao = linhas[inicio + 1]
@@ -107,15 +107,15 @@ def test_na_bobina_estreita_a_tabela_empilha_com_numeros_alinhados():
 
 
 def test_a_observacao_fica_pendurada_no_item():
-    linhas = _textos(recibo.tabela_de_itens(ITENS, 48))
+    linhas = _textos(recibo.tabela_de_itens(ITENS, 40))
 
     assert "  Obs: sem cebola" in linhas
 
 
 def test_a_tabela_fica_entre_tracejados():
-    linhas = _textos(recibo.tabela_de_itens(ITENS, 48))
+    linhas = _textos(recibo.tabela_de_itens(ITENS, 40))
 
-    assert linhas[0] == "-" * 48 and linhas[2] == "-" * 48 and linhas[-1] == "-" * 48
+    assert linhas[0] == "-" * 40 and linhas[2] == "-" * 40 and linhas[-1] == "-" * 40
 
 
 def test_o_codigo_e_o_rotulo_curto_quando_o_longo_aperta_a_descricao():
@@ -133,7 +133,7 @@ def test_o_codigo_e_o_rotulo_curto_quando_o_longo_aperta_a_descricao():
 
 def test_o_cabecalho_tem_loja_contato_comanda_e_data():
     loja = DadosDaLoja("Solvix Lanches", "(11) 98765-4321", "Campinas", "sp")
-    documento = recibo.cabecalho(loja, "RECIBO", 57, AGORA, 48, 2)
+    documento = recibo.cabecalho(loja, "RECIBO", 57, AGORA, 40, 2)
     textos = _textos(documento)
 
     assert documento[0].ampliado and documento[0].negrito and textos[0] == "SOLVIX LANCHES"
@@ -141,12 +141,12 @@ def test_o_cabecalho_tem_loja_contato_comanda_e_data():
     assert "Campinas/SP" in textos
     assert "RECIBO" in textos
     comanda = next(texto for texto in textos if texto.startswith("COMANDA Nº 57"))
-    assert comanda.endswith("22/09/2026 20:15") and len(comanda) == 48
+    assert comanda.endswith("22/09/2026 20:15") and len(comanda) == 40
 
 
 def test_loja_sem_dados_nao_imprime_linha_vazia_nem_sem_nome():
     """Sem nome cadastrado, quem vai para o destaque é o título do cupom."""
-    documento = recibo.cabecalho(DadosDaLoja(), "RECIBO", 1, AGORA, 48, 3)
+    documento = recibo.cabecalho(DadosDaLoja(), "RECIBO", 1, AGORA, 40, 3)
     textos = _textos(documento)
 
     assert documento[0].ampliado and textos[0] == "RECIBO"
@@ -177,11 +177,11 @@ def test_cidade_e_uf(cidade, uf, esperado):
 
 
 def test_o_total_cabe_numa_linha_ampliada_quando_da():
-    documento = recibo.total_em_destaque("TOTAL", Decimal("46"), 48, 2)
+    documento = recibo.total_em_destaque("TOTAL", Decimal("46"), 40, 2)
 
     assert len(documento) == 1 and documento[0].ampliado and documento[0].negrito
     assert documento[0].texto.startswith("TOTAL") and documento[0].texto.endswith("R$ 46,00")
-    assert len(documento[0].texto) == 24
+    assert len(documento[0].texto) == 20
 
 
 @pytest.mark.parametrize("escala", [2, 3, 4])
@@ -205,14 +205,14 @@ def test_o_total_que_nao_cabe_nem_sozinho_sai_no_tamanho_normal():
 
 
 def test_o_rodape_tem_operador_local_permanencia_e_aviso():
-    textos = _textos(recibo.rodape("Maria", "MESA 12", "1h 05min", 48, "Volte sempre!"))
+    textos = _textos(recibo.rodape("Maria", "MESA 12", "1h 05min", 40, "Volte sempre!"))
 
     assert "OPERADOR(A): Maria" in textos
     # Local e permanência dividem a linha (§9.32): "onde" e "por quanto tempo"
     # são a mesma informação, e juntas economizam uma linha de bobina.
     local_e_tempo = next(t for t in textos if t.startswith("LOCAL: MESA 12"))
     assert local_e_tempo.endswith("Permanência: 1h 05min")
-    assert len(local_e_tempo) == 48
+    assert len(local_e_tempo) == 40
     assert "NÃO É DOCUMENTO FISCAL" in textos
     assert textos[-1] == "Volte sempre!"
 
@@ -232,7 +232,7 @@ def test_local_e_permanencia_empilham_quando_nao_cabem_na_mesma_linha():
 
 
 def test_sem_permanencia_a_linha_nao_sai():
-    textos = _textos(recibo.rodape("Maria", "BALCÃO", None, 48))
+    textos = _textos(recibo.rodape("Maria", "BALCÃO", None, 40))
 
     assert not any("Permanência" in texto for texto in textos)
     assert "LOCAL: BALCÃO" in textos
@@ -298,3 +298,53 @@ def test_helpers_de_80_colunas():
     assert len(recibo.centralizado("TESTE")) == 80
     linha = recibo.linha_pontilhada("TOTAL", "R$ 23,00")
     assert len(linha) == 80 and linha.startswith("TOTAL . .") and linha.endswith("R$ 23,00")
+
+
+# ----------------------------------------------------------------------
+# O relatório centralizado em qualquer bobina a partir de 48 colunas
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("largura", [48, 64, 80])
+def test_o_relatorio_tem_toda_linha_com_a_largura_da_bobina(largura):
+    loja = DadosDaLoja("Scooby Lanches - Desk", "(21) 9704-01136", "RJ")
+    documento = (
+        recibo.cabecalho(loja, "RECIBO", 37457, AGORA, largura, 2, subtitulo="RELATÓRIO DE CONSUMO")
+        + recibo.tabela_de_itens(ITENS, largura)
+        + recibo.total_em_destaque("TOTAL", Decimal("23"), largura, 2, preenchimento=".")
+        + recibo.rodape("Valentina", "Mesa 2", "43min", largura)
+    )
+    textos = _textos(documento)
+
+    assert textos[0] == "=" * largura and textos[-1] == "=" * largura
+    assert any(t.strip() == "SCOOBY LANCHES - DESK" for t in textos)
+    assert any(t.endswith("PEDIDO: 037457") for t in textos)
+    assert any(t.startswith("TOTAL") and t.endswith("R$ 23,00") for t in textos)
+    for bloco in documento:
+        if bloco.texto and set(bloco.texto) <= set("=-"):
+            assert len(bloco.texto) == largura
+        assert _largura_no_papel(bloco, 2) <= largura, bloco.texto
+
+
+@pytest.mark.parametrize("escala", [2, 3, 4])
+def test_abaixo_de_80_o_tamanho_da_fonte_amplia_o_nome_e_o_total(escala):
+    loja = DadosDaLoja("Scooby", None, None)
+    cab = recibo.cabecalho(loja, "RECIBO", 1, AGORA, 48, escala, subtitulo="X")
+    total = recibo.total_em_destaque("TOTAL", Decimal("23"), 48, escala, preenchimento=".")
+
+    assert any(b.ampliado and b.texto == "SCOOBY" for b in cab)
+    assert all(b.ampliado for b in total[:1])
+
+
+def test_em_80_colunas_nada_e_ampliado():
+    cab = recibo.cabecalho(DadosDaLoja("Scooby"), "RECIBO", 1, AGORA, 80, 3)
+    total = recibo.total_em_destaque("TOTAL", Decimal("23"), 80, 3)
+
+    assert not any(b.ampliado for b in cab + total)
+
+
+@pytest.mark.parametrize("largura", [48, 64])
+def test_no_relatorio_estreito_o_nome_comprido_quebra_em_vez_de_ser_cortado(largura):
+    linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
+
+    assert "Bacon" in " ".join(linhas) and "Cheddar" in " ".join(linhas)

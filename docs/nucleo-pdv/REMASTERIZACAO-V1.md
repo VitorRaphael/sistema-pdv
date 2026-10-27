@@ -5903,3 +5903,49 @@ implementados, por serem regressões:
   o existente;
 * **reescrever a escala em hexadecimal na mão** — já era o que o driver fazia
   (§9.31).
+
+### 9.33 O relatório em qualquer bobina de 48 colunas para cima, e o tamanho da fonte na nota inteira ✅ CONCLUÍDO — 2026-10-27
+
+Dois pedidos do Vitor no mesmo dia, a partir de um cupom de exemplo
+(`SCOOBY LANCHES - DESK`, réguas `=`, `DATA DE IMPRESSÃO … PEDIDO: 037457`,
+`TOTAL . . . R$ 23,00`) e da queixa de que "nenhuma configuração do PDV
+funciona".
+
+**Diagnóstico.** O layout do exemplo já existia (§9.32), mas só ligava com
+`colunas == 80`. A impressora real (ELGIN I8, 80mm) está em 48 colunas, e uma
+térmica comum não imprime 80 — então o recibo caía sempre no layout antigo. Os
+bytes ESC/POS já saíam certos (`GS !` no tamanho, `ESC E` no negrito, `ESC M` na
+condensada, conferido com o `Dummy` do python-escpos). O que fazia o tamanho
+"não funcionar" era ele só ampliar duas linhas (nome da loja e TOTAL).
+
+**1. O relatório em largura variável** (`recibo_formatter`). De
+`LARGURA_MINIMA_RELATORIO = 48` colunas para cima o cupom usa o layout do
+relatório. Em 80 colunas é idêntico ao de antes. Entre 48 e 79 os números
+encolhem (`_larguras_da_tabela`: código 8, preço 8, qtd 4, total 9) e
+`PREÇO UNIT` vira `PREÇO`; o nome comprido QUEBRA em mais linhas em vez de ser
+cortado; o rótulo da data cai de `DATA DE IMPRESSÃO` para `IMPRESSO` quando não
+sobra vão. Abaixo de 48 (58mm) o layout antigo continua.
+
+**2. O tamanho da fonte cresce a nota inteira.** O valor cadastrado (2x, 3x, 4x)
+é o do DESTAQUE (título e TOTAL); o corpo sobe um passo atrás
+(`impressao_service._tamanhos_do_cupom`): 2x → corpo normal, 3x → corpo 2x,
+4x → corpo 3x. O destaque é sempre maior que o resto, o 2x de fábrica sai igual
+ao de antes e nenhum valor gravado muda (sem migração). O corpo ampliado tem
+`colunas // corpo` colunas, e o cupom é montado nessa largura;
+`largura_ampliada` aceita `Fraction` porque o destaque sobre o corpo é uma razão
+(3/2, 4/3). `_aplicar_tamanho` grava `BlocoTexto.escala` em cada bloco (corpo ou
+destaque). Vale para o recibo e a pré-conta; cozinha e fechamento de caixa ficam
+como estavam (não foram pedidos).
+
+**Ficaram de fora.** A "Espessura da letra" (removida no §9.30; nenhum comando de
+densidade é enviado). O caminho do modo ARQUIVO gravado como `C:\Users\…` no
+banco, que no Linux vira um arquivo de nome estranho no diretório de execução.
+Os textos de ajuda de 2x/3x/4x na tela de Impressoras, que ainda falam só do
+TOTAL. Em 3x/4x numa bobina de 48 colunas o corpo fica estreito (24 e 16
+colunas) e a tabela empilha; 64 colunas dá mais folga.
+
+Testes: 11 do layout antigo de 48/64 colunas migrados para 44/47 e para o piso de
+40; novos para o relatório em 48/64/80, para o efeito do tamanho (destaque
+ampliado, 80 colunas sem ampliação) e para corpo/destaque no recibo gravado.
+Suíte unit+integration 1520 verdes, 1 ignorada. Os testes de UI não rodaram neste
+ambiente (o Qt aborta).

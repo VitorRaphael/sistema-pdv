@@ -1237,7 +1237,7 @@ def test_divisores_regua_e_valores_seguem_as_colunas(uow, impressao, driver, ger
     assert len(conexao) == colunas and conexao.endswith("ARQUIVO")
 
 
-@pytest.mark.parametrize("colunas", [32, 48, 64])
+@pytest.mark.parametrize("colunas", [32, 40, 44])
 def test_o_recibo_encosta_o_preco_na_coluna_cadastrada(uow, impressao, driver, gerente, caixa_aberto, colunas):
     """A tabela em colunas (§9.30) vem das colunas cadastradas: o TOTAL do item
     termina exatamente na última coluna da bobina — na linha do item a partir
@@ -1255,6 +1255,24 @@ def test_o_recibo_encosta_o_preco_na_coluna_cadastrada(uow, impressao, driver, g
     assert len(item) == colunas
     assert all(len(linha) == colunas for linha in linhas if linha and set(linha) == {"-"})
     assert all(len(linha) <= colunas for linha in linhas)
+
+
+@pytest.mark.parametrize("colunas", [48, 64, 80])
+def test_o_recibo_do_relatorio_usa_a_largura_cadastrada(
+    uow, impressao, driver, gerente, caixa_aberto, colunas
+):
+    """De 48 colunas para cima o recibo sai no layout do relatório: réguas de
+    `=`, TOTAL pontilhado e toda linha de régua com a largura da bobina."""
+    nova_impressora(uow, "Balcão", padrao=True, colunas=colunas)
+    lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", None)
+    comanda = nova_comanda(uow, caixa_aberto, gerente)
+    novo_item(uow, comanda, lanche, quantidade=2)
+
+    impressao.imprimir_recibo(comanda.id)
+    linhas = [bloco.texto for bloco in driver.blocos_de("Balcão")]
+
+    assert linhas[0] == "=" * colunas and linhas[-1] == "=" * colunas
+    assert any(t.startswith("TOTAL") and t.endswith("R$ 40,00") for t in linhas)
 
 
 def test_imprimir_teste_funciona_em_impressora_desativada(uow, impressao, driver, gerente):
@@ -1677,3 +1695,43 @@ def test_o_recibo_traz_o_titulo_do_relatorio_e_o_total_pontilhado(
     # (48 // escala 2), e "TOTAL A PAGAR" mais "R$ 40,00" já ocupam quase tudo.
     # Exigir uma fileira de pontos aqui testaria a largura, não o preenchimento.
     assert "." in total, "o total do cliente sai com preenchimento pontilhado"
+
+
+# ----------------------------------------------------------------------
+# O tamanho da fonte cresce a nota inteira, com o destaque sempre maior
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("colunas", "escala", "largura", "corpo"),
+    [(48, 2, 48, 1), (48, 3, 24, 2), (64, 3, 32, 2), (64, 4, 21, 3)],
+)
+def test_o_tamanho_da_fonte_define_corpo_e_largura(colunas, escala, largura, corpo):
+    from types import SimpleNamespace
+
+    from gestor_comercial.services.impressao_service import _tamanhos_do_cupom
+
+    imp = SimpleNamespace(colunas=colunas, escala_fonte=escala)
+    l, razao, c, d = _tamanhos_do_cupom(imp)
+
+    assert (l, c, d) == (largura, corpo, escala) and d > c and razao > 1
+
+
+@pytest.mark.parametrize("escala", [3, 4])
+def test_o_recibo_sai_com_o_corpo_ampliado_e_o_destaque_maior(
+    uow, impressao, driver, gerente, caixa_aberto, escala
+):
+    imp = nova_impressora(uow, "Balcão", padrao=True, colunas=64)
+    imp.escala_fonte = escala
+    uow.commit()
+    lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", None)
+    comanda = nova_comanda(uow, caixa_aberto, gerente)
+    novo_item(uow, comanda, lanche)
+
+    impressao.imprimir_recibo(comanda.id)
+    blocos = driver.blocos_de("Balcão")
+
+    assert all(b.escala is not None for b in blocos)
+    assert max(b.escala for b in blocos) == escala
+    assert min(b.escala for b in blocos) == escala - 1
+    assert all(len(b.texto) * b.escala <= 64 for b in blocos)

@@ -90,7 +90,7 @@ def test_o_recibo_imprime_o_que_foi_salvo(uow, auth, driver, gerente, caixa_aber
     blocos = driver.blocos_de("Balcão")
     texto = driver.texto_de("Balcão")
 
-    assert blocos[0].texto == "SOLVIX LANCHES" and blocos[0].ampliado
+    assert blocos[1].texto == "SOLVIX LANCHES" and blocos[1].ampliado
     assert "Tel: (11) 98765-4321" in texto
     assert "Campinas/SP" in texto
-    assert "RECIBO" in texto
+    assert "RELATÓRIO DE CONSUMO" in texto
