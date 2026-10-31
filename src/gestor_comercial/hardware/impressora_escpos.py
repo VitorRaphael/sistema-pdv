@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
+import re
 import textwrap
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Iterator, Protocol, runtime_checkable
 
 from gestor_comercial.core.caminhos import pasta_de_dados
@@ -619,9 +621,21 @@ def usa_fonte_condensada(colunas: int, bobina_mm: int) -> bool:
     return colunas > COLUNAS_NA_FONTE_NORMAL.get(bobina_mm, COLUNAS_PADRAO)
 
 
+# `C:\...`, `C:/...` ou `\\servidor\...`: um caminho que só significa algo no Windows.
+_CAMINHO_DO_WINDOWS = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
 def _caminho_do_arquivo(impressora: "Impressora") -> Path:
     bruto = str(getattr(impressora, "caminho_arquivo", "") or "").strip()
     if bruto:
+        if os.name != "nt" and _CAMINHO_DO_WINDOWS.match(bruto):
+            # O cadastro veio de um banco do Windows (o Vitor leva o banco de uma
+            # máquina para a outra). Fora do Windows, `open("C:\\Users\\...\\x.txt")`
+            # é um arquivo de nome estranho na pasta onde o programa roda — o cupom
+            # "some" e ainda suja o repositório. Aproveita só o NOME do arquivo e
+            # grava na pasta de cupons desta máquina; o banco não é alterado.
+            nome = PureWindowsPath(bruto).name
+            return PASTA_CUPONS_PADRAO / (nome or "impressora.txt")
         return Path(bruto).expanduser()
     # Sem caminho informado o modo ARQUIVO ainda tem que funcionar: ele é o
     # padrão de quem cadastra sem preencher nada, e falhar aqui tiraria do

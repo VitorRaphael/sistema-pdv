@@ -186,6 +186,41 @@ def test_rede_com_porta_fechada_vira_mensagem_para_o_operador():
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "caminho",
+    [
+        "C:\\Users\\vitor\\AppData\\Roaming\\GestorComercial_V2\\cupons\\hhhi.txt",
+        "c:/Users/vitor/cupons/hhhi.txt",
+        "\\\\servidor\\compartilhada\\hhhi.txt",
+    ],
+)
+def test_caminho_do_windows_fora_do_windows_vai_para_a_pasta_de_cupons(tmp_path, monkeypatch, caminho):
+    """O banco do Windows foi levado para o Linux: o texto `C:\\...` inteiro virava o NOME
+    de um arquivo solto na pasta onde o programa roda. Agora só o nome é aproveitado."""
+    monkeypatch.setattr(impressora_escpos, "PASTA_CUPONS_PADRAO", tmp_path)
+    monkeypatch.setattr(impressora_escpos.os, "name", "posix")
+    impressora = impressora_falsa(caminho_arquivo=caminho)
+
+    with abrir_driver(impressora) as driver:
+        driver.imprimir([BlocoTexto("Comanda 1")])
+
+    assert (tmp_path / "hhhi.txt").read_text(encoding="utf-8").count("Comanda 1") == 1
+    assert list(tmp_path.iterdir()) == [tmp_path / "hhhi.txt"]  # e nada mais em lugar nenhum
+
+
+def test_caminho_do_windows_no_windows_continua_valendo_como_esta(monkeypatch):
+    monkeypatch.setattr(impressora_escpos.os, "name", "nt")
+    impressora = impressora_falsa(caminho_arquivo="C:\\cupons\\hhhi.txt")
+    assert str(impressora_escpos._caminho_do_arquivo(impressora)).endswith("hhhi.txt")
+    assert "cupons" in str(impressora_escpos._caminho_do_arquivo(impressora))
+
+
+def test_caminho_normal_do_linux_nao_e_tocado(tmp_path):
+    destino = tmp_path / "sub" / "cupom.txt"
+    impressora = impressora_falsa(caminho_arquivo=str(destino))
+    assert impressora_escpos._caminho_do_arquivo(impressora) == destino
+
+
 def test_arquivo_sem_caminho_cai_na_pasta_padrao(tmp_path, monkeypatch):
     monkeypatch.setattr(impressora_escpos, "PASTA_CUPONS_PADRAO", tmp_path)
     # Barra e dois-pontos no nome viram nome de arquivo válido: o gerente
