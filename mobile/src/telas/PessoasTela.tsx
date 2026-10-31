@@ -135,53 +135,54 @@ function Conteudo({
   visao: Visao;
   aoEscolherVisao: (v: Visao) => void;
 }) {
-  if (visao === 'tendencia') {
-    return (
-      <View style={estilos.bloco}>
-        <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
-        <Tendencias dados={tendencias} />
-      </View>
-    );
-  }
-  if (visao === 'consumo') {
-    return (
-      <View style={estilos.bloco}>
-        <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
-        <EmAberto
-          dados={emAberto}
-          pedidosPendentes={pedidosPendentes}
-          podeQuitar={podeQuitar}
-          aoQuitar={aoQuitar}
-        />
-        <Text style={estilos.secaoTitulo}>Lançado no período</Text>
-        {m === null ? (
-          <Text style={estilos.fraco}>Sem dados neste período.</Text>
-        ) : (
-          <Consumo lista={m.pessoas.consumo} />
-        )}
-      </View>
-    );
-  }
-  if (m === null) {
-    return (
-      <Cartao>
-        <Text style={estilos.subtitulo}>Sem dados neste período</Text>
-        <Text style={estilos.fraco}>
-          Nenhum resumo foi espelhado ainda. Pode não ter havido venda, ou o espelho ainda não
-          subiu. O caixa da loja segue vendendo normalmente.
-        </Text>
-      </Cartao>
-    );
-  }
-  const { atendentes, operadores } = m.pessoas;
-
+  // Os botões das visões são SEMPRE desenhados. Antes, um período sem resumo devolvia só o
+  // aviso "Sem dados" e escondia os botões — e com eles o caminho para a Tendência e para o
+  // Consumo, que NÃO dependem do período escolhido.
   return (
     <View style={estilos.bloco}>
       <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
 
-      {visao === 'atendentes' ? <Atendentes lista={atendentes} /> : null}
-      {visao === 'caixa' ? <Caixa lista={operadores} /> : null}
+      {visao === 'tendencia' ? <Tendencias dados={tendencias} /> : null}
+
+      {visao === 'consumo' ? (
+        <>
+          <EmAberto
+            dados={emAberto}
+            pedidosPendentes={pedidosPendentes}
+            podeQuitar={podeQuitar}
+            aoQuitar={aoQuitar}
+          />
+          <Text style={estilos.secaoTitulo}>Lançado no período</Text>
+          {m === null ? (
+            <Text style={estilos.fraco}>Sem dados neste período.</Text>
+          ) : (
+            <Consumo lista={m.pessoas.consumo} />
+          )}
+        </>
+      ) : null}
+
+      {visao === 'atendentes' || visao === 'caixa' ? (
+        m === null ? (
+          <SemDadosNoPeriodo />
+        ) : visao === 'atendentes' ? (
+          <Atendentes lista={m.pessoas.atendentes} />
+        ) : (
+          <Caixa lista={m.pessoas.operadores} />
+        )
+      ) : null}
     </View>
+  );
+}
+
+function SemDadosNoPeriodo() {
+  return (
+    <Cartao>
+      <Text style={estilos.subtitulo}>Sem dados neste período</Text>
+      <Text style={estilos.fraco}>
+        Nenhum resumo foi espelhado ainda. Pode não ter havido venda, ou o espelho ainda não
+        subiu. O caixa da loja segue vendendo normalmente.
+      </Text>
+    </Cartao>
   );
 }
 
