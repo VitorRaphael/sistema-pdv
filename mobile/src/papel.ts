@@ -16,7 +16,7 @@
  * é chamado no logout, senão o aparelho abriria num login que ninguém pediu.
  */
 
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from './cofre';
 
 const CHAVE = 'papel_do_aparelho';
 

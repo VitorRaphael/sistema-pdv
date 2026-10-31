@@ -19,7 +19,7 @@
  * garçom no meio do atendimento sem proteger nada a mais.
  */
 
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from './cofre';
 
 import { Conexao } from './nucleo';
 
