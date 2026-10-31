@@ -75,11 +75,13 @@ def test_o_pedido_do_app_e_aplicado_respondido_e_o_consumo_republicado_na_hora(
         "tipo": "QUITACAO_CONSUMO", "status": "PENDENTE", "funcionario_id": funcionario.id,
         "modo": "TOTAL", "valor": None,
     })
-    # O ciclo do espelho é longo de propósito (60 s): só a republicação FORÇADA pela
-    # quitação aplicada consegue atualizar o consumo dentro do tempo do teste.
+    # O ciclo do espelho (60 s) e a espera entre pedidos (30 s, a de produção) são
+    # longos de propósito: só a republicação IMEDIATA, na mesma volta em que a
+    # quitação é aplicada, atualiza o consumo dentro do tempo do teste. Com a
+    # republicação deixada para a volta seguinte, este teste esperaria 30 s e falharia.
     worker = WorkerDaNuvem(
         nuvem, "loja", intervalo=60.0, abrir_uow=lambda: UnitOfWork(session=banco()),
-        leitor_de_pedidos=pedidos, intervalo_dos_pedidos=0.02,
+        leitor_de_pedidos=pedidos, intervalo_dos_pedidos=30.0,
     )
     worker.iniciar()
     try:

@@ -228,9 +228,11 @@ class WorkerDaNuvem:
                     self._ciclo_do_espelho(espelho, uow)
                     proximo_espelho = time.monotonic() + self._intervalo
                 if processador is not None and self._ciclo_dos_pedidos(processador):
-                    # Uma quitação mudou o saldo: o espelho republica o consumo já,
-                    # e não daqui a dois minutos.
-                    proximo_espelho = 0.0
+                    # Uma quitação mudou o saldo: o espelho republica o consumo AGORA,
+                    # na mesma volta. Deixar para a próxima (depois da espera de 30 s)
+                    # faria o dono ver o saldo velho meio minuto depois de quitar.
+                    self._ciclo_do_espelho(espelho, uow)
+                    proximo_espelho = time.monotonic() + self._intervalo
                 self.ciclos += 1
                 self._parar.wait(
                     self._intervalo
