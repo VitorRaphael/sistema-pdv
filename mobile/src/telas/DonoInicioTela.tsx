@@ -1,5 +1,9 @@
 /**
- * A primeira tela do dono — e ela é PROVISÓRIA, de propósito.
+ * A tela de entrada do dono. Desde 2026-10-31 o painel do dia e o hub de
+ * ferramentas entram por `topo`; o que sobra aqui é a conferência da ligação
+ * com a nuvem (antes marcada como provisória).
+ *
+ * Histórico: nasceu PROVISÓRIA, de propósito.
  *
  * O Vitor decidiu em 2026-10-03 projetar o escopo do app do dono com calma,
  * porque esta tela vai ser o menu inicial do programa inteiro e não um
@@ -16,6 +20,7 @@
  * gravou. Nada aqui soma dinheiro (`mobile/AGENTS.md`).
  */
 
+import { ReactNode } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
@@ -32,9 +37,11 @@ type Props = {
   estado: EstadoDoInicio;
   aoRecarregar: () => void;
   aoSair: () => void;
+  /** O hub de ferramentas da casca, logo abaixo do aviso de tela provisória. */
+  topo?: ReactNode;
 };
 
-export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
+export function DonoInicioTela({ email, estado, aoRecarregar, aoSair, topo }: Props) {
   return (
     <View style={estilos.tela}>
       <ScrollView
@@ -53,13 +60,9 @@ export function DonoInicioTela({ email, estado, aoRecarregar, aoSair }: Props) {
         </Text>
         <Text style={estilos.texto}>{email}</Text>
 
-        <Cartao tom="aviso" style={estilos.provisorio}>
-          <Text style={estilos.provisorioTitulo}>Tela provisória</Text>
-          <Text style={estilos.provisorioTexto}>
-            O menu inicial do app do dono ainda vai ser projetado. O que aparece
-            abaixo é a conferência de que a leitura da nuvem está de pé.
-          </Text>
-        </Cartao>
+        {topo}
+
+        <Rotulo style={estilos.secaoLigacao}>Conexão com a nuvem</Rotulo>
 
         {estado.nome === 'carregando' ? (
           <View style={estilos.centro}>
@@ -133,9 +136,7 @@ const estilos = StyleSheet.create({
   titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
   centro: { paddingVertical: 40, alignItems: 'center' },
-  provisorio: { marginTop: 14 },
-  provisorioTitulo: { color: cores.aviso, fontSize: 15, fontWeight: '800' },
-  provisorioTexto: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
+  secaoLigacao: { marginTop: 18 },
   numeros: { flexDirection: 'row', gap: 10, marginTop: 16 },
   numeroCartao: { flex: 1, padding: 14 },
   numero: { color: cores.acento, fontSize: 26, fontWeight: '800' },

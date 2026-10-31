@@ -18,7 +18,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { cores } from '../cores';
-import { DonoInicioTela, EstadoDoInicio } from '../telas/DonoInicioTela';
+import { DonoCasca } from '../telas/DonoCasca';
+import { EstadoDoInicio } from '../telas/DonoInicioTela';
+import { EstadoDasMetricas } from '../telas/PainelDoDia';
+import { idDaSemana, idDoMes, metricasDosDias, metricasPorId, ultimosDias } from './metricas';
 import { DonoLoginTela } from '../telas/DonoLoginTela';
 import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
@@ -44,6 +47,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
   /** `true` até o SDK dizer se havia sessão guardada. */
   const [restaurando, setRestaurando] = useState(leitura.ok);
   const [estado, setEstado] = useState<EstadoDoInicio>({ nome: 'carregando' });
+  const [metricas, setMetricas] = useState<EstadoDasMetricas>({ nome: 'carregando' });
 
   // Não marca `carregando` aqui, de propósito: o estado já nasce assim, e quem
   // recarrega a pedido marca antes de chamar.
@@ -59,6 +63,25 @@ export function FluxoDoDono({ aoVoltar }: Props) {
         setEstado({ nome: 'pronto', restauranteId: vinculo.restauranteId, resumo });
       } catch (erro) {
         setEstado({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });
+      }
+      // As métricas falham sozinhas: o painel do dia dizendo "não deu para ler"
+      // não pode derrubar a conferência da ligação, nem o contrário.
+      try {
+        const dias = ultimosDias(new Date(), 7);
+        const hoje = new Date();
+        const [lidas, semana, mes] = await Promise.all([
+          metricasDosDias(banco, vinculo.restauranteId, dias),
+          metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
+          metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
+        ]);
+        setMetricas({
+          nome: 'pronto',
+          dias: dias.map((dia) => ({ dia, metricas: lidas[dia] })),
+          semana,
+          mes,
+        });
+      } catch (erro) {
+        setMetricas({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });
       }
     },
     [],
@@ -76,7 +99,10 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       setDono(quem);
       setRestaurando(false);
       if (quem !== null) void carregar(ligacao.banco, quem.uid);
-      else setEstado({ nome: 'carregando' });
+      else {
+        setEstado({ nome: 'carregando' });
+        setMetricas({ nome: 'carregando' });
+      }
     });
   }, [ligacao, carregar]);
 
@@ -103,11 +129,13 @@ export function FluxoDoDono({ aoVoltar }: Props) {
   }
 
   return (
-    <DonoInicioTela
+    <DonoCasca
       email={dono.email}
       estado={estado}
+      metricas={metricas}
       aoRecarregar={() => {
         setEstado({ nome: 'carregando' });
+        setMetricas({ nome: 'carregando' });
         void carregar(ligacao.banco, dono.uid);
       }}
       aoSair={async () => {

@@ -1,0 +1,132 @@
+/**
+ * A leitura dos agregados do dia. O que esta suíte prende: dinheiro continua
+ * texto, dia sem documento não vira zero, e documento torto não vira NaN.
+ */
+
+import {
+  diaEmTexto,
+  formatarReais,
+  horaDoInstante,
+  idDaSemana,
+  idDoMes,
+  lerMetricasDoDia,
+  metricasDosDias,
+  nomeDaForma,
+  ultimosDias,
+} from '../dono/metricas';
+
+const mockPegarDoc = jest.fn();
+jest.mock('firebase/firestore', () => ({
+  doc: (_b: unknown, ...partes: string[]) => ({ caminho: partes.join('/') }),
+  getDoc: (ref: unknown) => mockPegarDoc(ref),
+}));
+
+const COMPLETO = {
+  dia: '2026-10-30',
+  gerado_em: '2026-10-30T23:00:00',
+  vendas_fechadas: 3,
+  vendas_canceladas: 1,
+  faturamento: '1234.50',
+  ticket_medio: '411.50',
+  lucro_itens: '500.00',
+  itens_com_custo: 8,
+  itens_sem_custo: 2,
+  pagamentos: { DINHEIRO: '200.00', PIX: '1034.50', LIXO: 7 },
+};
+
+describe('lerMetricasDoDia', () => {
+  it('lê o documento do PDV e mantém o dinheiro como texto', () => {
+    const m = lerMetricasDoDia(COMPLETO);
+    expect(m?.faturamento).toBe('1234.50');
+    expect(m?.lucroItens).toBe('500.00');
+    expect(m?.vendasFechadas).toBe(3);
+    expect(m?.pagamentos).toEqual({ DINHEIRO: '200.00', PIX: '1034.50' });
+  });
+
+  it('recusa documento sem dia ou sem faturamento', () => {
+    expect(lerMetricasDoDia({})).toBeNull();
+    expect(lerMetricasDoDia(null)).toBeNull();
+    expect(lerMetricasDoDia({ dia: '2026-10-30' })).toBeNull();
+  });
+
+  it('contagem torta vira 0, nunca NaN', () => {
+    const m = lerMetricasDoDia({ ...COMPLETO, vendas_fechadas: 'x', itens_sem_custo: NaN });
+    expect(m?.vendasFechadas).toBe(0);
+    expect(m?.itensSemCusto).toBe(0);
+  });
+
+  it('ticket médio ausente continua ausente', () => {
+    expect(lerMetricasDoDia({ ...COMPLETO, ticket_medio: null })?.ticketMedio).toBeNull();
+  });
+});
+
+describe('dias', () => {
+  it('diaEmTexto completa com zeros', () => {
+    expect(diaEmTexto(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+
+  it('ultimosDias vai do mais novo ao mais velho e atravessa o mês', () => {
+    expect(ultimosDias(new Date(2026, 10, 2), 4)).toEqual([
+      '2026-11-02',
+      '2026-11-01',
+      '2026-10-31',
+      '2026-10-30',
+    ]);
+  });
+});
+
+describe('metricasDosDias', () => {
+  beforeEach(() => mockPegarDoc.mockReset());
+
+  it('lê um documento por dia, no caminho certo, e dia ausente é null', async () => {
+    mockPegarDoc.mockImplementation(async (ref: { caminho: string }) =>
+      ref.caminho.endsWith('dia-2026-10-30')
+        ? { exists: () => true, data: () => COMPLETO }
+        : { exists: () => false, data: () => undefined },
+    );
+    const lidos = await metricasDosDias({} as never, 'loja', ['2026-10-30', '2026-10-29']);
+    expect(lidos['2026-10-30']?.faturamento).toBe('1234.50');
+    expect(lidos['2026-10-29']).toBeNull();
+    expect(mockPegarDoc.mock.calls[0][0].caminho).toBe('restaurantes/loja/metricas/dia-2026-10-30');
+  });
+});
+
+describe('texto', () => {
+  it('formata reais só com texto, com milhar e vírgula', () => {
+    expect(formatarReais('1234.50')).toBe('R$ 1.234,50');
+    expect(formatarReais('0.30')).toBe('R$ 0,30');
+    expect(formatarReais('1234567.00')).toBe('R$ 1.234.567,00');
+    expect(formatarReais(null)).toBe('—');
+  });
+
+  it('hora da loja sai do próprio texto', () => {
+    expect(horaDoInstante('2026-10-30T23:05:09')).toBe('23:05');
+    expect(horaDoInstante(null)).toBeNull();
+  });
+
+  it('forma desconhecida aparece como veio', () => {
+    expect(nomeDaForma('PIX')).toBe('Pix');
+    expect(nomeDaForma('VALE')).toBe('VALE');
+  });
+});
+
+describe('semana e mês', () => {
+  it('os ids batem com o PDV (semana ISO, segunda a domingo)', () => {
+    expect(idDaSemana(new Date(2026, 9, 31))).toBe('semana-2026-W44'); // sábado
+    expect(idDaSemana(new Date(2026, 10, 1))).toBe('semana-2026-W44'); // domingo
+    expect(idDaSemana(new Date(2026, 10, 2))).toBe('semana-2026-W45'); // segunda
+    expect(idDaSemana(new Date(2026, 0, 1))).toBe('semana-2026-W01');
+    expect(idDaSemana(new Date(2027, 0, 1))).toBe('semana-2026-W53'); // sexta, ainda 2026
+    expect(idDoMes(new Date(2026, 2, 9))).toBe('mes-2026-03');
+  });
+
+  it('documento de período usa inicio/fim no lugar de dia', () => {
+    const m = lerMetricasDoDia({
+      inicio: '2026-10-26',
+      fim: '2026-11-01',
+      faturamento: '10.00',
+    });
+    expect(m?.dia).toBe('2026-10-26');
+    expect(m?.fim).toBe('2026-11-01');
+  });
+});
