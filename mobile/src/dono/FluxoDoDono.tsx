@@ -21,7 +21,14 @@ import { cores } from '../cores';
 import { DonoCasca } from '../telas/DonoCasca';
 import { EstadoDoInicio } from '../telas/DonoInicioTela';
 import { EstadoDasMetricas } from '../telas/PainelDoDia';
-import { idDaSemana, idDoMes, metricasDosDias, metricasPorId, ultimosDias } from './metricas';
+import {
+  idDaSemana,
+  idDoMes,
+  lerPainelDosDias,
+  metricasDosDias,
+  metricasPorId,
+  ultimosDias,
+} from './metricas';
 import { DonoLoginTela } from '../telas/DonoLoginTela';
 import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
@@ -69,16 +76,18 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       try {
         const dias = ultimosDias(new Date(), 7);
         const hoje = new Date();
-        const [lidas, semana, mes] = await Promise.all([
+        const [lidas, semana, mes, painel] = await Promise.all([
           metricasDosDias(banco, vinculo.restauranteId, dias),
           metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
           metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
+          lerPainelDosDias(banco, vinculo.restauranteId),
         ]);
         setMetricas({
           nome: 'pronto',
           dias: dias.map((dia) => ({ dia, metricas: lidas[dia] })),
           semana,
           mes,
+          painel,
         });
       } catch (erro) {
         setMetricas({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });

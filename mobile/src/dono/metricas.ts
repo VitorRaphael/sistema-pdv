@@ -48,6 +48,52 @@ export type ResumoDoCaixa = {
   sobras: string;
 };
 
+export type SituacaoDaMetrica = 'MELHOROU' | 'PIOROU' | 'IGUAL' | 'EM_ANDAMENTO' | 'SEM_BASE';
+
+/** Uma métrica comparada com o período anterior — a comparação é do PDV. */
+export type MetricaDoConsultor = {
+  id: string;
+  unidade: 'REAIS' | 'QTD' | 'PCT';
+  /** Dinheiro e porcentagem vêm como texto; quantidade como número. */
+  atual: string | number | null;
+  anterior: string | number | null;
+  /** `"+12.5"` / `"-3.0"`, ou `null` sem base. */
+  variacaoPct: string | null;
+  situacao: SituacaoDaMetrica;
+};
+
+export type ConsultorDoPeriodo = {
+  veredito: 'BEM' | 'ATENCAO' | 'SEM_BASE';
+  melhoraram: number;
+  pioraram: number;
+  metricas: MetricaDoConsultor[];
+};
+
+/** O essencial do período comparável (mesmo dia da semana passada, semana passada, mês passado). */
+export type PeriodoAnterior = {
+  inicio: string;
+  fim: string;
+  faturamento: string | null;
+  vendasFechadas: number;
+  vendasCanceladas: number;
+  ticketMedio: string | null;
+  lucroItens: string | null;
+};
+
+export type PontoDoPainel = { dia: string; valor: string | number | null; altura: number };
+export type SerieDoPainel = {
+  unidade: 'REAIS' | 'QTD';
+  maximo: string | number | null;
+  pontos: PontoDoPainel[];
+  anteriores: PontoDoPainel[];
+};
+export type NomeDaSerie = 'faturamento' | 'itens' | 'lucro';
+/** Pontos do gráfico dos 7 dias; a altura (0 a 100) já vem do PDV. */
+export type PainelDosDias = {
+  geradoEm: string | null;
+  series: Record<NomeDaSerie, SerieDoPainel>;
+};
+
 export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
 
 export type EstadoDasMetricas =
@@ -60,6 +106,8 @@ export type EstadoDasMetricas =
       /** A semana e o mês correntes, calculados pelo PDV (o app não soma dias). */
       semana: MetricasDoDia | null;
       mes: MetricasDoDia | null;
+      /** Os pontos do gráfico dos 7 dias (`null` enquanto o PDV não publicou). */
+      painel: PainelDosDias | null;
     };
 
 /** O documento do período escolhido; `null` quando o PDV não publicou. */
@@ -99,6 +147,8 @@ export type MetricasDoDia = {
   caixa: ResumoDoCaixa;
   /** Só no documento de um DIA; semana e mês trazem apenas o `caixa`. */
   turnos: TurnoConferido[];
+  anterior: PeriodoAnterior | null;
+  consultor: ConsultorDoPeriodo | null;
 };
 
 /** `Date` → `AAAA-MM-DD` na hora do aparelho (a loja e o dono usam o mesmo relógio). */
@@ -158,7 +208,107 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     turnos: Array.isArray(t.turnos)
       ? t.turnos.map(lerTurno).filter((x): x is TurnoConferido => x !== null)
       : [],
+    anterior: lerAnterior(t.anterior),
+    consultor: lerConsultor(t.consultor),
   };
+}
+
+function lerAnterior(bruto: unknown): PeriodoAnterior | null {
+  const a = (bruto ?? null) as Record<string, unknown> | null;
+  if (a === null || typeof a !== 'object') return null;
+  const inicio = texto(a.inicio);
+  const fim = texto(a.fim);
+  if (inicio === null || fim === null) return null;
+  return {
+    inicio,
+    fim,
+    faturamento: texto(a.faturamento),
+    vendasFechadas: inteiro(a.vendas_fechadas),
+    vendasCanceladas: inteiro(a.vendas_canceladas),
+    ticketMedio: texto(a.ticket_medio),
+    lucroItens: texto(a.lucro_itens),
+  };
+}
+
+const SITUACOES_DA_METRICA: readonly string[] = ['MELHOROU', 'PIOROU', 'IGUAL', 'EM_ANDAMENTO', 'SEM_BASE'];
+const UNIDADES: readonly string[] = ['REAIS', 'QTD', 'PCT'];
+
+function valorDaMetrica(valor: unknown): string | number | null {
+  if (typeof valor === 'string') return valor;
+  return typeof valor === 'number' && Number.isFinite(valor) ? valor : null;
+}
+
+function lerConsultor(bruto: unknown): ConsultorDoPeriodo | null {
+  const c = (bruto ?? null) as Record<string, unknown> | null;
+  if (c === null || typeof c !== 'object' || !Array.isArray(c.metricas)) return null;
+  const metricas: MetricaDoConsultor[] = [];
+  for (const m of c.metricas as Record<string, unknown>[]) {
+    if (typeof m?.id !== 'string' || !UNIDADES.includes(m.unidade as string)) continue;
+    metricas.push({
+      id: m.id,
+      unidade: m.unidade as MetricaDoConsultor['unidade'],
+      atual: valorDaMetrica(m.atual),
+      anterior: valorDaMetrica(m.anterior),
+      variacaoPct: texto(m.variacao_pct),
+      // Situação desconhecida vira SEM_BASE: o app nunca afirma melhora ou piora
+      // por um valor que não reconhece.
+      situacao: SITUACOES_DA_METRICA.includes(m.situacao as string)
+        ? (m.situacao as SituacaoDaMetrica)
+        : 'SEM_BASE',
+    });
+  }
+  const veredito =
+    c.veredito === 'BEM' || c.veredito === 'ATENCAO' ? c.veredito : ('SEM_BASE' as const);
+  return { veredito, melhoraram: inteiro(c.melhoraram), pioraram: inteiro(c.pioraram), metricas };
+}
+
+const SERIES: NomeDaSerie[] = ['faturamento', 'itens', 'lucro'];
+
+function lerPontos(bruto: unknown): PontoDoPainel[] {
+  if (!Array.isArray(bruto)) return [];
+  const pontos: PontoDoPainel[] = [];
+  for (const p of bruto as Record<string, unknown>[]) {
+    const dia = texto(p?.dia);
+    if (dia === null) continue;
+    // A altura é inteira de 0 a 100, mas vem de fora: trava para o desenho nunca estourar.
+    const altura = Math.min(100, Math.max(0, inteiro(p.altura)));
+    pontos.push({ dia, valor: valorDaMetrica(p.valor), altura });
+  }
+  return pontos;
+}
+
+/** Lê o documento `painel`. Faltando série, o painel inteiro é recusado. */
+export function lerPainel(dados: unknown): PainelDosDias | null {
+  const t = (dados ?? {}) as Record<string, unknown>;
+  const brutas = (t.series ?? {}) as Record<string, Record<string, unknown>>;
+  const series = {} as Record<NomeDaSerie, SerieDoPainel>;
+  for (const nome of SERIES) {
+    const b = brutas[nome];
+    if (typeof b !== 'object' || b === null) return null;
+    series[nome] = {
+      unidade: b.unidade === 'QTD' ? 'QTD' : 'REAIS',
+      maximo: valorDaMetrica(b.maximo),
+      pontos: lerPontos(b.pontos),
+      anteriores: lerPontos(b.anteriores),
+    };
+  }
+  return { geradoEm: texto(t.gerado_em), series };
+}
+
+export async function lerPainelDosDias(
+  banco: Firestore,
+  restauranteId: string,
+): Promise<PainelDosDias | null> {
+  const instantaneo = await getDoc(doc(banco, 'restaurantes', restauranteId, 'metricas', 'painel'));
+  return instantaneo.exists() ? lerPainel(instantaneo.data()) : null;
+}
+
+/** O valor de uma métrica do consultor como texto de tela, sem criar número. */
+export function mostrarMetrica(m: Pick<MetricaDoConsultor, 'unidade' | 'atual'>): string {
+  if (m.atual === null) return '—';
+  if (m.unidade === 'REAIS') return formatarReais(String(m.atual));
+  if (m.unidade === 'PCT') return `${String(m.atual).replace('.', ',')}%`;
+  return String(m.atual);
 }
 
 function mapaDeTextos(bruto: unknown): Record<string, string> {
