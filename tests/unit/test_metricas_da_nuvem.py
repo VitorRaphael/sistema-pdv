@@ -429,3 +429,17 @@ def test_documento_do_dia_leva_as_horas_e_o_periodo_longo_leva_os_dias_da_semana
     (hora,) = dia["horarios"]
     assert (hora["hora"], hora["classe"], hora["barra_faturamento"]) == (f"{venda.fechada_em.hour:02d}", "PICO", 100)
     assert dia["dias_da_semana"] == []  # um dia só
+
+
+def test_documento_do_dia_leva_as_pessoas(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    venda = _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
+    assert set(doc["pessoas"]) == {"atendentes", "operadores", "consumo"}
+    (op,) = doc["pessoas"]["operadores"]
+    assert (op["vendas"], op["faturamento"], op["pos"], op["barra"]) == (1, "10.00", 1, 100)
+    assert doc["pessoas"]["consumo"] == []
