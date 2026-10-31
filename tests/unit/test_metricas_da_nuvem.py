@@ -287,3 +287,73 @@ def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
 
     nuvem.derrubar = False
     assert pub.publicar(datetime.now()) == 2  # a semana e o mês que ficaram para trás
+
+
+# -- caixa: turnos conferidos --------------------------------------------------
+
+
+def _turno(situacao, diferenca, fechado_em="2026-10-30T23:00:00"):
+    return {"id": 1, "situacao": situacao, "diferenca_total": diferenca, "fechado_em": fechado_em}
+
+
+def test_falta_e_sobra_ficam_separadas_e_nao_se_anulam():
+    turnos = [_turno("FALTA", "-50.00"), _turno("SOBRA", "50.00"), _turno("EXATO", "0.00")]
+    m = montar_metricas_do_dia(DIA, [], [], GERADO, turnos)
+    assert m["caixa"] == {
+        "turnos": 3, "conferidos": 3, "com_diferenca": 2, "faltas": "50.00", "sobras": "50.00",
+    }
+    assert len(m["turnos"]) == 3
+
+
+def test_turno_nao_conferido_nao_entra_na_conta_da_quebra():
+    turnos = [_turno("NAO_CONFERIDO", None), _turno("FALTA", "-7.50")]
+    caixa = montar_metricas_do_dia(DIA, [], [], GERADO, turnos)["caixa"]
+    assert (caixa["turnos"], caixa["conferidos"], caixa["faltas"]) == (2, 1, "7.50")
+
+
+def test_so_o_documento_do_dia_leva_a_lista_de_turnos():
+    turnos = [_turno("EXATO", "0.00")]
+    semana = montar_metricas_do_periodo(
+        TIPO_SEMANA, date(2026, 10, 26), date(2026, 11, 1), [], [], GERADO, turnos
+    )
+    assert "turnos" not in semana
+    assert semana["caixa"]["turnos"] == 1
+
+
+def test_turno_de_outro_dia_fica_de_fora():
+    turnos = [_turno("FALTA", "-9.00", fechado_em="2026-10-29T23:00:00")]
+    assert montar_metricas_do_dia(DIA, [], [], GERADO, turnos)["caixa"]["turnos"] == 0
+
+
+@pytest.mark.parametrize(
+    ("contado", "situacao", "diferenca"),
+    [("110.00", "EXATO", "0.00"), ("105.00", "FALTA", "-5.00"), ("130.00", "SOBRA", "20.00")],
+)
+def test_o_turno_fechado_sobe_com_a_conferencia_do_caixa_service(
+    uow, auth, comandas, pagamentos, mesa, produto, gerente, caixa_aberto, contado, situacao, diferenca
+):
+    from gestor_comercial.services.caixa_service import CaixaService
+
+    _vender(comandas, pagamentos, mesa, produto)  # R$ 10,00 em dinheiro
+    CaixaService(uow, auth).fechar(caixa_aberto.id, Decimal(contado), Decimal("0.00"))
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    dia = caixa_aberto.fechado_em.date()
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(dia))]
+    (turno,) = doc["turnos"]
+    assert turno["esperado_dinheiro"] == "110.00"  # abertura 100 + venda 10
+    assert turno["contado_dinheiro"] == f"{Decimal(contado):.2f}"
+    assert turno["diferenca_total"] == diferenca
+    assert turno["situacao"] == situacao
+    assert doc["caixa"]["conferidos"] == 1
+
+
+def test_turno_ainda_aberto_nao_sobe(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+    (doc,) = [d for d in nuvem.da_colecao("restaurantes/loja/metricas") if d["tipo"] == "METRICA_DIA"]
+    assert doc["turnos"] == []

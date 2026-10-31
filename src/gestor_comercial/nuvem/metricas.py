@@ -43,13 +43,15 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from gestor_comercial.core.resilience import logger_do_app
-from gestor_comercial.domain.caixa import Caixa  # noqa: F401  (mapper)
+from gestor_comercial.domain.caixa import Caixa
 from gestor_comercial.domain.comanda import Comanda
-from gestor_comercial.domain.enums import StatusComanda
+from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
-from gestor_comercial.nuvem.documentos import documento_da_venda, reais
+from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
 from gestor_comercial.repository.unit_of_work import UnitOfWork
+from gestor_comercial.services.auth_service import AuthService
+from gestor_comercial.services.caixa_service import CaixaService, ResumoCaixa
 from gestor_comercial.services.dinheiro import dinheiro
 
 COLECAO = "metricas"
@@ -57,6 +59,13 @@ TIPO = "METRICA_DIA"
 TIPO_SEMANA = "METRICA_SEMANA"
 TIPO_MES = "METRICA_MES"
 SEM_NOME = "(sem nome)"
+
+# A palavra que o app mostra. Quem decide é o PDV (olhando o sinal do Decimal);
+# o app não compara dinheiro.
+SITUACAO_EXATO = "EXATO"
+SITUACAO_FALTA = "FALTA"
+SITUACAO_SOBRA = "SOBRA"
+SITUACAO_NAO_CONFERIDO = "NAO_CONFERIDO"
 
 # Dias do passado (nunca os dois mais recentes) que um ciclo calcula. Contém o
 # custo da primeira conexão com histórico: um dia por vez de ~dezenas de vendas,
@@ -109,11 +118,17 @@ def montar_metricas_do_dia(
     vendas: list[dict],
     movimentos: list[dict],
     gerado_em: datetime,
+    turnos: list[dict] | None = None,
 ) -> dict:
     """Agrega o dia. Só olha o que de fato pertence a `dia` — o carregador filtra,
     mas esta função não confia nisso: dia errado aqui vira faturamento errado."""
-    documento = montar_metricas_do_periodo(TIPO, dia, dia, vendas, movimentos, gerado_em)
+    documento = montar_metricas_do_periodo(
+        TIPO, dia, dia, vendas, movimentos, gerado_em, turnos
+    )
     documento["dia"] = dia.isoformat()
+    # A lista dos turnos só viaja no documento do DIA: num mês seriam dezenas de
+    # linhas que ninguém abre. Semana e mês levam só o resumo (`caixa`).
+    documento["turnos"] = [t for t in (turnos or []) if _no_periodo(t["fechado_em"], dia, dia)]
     return documento
 
 
@@ -124,6 +139,7 @@ def montar_metricas_do_periodo(
     vendas: list[dict],
     movimentos: list[dict],
     gerado_em: datetime,
+    turnos: list[dict] | None = None,
 ) -> dict:
     """A conta única: dia, semana e mês passam por aqui, `inicio` a `fim` inclusive.
 
@@ -218,6 +234,9 @@ def montar_metricas_do_periodo(
         "itens_sem_custo": unidades_sem_custo,
         "pagamentos": {forma: reais(v) for forma, v in sorted(pagamentos.items())},
         "movimentos": {tipo: reais(v) for tipo, v in sorted(por_tipo.items())},
+        "caixa": _resumo_do_caixa(
+            [t for t in (turnos or []) if _no_periodo(t["fechado_em"], inicio, fim)]
+        ),
         "por_hora": {h: _fecha(por_hora[h]) for h in sorted(por_hora)},
         "por_atendente": {k: _fecha(v) for k, v in sorted(por_atendente.items())},
         "por_operador": {k: _fecha(v) for k, v in sorted(por_operador.items())},
@@ -234,6 +253,73 @@ def montar_metricas_do_periodo(
                 por_produto.values(), key=lambda p: (-p["faturamento"], p["produto"])
             )
         ],
+    }
+
+
+def _no_periodo(instante: str | None, inicio: date, fim: date) -> bool:
+    quando = _quando(instante)
+    return quando is not None and inicio <= quando.date() <= fim
+
+
+def _resumo_do_caixa(turnos: list[dict]) -> dict:
+    """Quebra e sobra do período, somadas aqui e não no app.
+
+    Falta e sobra ficam em campos separados, ambos POSITIVOS: somar tudo num
+    saldo só deixaria uma falta de 50 e uma sobra de 50 se anularem, e o dono
+    leria "caixa fechou redondo" onde houve dois erros.
+    """
+    conferidos = [t for t in turnos if t["situacao"] != SITUACAO_NAO_CONFERIDO]
+    faltas = sum((-_dec(t["diferenca_total"]) for t in conferidos if t["situacao"] == SITUACAO_FALTA), ZERO)
+    sobras = sum((_dec(t["diferenca_total"]) for t in conferidos if t["situacao"] == SITUACAO_SOBRA), ZERO)
+    return {
+        "turnos": len(turnos),
+        "conferidos": len(conferidos),
+        "com_diferenca": sum(1 for t in conferidos if t["situacao"] in (SITUACAO_FALTA, SITUACAO_SOBRA)),
+        "faltas": reais(faltas),
+        "sobras": reais(sobras),
+    }
+
+
+def documento_do_turno_conferido(caixa: Caixa, resumo: ResumoCaixa) -> dict:
+    """Um turno fechado, com a conferência que o `CaixaService` já calculou.
+
+    Nada é recalculado aqui (`documento_do_turno` diz por quê): esperado,
+    contado e diferença vêm do `ResumoCaixa`, a regra única. Este módulo só
+    decide a PALAVRA — `situacao` — para o app não precisar comparar dinheiro.
+    """
+    diferenca = resumo.diferenca_total
+    if diferenca is None:
+        situacao = SITUACAO_NAO_CONFERIDO
+    elif diferenca < 0:
+        situacao = SITUACAO_FALTA
+    elif diferenca > 0:
+        situacao = SITUACAO_SOBRA
+    else:
+        situacao = SITUACAO_EXATO
+    return {
+        "id": caixa.id,
+        "numero": caixa.numero_sequencial_dia,
+        "aberto_em": instante(caixa.aberto_em),
+        "fechado_em": instante(caixa.fechado_em),
+        "aberto_por": caixa.aberto_por.nome if caixa.aberto_por is not None else None,
+        "fechado_por": caixa.fechado_por.nome if caixa.fechado_por is not None else None,
+        "valor_abertura": reais(resumo.valor_abertura),
+        "vendas_dinheiro": reais(resumo.total_dinheiro),
+        "vendas_maquininha": reais(resumo.total_maquininha),
+        "consumo_interno": reais(resumo.total_consumo_interno),
+        "reforcos": reais(resumo.reforcos),
+        "sangrias": reais(resumo.sangrias),
+        "despesas": reais(resumo.despesas),
+        "esperado_dinheiro": reais(resumo.saldo_esperado),
+        "contado_dinheiro": reais(resumo.valor_contado_dinheiro),
+        "diferenca_dinheiro": reais(resumo.diferenca_dinheiro),
+        "esperado_maquininha": reais(resumo.total_maquininha),
+        "contado_maquininha": reais(resumo.valor_contado_maquininha),
+        "diferenca_maquininha": reais(resumo.diferenca_maquininha),
+        "diferenca_total": reais(diferenca),
+        "situacao": situacao,
+        "comandas": resumo.quantidade_comandas,
+        "observacao_fechamento": caixa.observacao_fechamento,
     }
 
 
@@ -279,7 +365,6 @@ class PublicadorDeMetricas:
         enviados = 0
         for dia in candidatos:
             documento = self._calcular(dia, dia, TIPO, agora)
-            documento["dia"] = dia.isoformat()
             resumo = _resumo(documento)
             if self._enviados.get(dia) == resumo:
                 continue
@@ -341,14 +426,21 @@ class PublicadorDeMetricas:
         )
         from gestor_comercial.nuvem.documentos import documento_do_movimento
 
-        return montar_metricas_do_periodo(
-            tipo,
-            primeiro,
-            ultimo,
-            [documento_da_venda(c) for c in comandas],
-            [documento_do_movimento(m) for m in movimentos],
-            agora,
+        caixas = self._uow.session.scalars(
+            select(Caixa).where(
+                Caixa.status == StatusCaixa.FECHADO,
+                Caixa.fechado_em >= inicio,
+                Caixa.fechado_em < fim,
+            )
         )
+        servico = CaixaService(self._uow, AuthService(self._uow))
+        turnos = [documento_do_turno_conferido(c, servico.resumo(c.id)) for c in caixas]
+
+        vendas = [documento_da_venda(c) for c in comandas]
+        movs = [documento_do_movimento(m) for m in movimentos]
+        if tipo == TIPO:  # o documento do dia leva também a lista dos turnos
+            return montar_metricas_do_dia(primeiro, vendas, movs, agora, turnos)
+        return montar_metricas_do_periodo(tipo, primeiro, ultimo, vendas, movs, agora, turnos)
 
     def _dias_com_movimento(self) -> set[date]:
         dias: set[date] = set()

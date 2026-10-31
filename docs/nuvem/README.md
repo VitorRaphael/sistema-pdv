@@ -22,6 +22,10 @@ do Núcleo, envia ao Firebase Firestore:
   (a fila guarda retrato imutável; métrica de hoje muda a cada venda).
   Também sobem `metricas/semana-AAAA-Www` e `metricas/mes-AAAA-MM`, com os
   mesmos campos mais `inicio`/`fim`, refeitos só quando um dia dentro deles muda.
+  Todos levam `caixa` (turnos, conferidos, com diferença, `faltas` e `sobras` —
+  separadas e positivas, para uma não anular a outra); o documento do DIA leva
+  também `turnos`, cada um com esperado, contado, diferença e a `situacao`
+  (EXATO, FALTA, SOBRA ou NAO_CONFERIDO) vindos do `CaixaService.resumo`.
 
 Autenticação centralizada do dono pelo Firebase Auth.
 
