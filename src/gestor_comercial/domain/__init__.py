@@ -12,6 +12,7 @@ from gestor_comercial.domain.loja_config import LojaConfig
 from gestor_comercial.domain.mesa import Mesa
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.domain.pagamento import Pagamento
+from gestor_comercial.domain.pedido_remoto import PedidoRemoto
 from gestor_comercial.domain.preferencia import Preferencia
 from gestor_comercial.domain.produto import Produto
 from gestor_comercial.domain.quitacao_consumo import QuitacaoConsumo
@@ -33,6 +34,7 @@ __all__ = [
     "Mesa",
     "MovimentoCaixa",
     "Pagamento",
+    "PedidoRemoto",
     "Preferencia",
     "Produto",
     "QuitacaoConsumo",
