@@ -12,7 +12,9 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
 import {
+  NOME_DA_DIRECAO,
   NOME_DO_SELO,
+  leituraDaTendencia,
   leituraDosAtendentes,
   nomeDaPessoa,
   resumoDoAtendente,
@@ -25,6 +27,8 @@ import {
   OperadorDoPeriodo,
   Periodo,
   SeloDoAtendente,
+  TendenciaDaPessoa,
+  TendenciasDoPeriodo,
   formatarReais,
   metricasDoPeriodo,
 } from '../dono/metricas';
@@ -32,10 +36,11 @@ import { mostrarPorcentagem } from '../dono/produtos';
 import { Cartao, Pilula } from '../ui';
 import { SeletorDePeriodo } from './SeletorDePeriodo';
 
-type Visao = 'atendentes' | 'caixa' | 'consumo';
+type Visao = 'atendentes' | 'tendencia' | 'caixa' | 'consumo';
 
 const VISOES: { id: Visao; rotulo: string }[] = [
   { id: 'atendentes', rotulo: 'Atendentes' },
+  { id: 'tendencia', rotulo: 'Tendência' },
   { id: 'caixa', rotulo: 'Caixa' },
   { id: 'consumo', rotulo: 'Consumo' },
 ];
@@ -67,6 +72,7 @@ export function PessoasTela({ metricas }: { metricas: EstadoDasMetricas }) {
       {metricas.nome === 'pronto' ? (
         <Conteudo
           m={metricasDoPeriodo(metricas, periodo).metricas}
+          tendencias={metricas.tendencias}
           visao={visao}
           aoEscolherVisao={setVisao}
         />
@@ -77,13 +83,23 @@ export function PessoasTela({ metricas }: { metricas: EstadoDasMetricas }) {
 
 function Conteudo({
   m,
+  tendencias,
   visao,
   aoEscolherVisao,
 }: {
   m: MetricasDoDia | null;
+  tendencias: TendenciasDoPeriodo | null;
   visao: Visao;
   aoEscolherVisao: (v: Visao) => void;
 }) {
+  if (visao === 'tendencia') {
+    return (
+      <View style={estilos.bloco}>
+        <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
+        <Tendencias dados={tendencias} />
+      </View>
+    );
+  }
   if (m === null) {
     return (
       <Cartao>
@@ -99,16 +115,73 @@ function Conteudo({
 
   return (
     <View style={estilos.bloco}>
-      <View style={estilos.pilulas}>
-        {VISOES.map((v) => (
-          <Pilula key={v.id} rotulo={v.rotulo} ativa={visao === v.id} aoTocar={() => aoEscolherVisao(v.id)} />
-        ))}
-      </View>
+      <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
 
       {visao === 'atendentes' ? <Atendentes lista={atendentes} /> : null}
       {visao === 'caixa' ? <Caixa lista={operadores} /> : null}
       {visao === 'consumo' ? <Consumo lista={consumo} /> : null}
     </View>
+  );
+}
+
+function Abas({ visao, aoEscolherVisao }: { visao: Visao; aoEscolherVisao: (v: Visao) => void }) {
+  return (
+    <View style={estilos.pilulas}>
+      {VISOES.map((v) => (
+        <Pilula key={v.id} rotulo={v.rotulo} ativa={visao === v.id} aoTocar={() => aoEscolherVisao(v.id)} />
+      ))}
+    </View>
+  );
+}
+
+function Tendencias({ dados }: { dados: TendenciasDoPeriodo | null }) {
+  if (dados === null || dados.pessoas.length === 0) {
+    return (
+      <Vazio
+        titulo="Nenhuma tendência ainda"
+        texto="A tendência de cada atendente aparece depois de 28 dias de casa, e é atualizada uma vez por dia."
+      />
+    );
+  }
+  return (
+    <View style={estilos.bloco}>
+      <Text style={estilos.fraco}>
+        Cada pessoa contra ela mesma: os últimos dias contra o mesmo tempo logo antes, por dia
+        trabalhado. Não depende do período escolhido acima e é atualizada uma vez por dia.
+      </Text>
+      {dados.pessoas.map((t) => (
+        <CartaoDaTendencia key={t.nome} t={t} />
+      ))}
+    </View>
+  );
+}
+
+const COR_DA_DIRECAO = { SUBINDO: cores.sucesso, ESTAVEL: cores.textoFraco, CAINDO: cores.aviso } as const;
+
+function CartaoDaTendencia({ t }: { t: TendenciaDaPessoa }) {
+  const l = leituraDaTendencia(t);
+  // Âmbar e não vermelho para o ritmo menor: é uma descrição, não uma nota.
+  const cor = t.direcao !== null && t.situacao === 'COM_BASE' ? COR_DA_DIRECAO[t.direcao] : cores.textoFraco;
+  return (
+    <Cartao>
+      <View style={estilos.linhaTopo}>
+        <View style={estilos.nomeBloco}>
+          <Text style={estilos.nome}>{nomeDaPessoa(t.nome, 'atendente')}</Text>
+          <Text style={estilos.fraco}>
+            {t.diasDeCasa} {t.diasDeCasa === 1 ? 'dia' : 'dias'} de casa
+          </Text>
+        </View>
+        <Text style={[estilos.selo, { color: cor, borderColor: cor }]}>
+          {t.direcao !== null && t.situacao === 'COM_BASE' ? NOME_DA_DIRECAO[t.direcao] : 'Sem base'}
+        </Text>
+      </View>
+      <Text style={[estilos.subtitulo, estilos.espaco]}>{l.titulo}</Text>
+      {l.frases.map((f) => (
+        <Text key={f} style={estilos.fraco}>
+          {f}
+        </Text>
+      ))}
+    </Cartao>
   );
 }
 
@@ -246,6 +319,7 @@ const estilos = StyleSheet.create({
   valor: { color: cores.acento, fontSize: 16, fontWeight: '900' },
   trilho: { height: 6, borderRadius: 3, backgroundColor: cores.superficie2, marginVertical: 8, overflow: 'hidden' },
   preenchimento: { height: 6, borderRadius: 3, backgroundColor: cores.acento },
+  espaco: { marginTop: 8 },
   selos: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', flexShrink: 1 },
   selo: { fontSize: 11, fontWeight: '800', borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
 });
