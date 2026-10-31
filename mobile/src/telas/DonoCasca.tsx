@@ -34,6 +34,7 @@ import { ResultadoDasVendas } from '../dono/vendas';
 import { CaixaTela } from './CaixaTela';
 import { EstadoDasMetricas, PainelDoDia } from './PainelDoDia';
 import { HorariosTela } from './HorariosTela';
+import { PessoasTela } from './PessoasTela';
 import { ProdutosTela } from './ProdutosTela';
 import { VendasTela } from './VendasTela';
 
@@ -73,6 +74,8 @@ export function DonoCasca({ email, estado, metricas, carregarVendas, aoRecarrega
           />
         ) : aberta === 'vendas' ? (
           <VendasTela metricas={metricas} carregar={carregarVendas} dias={diasDeHoje} />
+        ) : aberta === 'pessoas' ? (
+          <PessoasTela metricas={metricas} />
         ) : aberta === 'horarios' ? (
           <HorariosTela metricas={metricas} />
         ) : aberta === 'produtos' ? (
