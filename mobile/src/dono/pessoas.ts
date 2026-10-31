@@ -10,8 +10,12 @@
 import { capitalizar } from './horarios';
 import {
   AtendenteDoPeriodo,
+  DirecaoDaTendencia,
+  MetricaDoConsultor,
   SeloDoAtendente,
+  TendenciaDaPessoa,
   formatarReais,
+  mostrarMetrica,
 } from './metricas';
 import { mostrarPorcentagem } from './produtos';
 
@@ -64,4 +68,76 @@ export function resumoDoAtendente(a: AtendenteDoPeriodo): string {
     partes.push(`${a.canceladas} ${a.canceladas === 1 ? 'cancelada' : 'canceladas'}${taxa}`);
   }
   return capitalizar(partes.join(' · '));
+}
+
+// ---------------------------------------------------------------------------
+// Tendência: a pessoa contra ela mesma, no mesmo tempo
+// ---------------------------------------------------------------------------
+
+
+/** A direção em palavras de ritmo, sem julgar: é descrição, não nota. */
+export const NOME_DA_DIRECAO: Record<DirecaoDaTendencia, string> = {
+  SUBINDO: 'Ritmo maior',
+  ESTAVEL: 'Ritmo parecido',
+  CAINDO: 'Ritmo menor',
+};
+
+export const ROTULO_DA_METRICA_DA_TENDENCIA: Record<string, string> = {
+  faturamento_por_dia: 'Faturamento por dia trabalhado',
+  vendas_por_dia: 'Vendas por dia trabalhado',
+  ticket_medio: 'Ticket médio',
+  cancelamentos: 'Taxa de cancelamento',
+};
+
+/** `"+100.0"` → `"+100,0%"`. Texto, sem conta. */
+export function textoDaVariacao(variacao: string | null): string | null {
+  return variacao === null ? null : `${variacao.replace('.', ',')}%`;
+}
+
+/** Uma linha da tendência: "Ticket médio: R$ 50,00 (antes R$ 40,00, +25,0%)". */
+export function linhaDaMetrica(m: MetricaDoConsultor): string {
+  const rotulo = ROTULO_DA_METRICA_DA_TENDENCIA[m.id] ?? m.id;
+  const antes = mostrarMetrica({ unidade: m.unidade, atual: m.anterior });
+  const variacao = textoDaVariacao(m.variacaoPct);
+  return `${rotulo}: ${mostrarMetrica(m)} (antes ${antes}${variacao ? `, ${variacao}` : ''})`;
+}
+
+export type LeituraDaTendencia = {
+  /** `ok` com base e direção; `neutro` sem base. */
+  tom: 'comBase' | 'semBase';
+  titulo: string;
+  frases: string[];
+};
+
+export function leituraDaTendencia(t: TendenciaDaPessoa): LeituraDaTendencia {
+  if (t.situacao === 'SEM_BASE' && t.motivo === 'POUCO_TEMPO') {
+    return {
+      tom: 'semBase',
+      titulo: 'Ainda sem base para comparar',
+      frases: [
+        `${t.diasDeCasa} ${t.diasDeCasa === 1 ? 'dia' : 'dias'} de casa. A comparação começa com 28` +
+          (t.faltamDias !== null && t.faltamDias > 0 ? ` (faltam ${t.faltamDias}).` : '.'),
+      ],
+    };
+  }
+  if (t.situacao === 'SEM_BASE') {
+    const a = t.atual?.diasTrabalhados ?? 0;
+    const b = t.anterior?.diasTrabalhados ?? 0;
+    return {
+      tom: 'semBase',
+      titulo: 'Poucos dias trabalhados para comparar',
+      frases: [
+        `Foram ${a} dias no período atual e ${b} no anterior. O mínimo para comparar é 5 em cada um.`,
+      ],
+    };
+  }
+  const janela = t.janelaDias ?? 0;
+  return {
+    tom: 'comBase',
+    titulo: t.direcao !== null ? NOME_DA_DIRECAO[t.direcao] : 'Sem direção definida',
+    frases: [
+      `Últimos ${janela} dias contra os ${janela} anteriores, por dia trabalhado.`,
+      ...t.metricas.filter((m) => m.situacao !== 'SEM_BASE').map(linhaDaMetrica),
+    ],
+  };
 }

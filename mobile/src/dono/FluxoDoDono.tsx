@@ -25,6 +25,7 @@ import {
   idDaSemana,
   idDoMes,
   lerPainelDosDias,
+  lerTendenciasDaLoja,
   metricasDosDias,
   metricasPorId,
   ultimosDias,
@@ -77,11 +78,12 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       try {
         const dias = ultimosDias(new Date(), 7);
         const hoje = new Date();
-        const [lidas, semana, mes, painel] = await Promise.all([
+        const [lidas, semana, mes, painel, tendencias] = await Promise.all([
           metricasDosDias(banco, vinculo.restauranteId, dias),
           metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
           metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
           lerPainelDosDias(banco, vinculo.restauranteId),
+          lerTendenciasDaLoja(banco, vinculo.restauranteId),
         ]);
         setMetricas({
           nome: 'pronto',
@@ -89,6 +91,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
           semana,
           mes,
           painel,
+          tendencias,
         });
       } catch (erro) {
         setMetricas({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });

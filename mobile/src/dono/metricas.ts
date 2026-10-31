@@ -200,6 +200,35 @@ export type PessoasDoPeriodo = {
   consumo: ConsumoDeFuncionario[];
 };
 
+export type DirecaoDaTendencia = 'SUBINDO' | 'ESTAVEL' | 'CAINDO';
+
+export type JanelaDaTendencia = {
+  diasTrabalhados: number;
+  vendas: number;
+  faturamento: string;
+  faturamentoPorDia: string | null;
+  ticketMedio: string | null;
+  taxaCancelamentoPct: string | null;
+};
+
+/** A pessoa agora contra ela mesma, no mesmo tempo — a comparação é do PDV. */
+export type TendenciaDaPessoa = {
+  nome: string;
+  diasDeCasa: number;
+  /** Tamanho de cada janela (dias); `null` quando ainda não há tempo de casa. */
+  janelaDias: number | null;
+  situacao: 'COM_BASE' | 'SEM_BASE';
+  motivo: 'POUCO_TEMPO' | 'POUCOS_DIAS' | null;
+  /** Dias de casa que faltam para ter base (só em `POUCO_TEMPO`). */
+  faltamDias: number | null;
+  direcao: DirecaoDaTendencia | null;
+  atual: JanelaDaTendencia | null;
+  anterior: JanelaDaTendencia | null;
+  metricas: MetricaDoConsultor[];
+};
+
+export type TendenciasDoPeriodo = { geradoEm: string | null; ate: string | null; pessoas: TendenciaDaPessoa[] };
+
 export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
 
 export type EstadoDasMetricas =
@@ -214,6 +243,8 @@ export type EstadoDasMetricas =
       mes: MetricasDoDia | null;
       /** Os pontos do gráfico dos 7 dias (`null` enquanto o PDV não publicou). */
       painel: PainelDosDias | null;
+      /** A tendência de cada atendente (`null` enquanto o PDV não publicou). */
+      tendencias: TendenciasDoPeriodo | null;
     };
 
 /** O documento do período escolhido; `null` quando o PDV não publicou. */
@@ -564,6 +595,58 @@ export function lerPainel(dados: unknown): PainelDosDias | null {
     };
   }
   return { geradoEm: texto(t.gerado_em), series };
+}
+
+function lerJanela(bruto: unknown): JanelaDaTendencia | null {
+  const j = (bruto ?? null) as Record<string, unknown> | null;
+  if (j === null || typeof j !== 'object') return null;
+  return {
+    diasTrabalhados: inteiro(j.dias_trabalhados),
+    vendas: inteiro(j.vendas),
+    faturamento: texto(j.faturamento) ?? '0.00',
+    faturamentoPorDia: texto(j.faturamento_por_dia),
+    ticketMedio: texto(j.ticket_medio),
+    taxaCancelamentoPct: texto(j.taxa_cancelamento_pct),
+  };
+}
+
+function lerTendencia(p: Record<string, unknown>): TendenciaDaPessoa | null {
+  const nome = texto(p.nome);
+  if (nome === null) return null;
+  const direcao = p.direcao === 'SUBINDO' || p.direcao === 'ESTAVEL' || p.direcao === 'CAINDO' ? p.direcao : null;
+  const sobre = lerConsultor({ metricas: p.metricas });
+  return {
+    nome,
+    diasDeCasa: inteiro(p.dias_de_casa),
+    janelaDias: typeof p.janela_dias === 'number' ? p.janela_dias : null,
+    // Sem a palavra COM_BASE do PDV o app assume que NÃO há base: nunca afirma tendência por conta própria.
+    situacao: p.situacao === 'COM_BASE' ? 'COM_BASE' : 'SEM_BASE',
+    motivo: p.motivo === 'POUCO_TEMPO' || p.motivo === 'POUCOS_DIAS' ? p.motivo : null,
+    faltamDias: typeof p.faltam_dias === 'number' ? p.faltam_dias : null,
+    direcao,
+    atual: lerJanela(p.atual),
+    anterior: lerJanela(p.anterior),
+    metricas: sobre?.metricas ?? [],
+  };
+}
+
+/** Lê o documento `tendencias`; ausente ou sem lista de pessoas é `null`. */
+export function lerTendencias(dados: unknown): TendenciasDoPeriodo | null {
+  const t = (dados ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(t.pessoas)) return null;
+  return {
+    geradoEm: texto(t.gerado_em),
+    ate: texto(t.ate),
+    pessoas: lista(t.pessoas, lerTendencia),
+  };
+}
+
+export async function lerTendenciasDaLoja(
+  banco: Firestore,
+  restauranteId: string,
+): Promise<TendenciasDoPeriodo | null> {
+  const instantaneo = await getDoc(doc(banco, 'restaurantes', restauranteId, 'metricas', 'tendencias'));
+  return instantaneo.exists() ? lerTendencias(instantaneo.data()) : null;
 }
 
 export async function lerPainelDosDias(
