@@ -156,6 +156,50 @@ export type DiaDaSemana = {
   classe: ClasseDoDiaDaSemana;
 };
 
+export type SeloDoAtendente = 'DESTAQUE_VENDAS' | 'MELHOR_TICKET' | 'CANCELAMENTOS';
+
+/** Um atendente no período, com posição, barra e selos decididos pelo PDV. */
+export type AtendenteDoPeriodo = {
+  nome: string;
+  vendas: number;
+  faturamento: string;
+  ticketMedio: string | null;
+  participacaoPct: string | null;
+  barraFaturamento: number;
+  barraTicket: number;
+  posFaturamento: number;
+  posTicket: number | null;
+  canceladas: number;
+  taxaCancelamentoPct: string | null;
+  /** Menos vendas que o mínimo para o ticket médio valer como comparação. */
+  poucasVendas: boolean;
+  selos: SeloDoAtendente[];
+};
+
+export type OperadorDoPeriodo = {
+  nome: string;
+  vendas: number;
+  faturamento: string;
+  participacaoPct: string | null;
+  barra: number;
+  pos: number;
+};
+
+export type ConsumoDeFuncionario = {
+  nome: string;
+  pagamentos: number;
+  valor: string;
+  participacaoPct: string | null;
+  barra: number;
+  pos: number;
+};
+
+export type PessoasDoPeriodo = {
+  atendentes: AtendenteDoPeriodo[];
+  operadores: OperadorDoPeriodo[];
+  consumo: ConsumoDeFuncionario[];
+};
+
 export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
 
 export type EstadoDasMetricas =
@@ -215,6 +259,7 @@ export type MetricasDoDia = {
   categorias: CategoriaDoRanking[];
   horarios: HoraDoMovimento[];
   diasDaSemana: DiaDaSemana[];
+  pessoas: PessoasDoPeriodo;
 };
 
 /** `Date` → `AAAA-MM-DD` na hora do aparelho (a loja e o dono usam o mesmo relógio). */
@@ -280,6 +325,7 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     categorias: lista(t.por_categoria, lerCategoriaDoRanking),
     horarios: lista(t.horarios, lerHora),
     diasDaSemana: lista(t.dias_da_semana, lerDiaDaSemana),
+    pessoas: lerPessoas(t.pessoas),
   };
 }
 
@@ -318,6 +364,69 @@ function lerProdutoDoRanking(p: Record<string, unknown>): ProdutoDoRanking | nul
     barraFaturamento: barra(p.barra_faturamento),
     barraQuantidade: barra(p.barra_quantidade),
     barraLucro: barra(p.barra_lucro),
+  };
+}
+
+const SELOS: readonly string[] = ['DESTAQUE_VENDAS', 'MELHOR_TICKET', 'CANCELAMENTOS'];
+
+function lerAtendente(a: Record<string, unknown>): AtendenteDoPeriodo | null {
+  const nome = texto(a.nome);
+  const faturamento = texto(a.faturamento);
+  if (nome === null || faturamento === null) return null;
+  return {
+    nome,
+    vendas: inteiro(a.vendas),
+    faturamento,
+    ticketMedio: texto(a.ticket_medio),
+    participacaoPct: texto(a.participacao_pct),
+    barraFaturamento: barra(a.barra_faturamento),
+    barraTicket: barra(a.barra_ticket),
+    posFaturamento: inteiro(a.pos_faturamento),
+    posTicket: typeof a.pos_ticket === 'number' ? a.pos_ticket : null,
+    canceladas: inteiro(a.canceladas),
+    taxaCancelamentoPct: texto(a.taxa_cancelamento_pct),
+    poucasVendas: a.poucas_vendas === true,
+    // Selo desconhecido é ignorado: o app não rotula uma pessoa por um valor que não reconhece.
+    selos: Array.isArray(a.selos)
+      ? (a.selos.filter((x) => SELOS.includes(x as string)) as SeloDoAtendente[])
+      : [],
+  };
+}
+
+function lerOperador(o: Record<string, unknown>): OperadorDoPeriodo | null {
+  const nome = texto(o.nome);
+  const faturamento = texto(o.faturamento);
+  if (nome === null || faturamento === null) return null;
+  return {
+    nome,
+    vendas: inteiro(o.vendas),
+    faturamento,
+    participacaoPct: texto(o.participacao_pct),
+    barra: barra(o.barra),
+    pos: inteiro(o.pos),
+  };
+}
+
+function lerConsumo(c: Record<string, unknown>): ConsumoDeFuncionario | null {
+  const nome = texto(c.nome);
+  const valor = texto(c.valor);
+  if (nome === null || valor === null) return null;
+  return {
+    nome,
+    pagamentos: inteiro(c.pagamentos),
+    valor,
+    participacaoPct: texto(c.participacao_pct),
+    barra: barra(c.barra),
+    pos: inteiro(c.pos),
+  };
+}
+
+function lerPessoas(bruto: unknown): PessoasDoPeriodo {
+  const p = (bruto ?? {}) as Record<string, unknown>;
+  return {
+    atendentes: lista(p.atendentes, lerAtendente),
+    operadores: lista(p.operadores, lerOperador),
+    consumo: lista(p.consumo, lerConsumo),
   };
 }
 
