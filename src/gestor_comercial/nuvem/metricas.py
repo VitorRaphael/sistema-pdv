@@ -49,6 +49,7 @@ from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
+from gestor_comercial.nuvem.produtos import montar_categorias, montar_ranking
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
@@ -205,6 +206,7 @@ def montar_metricas_do_periodo(
                     "quantidade": 0,
                     "faturamento": ZERO,
                     "lucro": ZERO,
+                    "fat_com_custo": ZERO,
                     "itens_sem_custo": 0,
                 },
             )
@@ -217,6 +219,7 @@ def montar_metricas_do_periodo(
                 unidades_com_custo += quantidade
                 lucro += _dec(item["lucro_total"])
                 linha["lucro"] += _dec(item["lucro_total"])
+                linha["fat_com_custo"] += _dec(item["total"])
 
     por_tipo: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for mov in movimentos:
@@ -251,19 +254,8 @@ def montar_metricas_do_periodo(
         "por_hora": {h: _fecha(por_hora[h]) for h in sorted(por_hora)},
         "por_atendente": {k: _fecha(v) for k, v in sorted(por_atendente.items())},
         "por_operador": {k: _fecha(v) for k, v in sorted(por_operador.items())},
-        "por_produto": [
-            {
-                "produto": p["produto"],
-                "categoria": p["categoria"],
-                "quantidade": p["quantidade"],
-                "faturamento": reais(p["faturamento"]),
-                "lucro": reais(p["lucro"]),
-                "itens_sem_custo": p["itens_sem_custo"],
-            }
-            for p in sorted(
-                por_produto.values(), key=lambda p: (-p["faturamento"], p["produto"])
-            )
-        ],
+        "por_produto": montar_ranking(list(por_produto.values())),
+        "por_categoria": montar_categorias(list(por_produto.values())),
     }
 
 

@@ -399,3 +399,20 @@ def test_sem_nenhuma_venda_nao_sobe_painel_de_zeros(uow, gerente, caixa_aberto):
     nuvem = ClienteDeMemoria()
     PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
     assert ("restaurantes/loja/metricas", "painel") not in nuvem.documentos
+
+
+def test_documento_do_dia_leva_o_ranking_de_produtos_e_categorias(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    venda = _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
+    (p,) = doc["por_produto"]
+    assert p["produto"] == produto.nome
+    assert (p["pos_faturamento"], p["pos_quantidade"], p["barra_faturamento"]) == (1, 1, 100)
+    assert p["participacao_pct"] == "100.0"
+    assert p["classe"] is None  # um produto só: sem média para classificar
+    (c,) = doc["por_categoria"]
+    assert c["faturamento"] == p["faturamento"]
