@@ -128,6 +128,34 @@ export type CategoriaDoRanking = {
   barra: number;
 };
 
+export type ClasseDaHora = 'PICO' | 'FORTE' | 'NORMAL' | 'FRACA' | 'SEM_VENDA';
+export type ClasseDoDiaDaSemana = 'MELHOR' | 'NORMAL' | 'FRACO';
+
+/** Uma hora do relógio da loja, já classificada pelo PDV. */
+export type HoraDoMovimento = {
+  hora: string;
+  vendas: number;
+  faturamento: string;
+  participacaoPct: string | null;
+  barraFaturamento: number;
+  barraVendas: number;
+  posFaturamento: number | null;
+  classe: ClasseDaHora;
+};
+
+/** Um dia da semana (segunda = 0), com a MÉDIA por dia calculada no PDV. */
+export type DiaDaSemana = {
+  dia: number;
+  nome: string;
+  dias: number;
+  vendas: number;
+  faturamento: string;
+  faturamentoMedio: string;
+  barra: number;
+  pos: number;
+  classe: ClasseDoDiaDaSemana;
+};
+
 export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
 
 export type EstadoDasMetricas =
@@ -185,6 +213,8 @@ export type MetricasDoDia = {
   consultor: ConsultorDoPeriodo | null;
   produtos: ProdutoDoRanking[];
   categorias: CategoriaDoRanking[];
+  horarios: HoraDoMovimento[];
+  diasDaSemana: DiaDaSemana[];
 };
 
 /** `Date` → `AAAA-MM-DD` na hora do aparelho (a loja e o dono usam o mesmo relógio). */
@@ -248,6 +278,8 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     consultor: lerConsultor(t.consultor),
     produtos: lista(t.por_produto, lerProdutoDoRanking),
     categorias: lista(t.por_categoria, lerCategoriaDoRanking),
+    horarios: lista(t.horarios, lerHora),
+    diasDaSemana: lista(t.dias_da_semana, lerDiaDaSemana),
   };
 }
 
@@ -286,6 +318,44 @@ function lerProdutoDoRanking(p: Record<string, unknown>): ProdutoDoRanking | nul
     barraFaturamento: barra(p.barra_faturamento),
     barraQuantidade: barra(p.barra_quantidade),
     barraLucro: barra(p.barra_lucro),
+  };
+}
+
+const CLASSES_DA_HORA: readonly string[] = ['PICO', 'FORTE', 'NORMAL', 'FRACA', 'SEM_VENDA'];
+const CLASSES_DO_DIA: readonly string[] = ['MELHOR', 'NORMAL', 'FRACO'];
+
+function lerHora(h: Record<string, unknown>): HoraDoMovimento | null {
+  const hora = texto(h.hora);
+  const faturamento = texto(h.faturamento);
+  if (hora === null || faturamento === null) return null;
+  return {
+    hora,
+    vendas: inteiro(h.vendas),
+    faturamento,
+    participacaoPct: texto(h.participacao_pct),
+    barraFaturamento: barra(h.barra_faturamento),
+    barraVendas: barra(h.barra_vendas),
+    posFaturamento: typeof h.pos_faturamento === 'number' ? h.pos_faturamento : null,
+    // Classe desconhecida é tratada como NORMAL: nem destaque nem alerta inventado.
+    classe: CLASSES_DA_HORA.includes(h.classe as string) ? (h.classe as ClasseDaHora) : 'NORMAL',
+  };
+}
+
+function lerDiaDaSemana(d: Record<string, unknown>): DiaDaSemana | null {
+  const nome = texto(d.nome);
+  const faturamento = texto(d.faturamento);
+  const medio = texto(d.faturamento_medio);
+  if (nome === null || faturamento === null || medio === null) return null;
+  return {
+    dia: inteiro(d.dia),
+    nome,
+    dias: inteiro(d.dias),
+    vendas: inteiro(d.vendas),
+    faturamento,
+    faturamentoMedio: medio,
+    barra: barra(d.barra),
+    pos: inteiro(d.pos),
+    classe: CLASSES_DO_DIA.includes(d.classe as string) ? (d.classe as ClasseDoDiaDaSemana) : 'NORMAL',
   };
 }
 
