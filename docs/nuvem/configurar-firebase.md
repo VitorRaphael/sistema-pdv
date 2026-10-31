@@ -334,3 +334,20 @@ consumo pelo app do dono: LIGADA".
 A quitação aparece no extrato do funcionário como autorizada por **"Dono (app)"**:
 um usuário criado inativo na primeira quitação, que não aparece no login e não
 consegue entrar no PDV.
+
+### Feito em 2026-10-31 (9.1)
+
+As regras de `docs/nuvem/firestore.rules` (as de 26/10 mais `pedidos`) foram **publicadas** no
+console do Firebase, em Firestore Database → Regras, projeto `projeto-turing`. A conferência
+passou no celular: a seção "Conexão com a nuvem" do Início continuou lendo 18 vendas, 5 turnos
+e 4 movimentos (última venda `R$ 8.00`, `venda-9`), ou seja, a leitura do dono não foi afetada.
+O bloco de `pedidos` ainda **não foi exercitado**: isso só acontece quando o app mandar uma
+quitação, e depende do PDV novo no Windows e da chave `quitacao_remota` (9.2, ainda por fazer).
+
+Duas coisas que esse teste mostrou e que valem para a próxima sessão:
+
+* O topo do Início (faturamento, gráfico, consumo) só enche quando o **PDV novo** publicar
+  `metricas` e `consumo`. Com o PDV antigo, o app só tem a seção "Conexão com a nuvem".
+* O espelho do Windows só tem dados antigos (a última venda é de 2026-09-22 e o gráfico de
+  gravações do Firebase não mostra escrita de 27 a 30/10). Com o PDV novo ligado, as métricas
+  dos últimos dias sobem em lotes de 10 dias por ciclo, do mais novo para o mais velho.
