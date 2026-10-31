@@ -416,3 +416,16 @@ def test_documento_do_dia_leva_o_ranking_de_produtos_e_categorias(
     assert p["classe"] is None  # um produto só: sem média para classificar
     (c,) = doc["por_categoria"]
     assert c["faturamento"] == p["faturamento"]
+
+
+def test_documento_do_dia_leva_as_horas_e_o_periodo_longo_leva_os_dias_da_semana(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    venda = _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    dia = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
+    (hora,) = dia["horarios"]
+    assert (hora["hora"], hora["classe"], hora["barra_faturamento"]) == (f"{venda.fechada_em.hour:02d}", "PICO", 100)
+    assert dia["dias_da_semana"] == []  # um dia só

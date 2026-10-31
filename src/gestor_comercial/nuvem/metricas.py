@@ -49,6 +49,7 @@ from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
+from gestor_comercial.nuvem.horarios import montar_dias_da_semana, montar_horarios
 from gestor_comercial.nuvem.produtos import montar_categorias, montar_ranking
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
 from gestor_comercial.repository.unit_of_work import UnitOfWork
@@ -254,6 +255,8 @@ def montar_metricas_do_periodo(
         "por_hora": {h: _fecha(por_hora[h]) for h in sorted(por_hora)},
         "por_atendente": {k: _fecha(v) for k, v in sorted(por_atendente.items())},
         "por_operador": {k: _fecha(v) for k, v in sorted(por_operador.items())},
+        "horarios": montar_horarios(fechadas),
+        "dias_da_semana": montar_dias_da_semana(fechadas),
         "por_produto": montar_ranking(list(por_produto.values())),
         "por_categoria": montar_categorias(list(por_produto.values())),
     }
