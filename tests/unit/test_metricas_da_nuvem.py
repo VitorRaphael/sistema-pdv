@@ -443,3 +443,51 @@ def test_documento_do_dia_leva_as_pessoas(
     (op,) = doc["pessoas"]["operadores"]
     assert (op["vendas"], op["faturamento"], op["pos"], op["barra"]) == (1, "10.00", 1, 100)
     assert doc["pessoas"]["consumo"] == []
+
+
+def _vender_com(comandas, pagamentos, mesa, produto, funcionario, uow):
+    comanda = _vender(comandas, pagamentos, mesa, produto)
+    comanda.atendente_id = funcionario.id
+    uow.commit()
+    return comanda
+
+
+def test_tendencias_sobem_uma_vez_por_dia_e_quem_e_novo_fica_sem_base(
+    uow, comandas, pagamentos, mesa, produto, funcionario, gerente, caixa_aberto
+):
+    _vender_com(comandas, pagamentos, mesa, produto, funcionario, uow)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    pub.publicar(datetime.now())
+
+    doc = nuvem.documentos[("restaurantes/loja/metricas", "tendencias")]
+    (pessoa,) = doc["pessoas"]
+    assert pessoa["nome"] == funcionario.nome
+    assert (pessoa["situacao"], pessoa["motivo"]) == ("SEM_BASE", "POUCO_TEMPO")
+    assert pessoa["faltam_dias"] == 28  # primeira venda hoje: 0 dias de casa
+
+    antes = len(nuvem.envios)
+    pub.publicar(datetime.now())
+    assert not [e for e in nuvem.envios[antes:] if e[1] == "tendencias"]  # no mesmo dia, não repete
+
+
+def test_tendencia_nao_sobe_para_quem_nao_vende_ha_mais_de_duas_semanas(
+    uow, comandas, pagamentos, mesa, produto, funcionario, gerente, caixa_aberto
+):
+    from datetime import timedelta
+
+    _vender_com(comandas, pagamentos, mesa, produto, funcionario, uow)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now() + timedelta(days=20))
+    assert ("restaurantes/loja/metricas", "tendencias") not in nuvem.documentos
+
+
+def test_tendencia_que_falha_no_envio_tenta_de_novo(
+    uow, comandas, pagamentos, mesa, produto, funcionario, gerente, caixa_aberto
+):
+    _vender_com(comandas, pagamentos, mesa, produto, funcionario, uow)
+    pub = PublicadorDeMetricas(uow, ClienteQueRecusa(), "loja")
+    pub.publicar(datetime.now())
+    pub._cliente = ClienteDeMemoria()
+    pub.publicar(datetime.now())
+    assert ("restaurantes/loja/metricas", "tendencias") in pub._cliente.documentos

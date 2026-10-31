@@ -40,17 +40,19 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.domain.caixa import Caixa
 from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
+from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
 from gestor_comercial.nuvem.horarios import montar_dias_da_semana, montar_horarios
 from gestor_comercial.nuvem.pessoas import montar_atendentes, montar_consumo, montar_operadores
+from gestor_comercial.nuvem.tendencias import JANELA_MINIMA, dias_necessarios, montar_tendencias
 from gestor_comercial.nuvem.produtos import montar_categorias, montar_ranking
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
 from gestor_comercial.repository.unit_of_work import UnitOfWork
@@ -80,6 +82,7 @@ ZERO = Decimal("0")
 
 
 ID_DO_PAINEL = "painel"
+ID_DAS_TENDENCIAS = "tendencias"
 
 
 def _periodo_anterior(tipo: str, primeiro: date, ultimo: date) -> tuple[date, date]:
@@ -366,6 +369,7 @@ class PublicadorDeMetricas:
         self._periodos: dict[str, str] = {}
         self._dias_crus: dict[date, dict] = {}
         self._resumo_do_painel: str | None = None
+        self._tendencias_de: date | None = None
         # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
         self._sujos: set[tuple[str, str, date, date]] = set()
 
@@ -396,7 +400,12 @@ class PublicadorDeMetricas:
             # O dia mudou, então a semana e o mês que o contêm também mudaram.
             self._sujos.add((id_da_semana(dia), TIPO_SEMANA, *semana_de(dia)))
             self._sujos.add((id_do_mes(dia), TIPO_MES, *mes_de(dia)))
-        return enviados + self._publicar_periodos(agora) + self._publicar_painel(agora)
+        return (
+            enviados
+            + self._publicar_periodos(agora)
+            + self._publicar_painel(agora)
+            + self._publicar_tendencias(agora)
+        )
 
     def _publicar_periodos(self, agora: datetime) -> int:
         """Semana e mês só são refeitos quando um dia dentro deles mudou.
@@ -422,6 +431,48 @@ class PublicadorDeMetricas:
             self._sujos.discard(chave)
             enviados += 1
         return enviados
+
+    def _publicar_tendencias(self, agora: datetime) -> int:
+        """A tendência de cada atendente, uma vez por dia.
+
+        A janela termina ONTEM (o dia em curso não entra), então o resultado só
+        muda quando vira o dia: recalcular a cada ciclo seria custo sem ganho. Os
+        dias antigos vêm do cache de `_cru`; só a primeira execução, ou depois de
+        reiniciar, calcula até 60 dias. Falha de envio deixa para o ciclo seguinte.
+        """
+        hoje = agora.date()
+        if self._tendencias_de == hoje:
+            return 0
+        ontem = hoje - timedelta(days=1)
+        primeiras = self._primeiras_vendas(ontem)
+        docs = {}
+        for i in range(1, dias_necessarios(primeiras, ontem) + 1):
+            dia = hoje - timedelta(days=i)
+            docs[dia] = self._cru(dia, dia, TIPO, agora, usar_cache=True)
+        documento = montar_tendencias(primeiras, docs, ontem, agora)
+        if not documento["pessoas"]:
+            self._tendencias_de = hoje
+            return 0
+        try:
+            self._cliente.enviar(self._colecao, ID_DAS_TENDENCIAS, documento)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("Tendências não subiram: %s", erro)
+            return 0
+        self._tendencias_de = hoje
+        return 1
+
+    def _primeiras_vendas(self, ontem: date) -> dict[str, date]:
+        """Nome → data da primeira venda fechada, de quem vendeu nas últimas duas
+        semanas. Quem saiu da loja não ganha tendência: "caindo" para alguém que
+        não trabalha mais seria só ruído."""
+        linhas = self._uow.session.execute(
+            select(Funcionario.nome, func.min(Comanda.fechada_em), func.max(Comanda.fechada_em))
+            .join(Comanda, Comanda.atendente_id == Funcionario.id)
+            .where(Comanda.status == StatusComanda.FECHADA, Comanda.fechada_em.is_not(None))
+            .group_by(Funcionario.nome)
+        )
+        corte = ontem - timedelta(days=JANELA_MINIMA)
+        return {nome: primeira.date() for nome, primeira, ultima in linhas if ultima.date() >= corte}
 
     def _publicar_painel(self, agora: datetime) -> int:
         """Os pontos do gráfico do Início, já em altura. Um documento só (`painel`)."""
