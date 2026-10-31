@@ -301,37 +301,27 @@ etapa, nada muda: o app continua só de leitura e o PDV não lê nada da nuvem.
 
 ### 9.1 As regras do Firestore
 
-O app passa a poder **criar** pedidos — e só criar. Acrescente este bloco junto
-dos outros `match` (dentro de `match /databases/{database}/documents`) e deixe o
-resto como está. **A ordem dos blocos não importa**: no Firestore as permissões se
-SOMAM (basta uma regra liberar), e o `allow write: if false` do bloco genérico de
-`restaurantes/{restaurante}/{documento=**}` não bloqueia o `create` daqui — ele só
-deixa de liberar. É isso que mantém todo o resto do espelho sem escrita.
+O app passa a poder **criar** pedidos — e só criar. As regras completas, já com
+isso, estão no arquivo **[`firestore.rules`](firestore.rules)** (desta mesma pasta).
+Não há mais trecho para encaixar no meio das regras antigas, que é onde se erra:
 
-```
-    // Pedidos do app do dono: ele CRIA, e só isso. Quem aplica e responde é o PDV
-    // (a service account passa por cima das regras), então o dono nunca edita nem
-    // apaga um pedido — nem o seu, nem depois de aplicado.
-    match /restaurantes/{restaurante}/pedidos/{pedido} {
-      allow read: if request.auth != null
-        && get(/databases/$(database)/documents/donos/$(request.auth.uid))
-             .data.restaurante_id == restaurante;
-      allow create: if request.auth != null
-        && get(/databases/$(database)/documents/donos/$(request.auth.uid))
-             .data.restaurante_id == restaurante
-        && request.resource.data.status == 'PENDENTE'
-        && request.resource.data.tipo == 'QUITACAO_CONSUMO'
-        && request.resource.data.modo in ['TOTAL', 'PARCIAL']
-        && request.resource.data.funcionario_id is int
-        && (request.resource.data.modo == 'TOTAL' || request.resource.data.valor is string);
-      allow update, delete: if false;
-    }
-```
+1. Abra `docs/nuvem/firestore.rules` e copie o arquivo **inteiro**.
+2. No console do Firebase: **Firestore Database → Regras**. Apague o que está lá
+   e cole. O arquivo substitui as regras da etapa 8.5.
+3. Clique em **Publicar**. (O console tem um botão de simulação na mesma tela; se
+   quiser, use-o para uma conta qualquer tentando gravar em `restaurantes/dev/vendas`:
+   tem que dizer "negado".)
 
-O que isso garante, e o que não: o dono não consegue criar um pedido já
-"APLICADO", nem mudar um pedido depois. Quem **não** é garantido é o valor — a
-regra não confere se ele cabe no saldo. Isso é do PDV, que valida na hora de
-aplicar e recusa com o motivo escrito.
+O que isso garante, e o que não: o dono não consegue criar um pedido já "APLICADO",
+nem com campo a mais, nem mudar um pedido depois (um segundo `setDoc` no mesmo id é
+`update`, negado). Quem **não** é garantido é o valor caber no saldo — a regra confere
+só a forma (`"12.50"`). Isso é do PDV, que valida na hora de aplicar e recusa com o
+motivo escrito.
+
+> **A ordem dos blocos não importa.** No Firestore as permissões se SOMAM (basta uma
+> regra liberar), e o `allow write: if false` do bloco genérico de
+> `restaurantes/{restaurante}/{documento=**}` não bloqueia o `create` de `pedidos` —
+> ele só deixa de liberar. É isso que mantém todo o resto do espelho sem escrita.
 
 ### 9.2 Ligar no PDV
 
