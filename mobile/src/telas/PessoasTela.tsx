@@ -30,10 +30,13 @@ import {
   TendenciaDaPessoa,
   TendenciasDoPeriodo,
   formatarReais,
+  horaDoInstante,
   metricasDoPeriodo,
 } from '../dono/metricas';
 import { mostrarPorcentagem } from '../dono/produtos';
-import { Cartao, Pilula } from '../ui';
+import { ConsumoEmAberto, FuncionarioEmAberto } from '../dono/consumo';
+import { Botao, Cartao, Pilula } from '../ui';
+import { CanalDaQuitacao, QuitarTela } from './QuitarTela';
 import { SeletorDePeriodo } from './SeletorDePeriodo';
 
 type Visao = 'atendentes' | 'tendencia' | 'caixa' | 'consumo';
@@ -52,9 +55,37 @@ const COR_DO_SELO: Record<SeloDoAtendente, string> = {
   CANCELAMENTOS: cores.aviso,
 };
 
-export function PessoasTela({ metricas }: { metricas: EstadoDasMetricas }) {
+type PropsDaTela = {
+  metricas: EstadoDasMetricas;
+  uid: string;
+  email: string;
+  /** `null` enquanto a conta não está ligada a uma loja: o botão de quitar some. */
+  canal: CanalDaQuitacao | null;
+  /** Recarrega os números (depois de uma quitação aplicada). */
+  aoAtualizar: () => void;
+};
+
+export function PessoasTela({ metricas, uid, email, canal, aoAtualizar }: PropsDaTela) {
   const [periodo, setPeriodo] = useState<Periodo>('hoje');
   const [visao, setVisao] = useState<Visao>('atendentes');
+  const [quitando, setQuitando] = useState<FuncionarioEmAberto | null>(null);
+
+  // A tela de quitar toma o lugar da lista: é um fluxo de um passo de cada vez, e sair dele
+  // pelo "Fechar" volta para o mesmo lugar.
+  if (quitando !== null && canal !== null) {
+    return (
+      <QuitarTela
+        funcionario={quitando}
+        uid={uid}
+        email={email}
+        canal={canal}
+        aoFechar={(mudou) => {
+          setQuitando(null);
+          if (mudou) aoAtualizar();
+        }}
+      />
+    );
+  }
 
   return (
     <ScrollView contentContainerStyle={estilos.rolagem}>
@@ -73,6 +104,10 @@ export function PessoasTela({ metricas }: { metricas: EstadoDasMetricas }) {
         <Conteudo
           m={metricasDoPeriodo(metricas, periodo).metricas}
           tendencias={metricas.tendencias}
+          emAberto={metricas.consumo}
+          pedidosPendentes={metricas.pedidosPendentes}
+          podeQuitar={canal !== null}
+          aoQuitar={setQuitando}
           visao={visao}
           aoEscolherVisao={setVisao}
         />
@@ -84,11 +119,19 @@ export function PessoasTela({ metricas }: { metricas: EstadoDasMetricas }) {
 function Conteudo({
   m,
   tendencias,
+  emAberto,
+  pedidosPendentes,
+  podeQuitar,
+  aoQuitar,
   visao,
   aoEscolherVisao,
 }: {
   m: MetricasDoDia | null;
   tendencias: TendenciasDoPeriodo | null;
+  emAberto: ConsumoEmAberto | null;
+  pedidosPendentes: number[];
+  podeQuitar: boolean;
+  aoQuitar: (f: FuncionarioEmAberto) => void;
   visao: Visao;
   aoEscolherVisao: (v: Visao) => void;
 }) {
@@ -97,6 +140,25 @@ function Conteudo({
       <View style={estilos.bloco}>
         <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
         <Tendencias dados={tendencias} />
+      </View>
+    );
+  }
+  if (visao === 'consumo') {
+    return (
+      <View style={estilos.bloco}>
+        <Abas visao={visao} aoEscolherVisao={aoEscolherVisao} />
+        <EmAberto
+          dados={emAberto}
+          pedidosPendentes={pedidosPendentes}
+          podeQuitar={podeQuitar}
+          aoQuitar={aoQuitar}
+        />
+        <Text style={estilos.secaoTitulo}>Lançado no período</Text>
+        {m === null ? (
+          <Text style={estilos.fraco}>Sem dados neste período.</Text>
+        ) : (
+          <Consumo lista={m.pessoas.consumo} />
+        )}
       </View>
     );
   }
@@ -111,7 +173,7 @@ function Conteudo({
       </Cartao>
     );
   }
-  const { atendentes, operadores, consumo } = m.pessoas;
+  const { atendentes, operadores } = m.pessoas;
 
   return (
     <View style={estilos.bloco}>
@@ -119,7 +181,81 @@ function Conteudo({
 
       {visao === 'atendentes' ? <Atendentes lista={atendentes} /> : null}
       {visao === 'caixa' ? <Caixa lista={operadores} /> : null}
-      {visao === 'consumo' ? <Consumo lista={consumo} /> : null}
+    </View>
+  );
+}
+
+function EmAberto({
+  dados,
+  pedidosPendentes,
+  podeQuitar,
+  aoQuitar,
+}: {
+  dados: ConsumoEmAberto | null;
+  pedidosPendentes: number[];
+  podeQuitar: boolean;
+  aoQuitar: (f: FuncionarioEmAberto) => void;
+}) {
+  if (dados === null) {
+    return (
+      <Vazio
+        titulo="Consumo em aberto"
+        texto="Ainda não há dados do consumo em aberto. O PDV publica quando estiver conectado."
+      />
+    );
+  }
+  const hora = horaDoInstante(dados.geradoEm);
+  return (
+    <View style={estilos.bloco}>
+      <Text style={estilos.secaoTitulo}>Em aberto agora</Text>
+      <Text style={estilos.fraco}>
+        O que cada funcionário ainda deve do consumo interno
+        {hora ? ` · atualizado às ${hora}` : ''}.
+      </Text>
+      {dados.funcionarios.length === 0 ? (
+        <Cartao>
+          <Text style={estilos.subtitulo}>Ninguém deve nada</Text>
+          <Text style={estilos.fraco}>Todo o consumo lançado já foi quitado.</Text>
+        </Cartao>
+      ) : (
+        <>
+          <Cartao tom="marca">
+            <Text style={estilos.fraco}>Total em aberto</Text>
+            <Text style={estilos.valorGrande}>{formatarReais(dados.totalEmAberto)}</Text>
+          </Cartao>
+          {dados.funcionarios.map((f) => {
+            const aguardando = pedidosPendentes.includes(f.funcionarioId);
+            return (
+              <Cartao key={f.funcionarioId}>
+                <View style={estilos.linhaTopo}>
+                  <View style={estilos.nomeBloco}>
+                    <Text style={estilos.nome}>{f.nome}</Text>
+                    <Text style={estilos.fraco}>
+                      {f.retiradas.length + f.retiradasOmitidas}{' '}
+                      {f.retiradas.length + f.retiradasOmitidas === 1 ? 'retirada' : 'retiradas'}
+                      {f.ativo ? '' : ' · funcionário desativado'}
+                    </Text>
+                  </View>
+                  <Text style={estilos.valor}>{formatarReais(f.saldo)}</Text>
+                </View>
+                {aguardando ? (
+                  <Text style={estilos.aviso}>
+                    Há um pedido de quitação esperando o PDV. Aguarde antes de pedir outro.
+                  </Text>
+                ) : null}
+                {podeQuitar ? (
+                  <Botao
+                    rotulo={aguardando ? 'Aguardando o PDV' : 'Quitar'}
+                    variante="secundario"
+                    desligado={aguardando}
+                    aoTocar={() => aoQuitar(f)}
+                  />
+                ) : null}
+              </Cartao>
+            );
+          })}
+        </>
+      )}
     </View>
   );
 }
@@ -309,6 +445,9 @@ const estilos = StyleSheet.create({
   titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
   subtitulo: { color: cores.texto, fontSize: 16, fontWeight: '800' },
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
+  secaoTitulo: { color: cores.texto, fontSize: 18, fontWeight: '800', marginTop: 6 },
+  aviso: { color: cores.aviso, fontSize: 13, lineHeight: 19 },
+  valorGrande: { color: cores.acento, fontSize: 30, fontWeight: '900' },
   erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '800' },
   leituraTitulo: { color: cores.acento, fontSize: 16, fontWeight: '800' },
   pilulas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

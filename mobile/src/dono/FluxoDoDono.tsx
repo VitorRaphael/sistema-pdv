@@ -35,6 +35,8 @@ import { DonoLoginTela } from '../telas/DonoLoginTela';
 import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
 import { ResumoDoEspelho, resumoDoEspelho, vinculoDoDono, mensagemDoErroDaNuvem } from './nuvem';
+import { funcionariosComPedidoPendente, lerConsumoDaLoja } from './consumo';
+import { acompanharPedido, enviarPedido } from './quitacao';
 import { esquecer, tamanhoCadastrado } from './senha';
 import { DonoLogado, entrar, observarSessao, sair } from './sessao';
 import { vendasDoDia } from './vendas';
@@ -85,12 +87,16 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       try {
         const dias = ultimosDias(new Date(), 7);
         const hoje = new Date();
-        const [lidas, semana, mes, painel, tendencias] = await Promise.all([
+        const [lidas, semana, mes, painel, tendencias, consumo, pedidosPendentes] = await Promise.all([
           metricasDosDias(banco, vinculo.restauranteId, dias),
           metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
           metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
           lerPainelDosDias(banco, vinculo.restauranteId),
           lerTendenciasDaLoja(banco, vinculo.restauranteId),
+          // O consumo e os pedidos têm a falha ISOLADA: se a regra dos pedidos ainda não foi
+          // publicada, as métricas e as demais abas continuam carregando.
+          lerConsumoDaLoja(banco, vinculo.restauranteId).catch(() => null),
+          funcionariosComPedidoPendente(banco, vinculo.restauranteId).catch(() => [] as number[]),
         ]);
         setMetricas({
           nome: 'pronto',
@@ -99,6 +105,8 @@ export function FluxoDoDono({ aoVoltar }: Props) {
           mes,
           painel,
           tendencias,
+          consumo,
+          pedidosPendentes,
         });
       } catch (erro) {
         setMetricas({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });
@@ -148,6 +156,20 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       ligacao === null || restauranteId === null
         ? null
         : (dia: string) => vendasDoDia(ligacao.banco, restauranteId, dia),
+    [ligacao, restauranteId],
+  );
+
+  // O canal da quitação com a nuvem, memorizado pelo mesmo motivo do `carregarVendas`.
+  const canalDaQuitacao = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : {
+            enviar: (pedido: Parameters<typeof enviarPedido>[2], id: string) =>
+              enviarPedido(ligacao.banco, restauranteId, pedido, id),
+            acompanhar: (id: string, cancelado: () => boolean) =>
+              acompanharPedido(ligacao.banco, restauranteId, id, { cancelado }),
+          },
     [ligacao, restauranteId],
   );
 
@@ -207,6 +229,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       estado={estado}
       metricas={metricas}
       carregarVendas={carregarVendas}
+      canalDaQuitacao={canalDaQuitacao}
       aoRecarregar={() => {
         setEstado({ nome: 'carregando' });
         setMetricas({ nome: 'carregando' });

@@ -301,9 +301,12 @@ etapa, nada muda: o app continua só de leitura e o PDV não lê nada da nuvem.
 
 ### 9.1 As regras do Firestore
 
-O app passa a poder **criar** pedidos — e só criar. Acrescente, dentro do bloco
-`match /restaurantes/{restaurante}`, ANTES do `{documento=**}` genérico (a regra
-mais específica tem que vir primeiro), e deixe o resto como está:
+O app passa a poder **criar** pedidos — e só criar. Acrescente este bloco junto
+dos outros `match` (dentro de `match /databases/{database}/documents`) e deixe o
+resto como está. **A ordem dos blocos não importa**: no Firestore as permissões se
+SOMAM (basta uma regra liberar), e o `allow write: if false` do bloco genérico de
+`restaurantes/{restaurante}/{documento=**}` não bloqueia o `create` daqui — ele só
+deixa de liberar. É isso que mantém todo o resto do espelho sem escrita.
 
 ```
     // Pedidos do app do dono: ele CRIA, e só isso. Quem aplica e responde é o PDV

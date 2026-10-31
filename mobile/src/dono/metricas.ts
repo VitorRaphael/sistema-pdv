@@ -10,6 +10,8 @@
 
 import { Firestore, doc, getDoc } from 'firebase/firestore';
 
+import type { ConsumoEmAberto } from './consumo';
+
 export type SituacaoDoTurno = 'EXATO' | 'FALTA' | 'SOBRA' | 'NAO_CONFERIDO';
 
 /** Um turno fechado, já conferido pelo PDV (esperado, contado e diferença prontos). */
@@ -245,6 +247,10 @@ export type EstadoDasMetricas =
       painel: PainelDosDias | null;
       /** A tendência de cada atendente (`null` enquanto o PDV não publicou). */
       tendencias: TendenciasDoPeriodo | null;
+      /** O que cada funcionário deve do consumo (`null` enquanto o PDV não publicou). */
+      consumo: ConsumoEmAberto | null;
+      /** Funcionários com um pedido de quitação ainda esperando o PDV. */
+      pedidosPendentes: number[];
     };
 
 /** O documento do período escolhido; `null` quando o PDV não publicou. */

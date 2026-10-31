@@ -35,6 +35,7 @@ import { CaixaTela } from './CaixaTela';
 import { EstadoDasMetricas, PainelDoDia } from './PainelDoDia';
 import { HorariosTela } from './HorariosTela';
 import { PessoasTela } from './PessoasTela';
+import type { CanalDaQuitacao } from './QuitarTela';
 import { ProdutosTela } from './ProdutosTela';
 import { VendasTela } from './VendasTela';
 
@@ -46,11 +47,13 @@ type Props = {
   metricas: EstadoDasMetricas;
   /** Lê as vendas de um dia; `null` enquanto a conta não está ligada a uma loja. */
   carregarVendas: ((dia: string) => Promise<ResultadoDasVendas>) | null;
+  /** Enviar e acompanhar pedidos de quitação; `null` enquanto a conta não está ligada a uma loja. */
+  canalDaQuitacao: CanalDaQuitacao | null;
   aoRecarregar: () => void;
   aoSair: () => void;
 };
 
-export function DonoCasca({ uid, email, estado, metricas, carregarVendas, aoRecarregar, aoSair }: Props) {
+export function DonoCasca({ uid, email, estado, metricas, carregarVendas, canalDaQuitacao, aoRecarregar, aoSair }: Props) {
   const [aberta, setAberta] = useState<IdDaFerramenta | 'mais'>('inicio');
   const [diasDeHoje] = useState(() => {
     const [hoje, ontem] = ultimosDias(new Date(), 2);
@@ -77,7 +80,13 @@ export function DonoCasca({ uid, email, estado, metricas, carregarVendas, aoReca
         ) : aberta === 'vendas' ? (
           <VendasTela metricas={metricas} carregar={carregarVendas} dias={diasDeHoje} />
         ) : aberta === 'pessoas' ? (
-          <PessoasTela metricas={metricas} />
+          <PessoasTela
+            metricas={metricas}
+            uid={uid}
+            email={email}
+            canal={canalDaQuitacao}
+            aoAtualizar={aoRecarregar}
+          />
         ) : aberta === 'horarios' ? (
           <HorariosTela metricas={metricas} />
         ) : aberta === 'produtos' ? (
