@@ -1,0 +1,380 @@
+"""Os agregados do dia que o app do dono exibe (V2 Fase 4, escopo de 2026-10-31).
+
+**Por que o PDV soma e o app não.** A regra do app é "nunca calcula dinheiro":
+ponto flutuante destrói centavo, e quem faz conta neste sistema é o Núcleo, em
+`Decimal`. Então o dashboard do dono não soma nada: ele lê o documento
+`restaurantes/{id}/metricas/dia-AAAA-MM-DD` já pronto, com todo valor em `str`.
+
+**Parte das MESMAS linhas que sobem em `vendas`.** A função de montagem recebe
+os dicionários de `documentos.py` (e não as entidades), de modo que a definição
+de total, custo e lucro de uma linha mora num lugar só. Se este módulo refizesse
+a conta a partir da `Comanda`, duas fórmulas do mesmo número divergiriam na
+primeira vez que alguém mexesse numa delas.
+
+**Um documento por dia, sobrescrito.** O id é derivado do dia, então reenviar
+é idempotente (mesmo princípio do `id_do_documento`). Não passa pela
+`fila_nuvem_pendente`: a fila guarda um retrato imutável por (tipo, entidade) e
+métrica de hoje MUDA a cada venda; falhou, o ciclo seguinte recalcula e manda de
+novo, sem estado para reparar.
+
+**O que cada número quer dizer, e o que ele não é.**
+
+* `faturamento` — soma de `valor_total` das vendas FECHADAS no dia (a data é a
+  de `fechada_em`). Cancelada não entra; só é contada em `vendas_canceladas`.
+* `lucro_itens` — soma do `lucro_total` das linhas que TÊM custo conhecido,
+  antes do desconto da comanda. `itens_sem_custo` diz quantas unidades ficaram
+  de fora: lucro sobre um subconjunto precisa dizer qual, senão parece o todo.
+* `pagamentos` — soma de `valor` por forma. O `valor` gravado já é o que entrou
+  na conta (o troco fica de fora), então dinheiro aqui não infla.
+* `movimentos` — sangria, reforço, despesa e consumo de funcionário do dia,
+  somados por tipo. Sobe separado do faturamento porque é dinheiro que mexe na
+  gaveta sem passar por comanda.
+* Horas e datas são as da loja (sem fuso), como em todo o espelho.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from gestor_comercial.core.resilience import logger_do_app
+from gestor_comercial.domain.caixa import Caixa  # noqa: F401  (mapper)
+from gestor_comercial.domain.comanda import Comanda
+from gestor_comercial.domain.enums import StatusComanda
+from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
+from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
+from gestor_comercial.nuvem.documentos import documento_da_venda, reais
+from gestor_comercial.repository.unit_of_work import UnitOfWork
+from gestor_comercial.services.dinheiro import dinheiro
+
+COLECAO = "metricas"
+TIPO = "METRICA_DIA"
+TIPO_SEMANA = "METRICA_SEMANA"
+TIPO_MES = "METRICA_MES"
+SEM_NOME = "(sem nome)"
+
+# Dias do passado (nunca os dois mais recentes) que um ciclo calcula. Contém o
+# custo da primeira conexão com histórico: um dia por vez de ~dezenas de vendas,
+# 10 por ciclo, e o dono não percebe.
+DIAS_ANTIGOS_POR_CICLO = 10
+
+ZERO = Decimal("0")
+
+
+def id_da_metrica(dia: date) -> str:
+    return f"dia-{dia.isoformat()}"
+
+
+def semana_de(dia: date) -> tuple[date, date]:
+    """Segunda a domingo (ISO), a semana que contém `dia`."""
+    segunda = dia - timedelta(days=dia.weekday())
+    return segunda, segunda + timedelta(days=6)
+
+
+def id_da_semana(dia: date) -> str:
+    ano, semana, _ = dia.isocalendar()
+    return f"semana-{ano}-W{semana:02d}"
+
+
+def mes_de(dia: date) -> tuple[date, date]:
+    primeiro = dia.replace(day=1)
+    proximo = (primeiro + timedelta(days=32)).replace(day=1)
+    return primeiro, proximo - timedelta(days=1)
+
+
+def id_do_mes(dia: date) -> str:
+    return f"mes-{dia.year}-{dia.month:02d}"
+
+
+def _dec(texto: str | None) -> Decimal:
+    return Decimal(texto) if texto is not None else ZERO
+
+
+def _quando(texto: str | None) -> datetime | None:
+    return datetime.fromisoformat(texto) if texto else None
+
+
+# ---------------------------------------------------------------------------
+# A conta (pura: dicionários entram, um dicionário sai)
+# ---------------------------------------------------------------------------
+
+
+def montar_metricas_do_dia(
+    dia: date,
+    vendas: list[dict],
+    movimentos: list[dict],
+    gerado_em: datetime,
+) -> dict:
+    """Agrega o dia. Só olha o que de fato pertence a `dia` — o carregador filtra,
+    mas esta função não confia nisso: dia errado aqui vira faturamento errado."""
+    documento = montar_metricas_do_periodo(TIPO, dia, dia, vendas, movimentos, gerado_em)
+    documento["dia"] = dia.isoformat()
+    return documento
+
+
+def montar_metricas_do_periodo(
+    tipo: str,
+    inicio: date,
+    fim: date,
+    vendas: list[dict],
+    movimentos: list[dict],
+    gerado_em: datetime,
+) -> dict:
+    """A conta única: dia, semana e mês passam por aqui, `inicio` a `fim` inclusive.
+
+    É isto que permite ao app não somar nada: a soma de uma semana é feita aqui,
+    em `Decimal`, sobre as mesmas linhas — e não somando os documentos dos dias,
+    que arredondariam duas vezes.
+    """
+    fechadas = [
+        v for v in vendas
+        if v["status"] == StatusComanda.FECHADA.value
+        and (q := _quando(v["fechada_em"])) is not None and inicio <= q.date() <= fim
+    ]
+    canceladas = [
+        v for v in vendas
+        if v["status"] == StatusComanda.CANCELADA.value
+        and (q := _quando(v["cancelada_em"])) is not None and inicio <= q.date() <= fim
+    ]
+
+    bruto = sum((_dec(v["valor_bruto"]) for v in fechadas), ZERO)
+    desconto = sum((_dec(v["valor_desconto"]) for v in fechadas), ZERO)
+    faturamento = sum((_dec(v["valor_total"]) for v in fechadas), ZERO)
+
+    itens_vendidos = itens_cancelados = unidades_com_custo = unidades_sem_custo = 0
+    lucro = ZERO
+    por_produto: dict[tuple[int | None, str], dict] = {}
+    pagamentos: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    por_hora: dict[str, dict] = {}
+    por_atendente: dict[str, dict] = {}
+    por_operador: dict[str, dict] = {}
+
+    for venda in fechadas:
+        total_da_venda = _dec(venda["valor_total"])
+        hora = f"{_quando(venda['fechada_em']).hour:02d}"  # type: ignore[union-attr]
+        _acumular(por_hora, hora, total_da_venda)
+        _acumular(por_atendente, venda["atendente"] or SEM_NOME, total_da_venda)
+        _acumular(por_operador, venda["operador"] or SEM_NOME, total_da_venda)
+
+        for pagamento in venda["pagamentos"]:
+            pagamentos[pagamento["forma"]] += _dec(pagamento["valor"])
+
+        for item in venda["itens"]:
+            quantidade = item["quantidade"]
+            if item["cancelado"]:
+                itens_cancelados += quantidade
+                continue
+            itens_vendidos += quantidade
+            linha = por_produto.setdefault(
+                (item["produto_id"], item["produto"] or SEM_NOME),
+                {
+                    "produto": item["produto"] or SEM_NOME,
+                    "categoria": item["categoria"],
+                    "quantidade": 0,
+                    "faturamento": ZERO,
+                    "lucro": ZERO,
+                    "itens_sem_custo": 0,
+                },
+            )
+            linha["quantidade"] += quantidade
+            linha["faturamento"] += _dec(item["total"])
+            if item["lucro_total"] is None:
+                unidades_sem_custo += quantidade
+                linha["itens_sem_custo"] += quantidade
+            else:
+                unidades_com_custo += quantidade
+                lucro += _dec(item["lucro_total"])
+                linha["lucro"] += _dec(item["lucro_total"])
+
+    por_tipo: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    for mov in movimentos:
+        registrado = _quando(mov["registrado_em"])
+        if registrado is not None and inicio <= registrado.date() <= fim:
+            por_tipo[mov["movimento"]] += _dec(mov["valor"])
+
+    n = len(fechadas)
+    return {
+        "tipo": tipo,
+        "inicio": inicio.isoformat(),
+        "fim": fim.isoformat(),
+        "gerado_em": gerado_em.isoformat(timespec="seconds"),
+        "vendas_fechadas": n,
+        "vendas_canceladas": len(canceladas),
+        "faturamento": reais(faturamento),
+        "valor_bruto": reais(bruto),
+        "valor_desconto": reais(desconto),
+        # Sem venda não há ticket: None é "não se aplica", e 0,00 seria um ticket
+        # que nunca existiu.
+        "ticket_medio": reais(faturamento / n) if n else None,
+        "itens_vendidos": itens_vendidos,
+        "itens_cancelados": itens_cancelados,
+        "lucro_itens": reais(lucro),
+        "itens_com_custo": unidades_com_custo,
+        "itens_sem_custo": unidades_sem_custo,
+        "pagamentos": {forma: reais(v) for forma, v in sorted(pagamentos.items())},
+        "movimentos": {tipo: reais(v) for tipo, v in sorted(por_tipo.items())},
+        "por_hora": {h: _fecha(por_hora[h]) for h in sorted(por_hora)},
+        "por_atendente": {k: _fecha(v) for k, v in sorted(por_atendente.items())},
+        "por_operador": {k: _fecha(v) for k, v in sorted(por_operador.items())},
+        "por_produto": [
+            {
+                "produto": p["produto"],
+                "categoria": p["categoria"],
+                "quantidade": p["quantidade"],
+                "faturamento": reais(p["faturamento"]),
+                "lucro": reais(p["lucro"]),
+                "itens_sem_custo": p["itens_sem_custo"],
+            }
+            for p in sorted(
+                por_produto.values(), key=lambda p: (-p["faturamento"], p["produto"])
+            )
+        ],
+    }
+
+
+def _acumular(grupo: dict[str, dict], chave: str, total: Decimal) -> None:
+    linha = grupo.setdefault(chave, {"vendas": 0, "faturamento": ZERO})
+    linha["vendas"] += 1
+    linha["faturamento"] += total
+
+
+def _fecha(linha: dict) -> dict:
+    return {"vendas": linha["vendas"], "faturamento": reais(linha["faturamento"])}
+
+
+# ---------------------------------------------------------------------------
+# O banco (lê) e o envio (idempotente)
+# ---------------------------------------------------------------------------
+
+
+class PublicadorDeMetricas:
+    """Calcula e sobe o agregado dos dias que mudaram. Nunca levanta para fora.
+
+    Estado em memória apenas: o resumo (hash) do último documento enviado por
+    dia. Depois de reiniciar o programa, cada dia é reenviado uma vez — barato e
+    seguro, porque sobrescrever o mesmo documento é o gesto idempotente.
+    """
+
+    def __init__(self, uow: UnitOfWork, cliente: ClienteDaNuvem, restaurante_id: str) -> None:
+        self._uow = uow
+        self._cliente = cliente
+        self._colecao = f"restaurantes/{restaurante_id}/{COLECAO}"
+        self._enviados: dict[date, str] = {}
+        self._periodos: dict[str, str] = {}
+        # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
+        self._sujos: set[tuple[str, str, date, date]] = set()
+
+    def publicar(self, agora: datetime) -> int:
+        """Um ciclo. Devolve quantos documentos subiram (dias + semanas + meses)."""
+        hoje = agora.date()
+        recentes = [hoje, hoje - timedelta(days=1)]
+        antigos = [d for d in self._dias_com_movimento() if d not in recentes and d not in self._enviados]
+        # Os mais novos primeiro: o dono quer ver o mês corrente antes de 2024.
+        candidatos = recentes + sorted(antigos, reverse=True)[:DIAS_ANTIGOS_POR_CICLO]
+        enviados = 0
+        for dia in candidatos:
+            documento = self._calcular(dia, dia, TIPO, agora)
+            documento["dia"] = dia.isoformat()
+            resumo = _resumo(documento)
+            if self._enviados.get(dia) == resumo:
+                continue
+            # Dia sem nada e nunca enviado: não vale um documento de zeros.
+            if dia not in self._enviados and _vazio(documento):
+                self._enviados[dia] = resumo
+                continue
+            try:
+                self._cliente.enviar(self._colecao, id_da_metrica(dia), documento)
+            except ErroDaNuvem as erro:
+                logger_do_app().info("Métricas de %s não subiram: %s", dia, erro)
+                return enviados  # sem rede, nada mais subiria
+            self._enviados[dia] = resumo
+            enviados += 1
+            # O dia mudou, então a semana e o mês que o contêm também mudaram.
+            self._sujos.add((id_da_semana(dia), TIPO_SEMANA, *semana_de(dia)))
+            self._sujos.add((id_do_mes(dia), TIPO_MES, *mes_de(dia)))
+        return enviados + self._publicar_periodos(agora)
+
+    def _publicar_periodos(self, agora: datetime) -> int:
+        """Semana e mês só são refeitos quando um dia dentro deles mudou.
+
+        Recalcular o mês a cada dois minutos num Celeron para descobrir que nada
+        mudou seria o custo sem o ganho; o dia mudar é o sinal barato. Se o envio
+        falha, o período continua sujo e o ciclo seguinte tenta de novo.
+        """
+        enviados = 0
+        for chave in sorted(self._sujos, key=lambda c: c[3], reverse=True):
+            doc_id, tipo, inicio, fim = chave
+            documento = self._calcular(inicio, fim, tipo, agora)
+            resumo = _resumo(documento)
+            if self._periodos.get(doc_id) == resumo:
+                self._sujos.discard(chave)
+                continue
+            try:
+                self._cliente.enviar(self._colecao, doc_id, documento)
+            except ErroDaNuvem as erro:
+                logger_do_app().info("Métricas %s não subiram: %s", doc_id, erro)
+                break
+            self._periodos[doc_id] = resumo
+            self._sujos.discard(chave)
+            enviados += 1
+        return enviados
+
+    def _calcular(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:
+        inicio = datetime.combine(primeiro, time.min)
+        fim = datetime.combine(ultimo + timedelta(days=1), time.min)
+        comandas = self._uow.session.scalars(
+            select(Comanda).where(
+                Comanda.status.in_((StatusComanda.FECHADA, StatusComanda.CANCELADA)),
+                (Comanda.fechada_em >= inicio) & (Comanda.fechada_em < fim)
+                | (Comanda.cancelada_em >= inicio) & (Comanda.cancelada_em < fim),
+            )
+        )
+        movimentos = self._uow.session.scalars(
+            select(MovimentoCaixa).where(
+                MovimentoCaixa.registrado_em >= inicio, MovimentoCaixa.registrado_em < fim
+            )
+        )
+        from gestor_comercial.nuvem.documentos import documento_do_movimento
+
+        return montar_metricas_do_periodo(
+            tipo,
+            primeiro,
+            ultimo,
+            [documento_da_venda(c) for c in comandas],
+            [documento_do_movimento(m) for m in movimentos],
+            agora,
+        )
+
+    def _dias_com_movimento(self) -> set[date]:
+        dias: set[date] = set()
+        linhas = self._uow.session.execute(
+            select(Comanda.fechada_em, Comanda.cancelada_em).where(
+                Comanda.status.in_((StatusComanda.FECHADA, StatusComanda.CANCELADA))
+            )
+        )
+        for fechada, cancelada in linhas:
+            for quando in (fechada, cancelada):
+                if quando is not None:
+                    dias.add(quando.date())
+        for registrado in self._uow.session.scalars(select(MovimentoCaixa.registrado_em)):
+            dias.add(registrado.date())
+        return dias
+
+
+def _resumo(documento: dict) -> str:
+    """Hash do documento SEM o `gerado_em`: a hora muda sempre e não é conteúdo."""
+    corpo = {k: v for k, v in documento.items() if k != "gerado_em"}
+    return hashlib.sha256(json.dumps(corpo, sort_keys=True).encode()).hexdigest()
+
+
+def _vazio(documento: dict) -> bool:
+    return (
+        documento["vendas_fechadas"] == 0
+        and documento["vendas_canceladas"] == 0
+        and not documento["movimentos"]
+    )

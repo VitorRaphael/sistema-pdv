@@ -1,0 +1,289 @@
+"""Os agregados do dia que o app do dono lê (V2 Fase 4).
+
+A promessa é a do app: ele não soma nada, então o número que chega tem que estar
+certo, em `Decimal`, e tem que dizer o que NÃO sabe (lucro sem custo).
+"""
+
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+
+from gestor_comercial.domain.enums import FormaPagamento
+from gestor_comercial.nuvem.cliente import ClienteDeMemoria, ClienteQueRecusa
+from gestor_comercial.nuvem.metricas import (
+    TIPO_MES,
+    TIPO_SEMANA,
+    PublicadorDeMetricas,
+    id_da_metrica,
+    id_da_semana,
+    id_do_mes,
+    mes_de,
+    montar_metricas_do_dia,
+    montar_metricas_do_periodo,
+    semana_de,
+)
+from gestor_comercial.services.comanda_service import ComandaService
+from gestor_comercial.services.pagamento_service import PagamentoService
+
+DIA = date(2026, 10, 30)
+GERADO = datetime(2026, 10, 30, 23, 0)
+
+
+def _item(produto, qtd, preco, custo, cancelado=False):
+    total = Decimal(preco) * qtd
+    return {
+        "produto": produto, "produto_id": hash(produto) % 1000, "categoria": "Lanches",
+        "quantidade": qtd, "total": f"{total:.2f}", "cancelado": cancelado,
+        "lucro_total": None if custo is None else f"{(Decimal(preco) - Decimal(custo)) * qtd:.2f}",
+    }
+
+
+def _venda(total, fechada_em, itens, status="FECHADA", atendente="Ana", pagamentos=None):
+    return {
+        "status": status, "fechada_em": fechada_em,
+        "cancelada_em": fechada_em if status == "CANCELADA" else None,
+        "valor_bruto": total, "valor_desconto": "0.00", "valor_total": total,
+        "atendente": atendente, "operador": "Caixa", "itens": itens,
+        "pagamentos": pagamentos or [{"forma": "PIX", "valor": total}],
+    }
+
+
+def test_faturamento_ticket_e_contagens_em_decimal():
+    vendas = [
+        _venda("0.10", "2026-10-30T12:05:00", [_item("A", 1, "0.10", "0.05")]),
+        _venda("0.20", "2026-10-30T12:40:00", [_item("A", 1, "0.20", "0.05")]),
+    ]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    # 0.1 + 0.2 em float daria 0.30000000000000004
+    assert m["faturamento"] == "0.30"
+    assert m["vendas_fechadas"] == 2
+    assert m["ticket_medio"] == "0.15"
+
+
+def test_dia_sem_venda_nao_inventa_ticket():
+    m = montar_metricas_do_dia(DIA, [], [], GERADO)
+    assert m["ticket_medio"] is None
+    assert m["faturamento"] == "0.00"
+
+
+def test_cancelada_so_e_contada_e_nao_entra_no_faturamento():
+    vendas = [
+        _venda("30.00", "2026-10-30T13:00:00", [_item("A", 1, "30.00", "10.00")]),
+        _venda("99.00", "2026-10-30T14:00:00", [_item("B", 1, "99.00", "1.00")], status="CANCELADA"),
+    ]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    assert (m["vendas_fechadas"], m["vendas_canceladas"]) == (1, 1)
+    assert m["faturamento"] == "30.00"
+    assert m["lucro_itens"] == "20.00"
+
+
+def test_so_conta_o_que_pertence_ao_dia():
+    vendas = [_venda("50.00", "2026-10-29T23:59:00", [_item("A", 1, "50.00", "1.00")])]
+    assert montar_metricas_do_dia(DIA, vendas, [], GERADO)["vendas_fechadas"] == 0
+
+
+def test_lucro_diz_quantas_unidades_ficaram_sem_custo():
+    vendas = [_venda("30.00", "2026-10-30T13:00:00", [
+        _item("Com custo", 2, "10.00", "4.00"),
+        _item("Sem custo", 1, "10.00", None),
+    ])]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    assert m["lucro_itens"] == "12.00"
+    assert (m["itens_com_custo"], m["itens_sem_custo"]) == (2, 1)
+
+
+def test_item_cancelado_nao_vende_mas_aparece_contado():
+    vendas = [_venda("10.00", "2026-10-30T13:00:00", [
+        _item("A", 1, "10.00", "2.00"),
+        _item("B", 3, "5.00", "1.00", cancelado=True),
+    ])]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    assert (m["itens_vendidos"], m["itens_cancelados"]) == (1, 3)
+    assert [p["produto"] for p in m["por_produto"]] == ["A"]
+
+
+def test_pagamentos_por_forma_e_movimentos_por_tipo():
+    vendas = [_venda("30.00", "2026-10-30T13:00:00", [_item("A", 1, "30.00", "1.00")], pagamentos=[
+        {"forma": "DINHEIRO", "valor": "10.00"}, {"forma": "PIX", "valor": "20.00"},
+    ])]
+    movimentos = [
+        {"movimento": "SANGRIA", "valor": "100.00", "registrado_em": "2026-10-30T15:00:00"},
+        {"movimento": "SANGRIA", "valor": "50.50", "registrado_em": "2026-10-30T16:00:00"},
+        {"movimento": "DESPESA", "valor": "9.00", "registrado_em": "2026-10-29T16:00:00"},
+    ]
+    m = montar_metricas_do_dia(DIA, vendas, movimentos, GERADO)
+    assert m["pagamentos"] == {"DINHEIRO": "10.00", "PIX": "20.00"}
+    assert m["movimentos"] == {"SANGRIA": "150.50"}
+
+
+def test_hora_atendente_e_ranking_de_produto():
+    vendas = [
+        _venda("40.00", "2026-10-30T12:05:00", [_item("A", 1, "40.00", "1.00")], atendente="Ana"),
+        _venda("10.00", "2026-10-30T12:50:00", [_item("B", 1, "10.00", "1.00")], atendente=None),
+        _venda("60.00", "2026-10-30T20:10:00", [_item("A", 1, "60.00", "1.00")], atendente="Ana"),
+    ]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    assert m["por_hora"] == {
+        "12": {"vendas": 2, "faturamento": "50.00"},
+        "20": {"vendas": 1, "faturamento": "60.00"},
+    }
+    assert m["por_atendente"]["Ana"] == {"vendas": 2, "faturamento": "100.00"}
+    assert m["por_atendente"]["(sem nome)"]["vendas"] == 1
+    assert [p["produto"] for p in m["por_produto"]] == ["A", "B"]
+
+
+def test_todo_dinheiro_sai_como_texto():
+    m = montar_metricas_do_dia(DIA, [_venda("1.00", "2026-10-30T10:00:00", [_item("A", 1, "1.00", "0.5")])], [], GERADO)
+    for chave in ("faturamento", "valor_bruto", "valor_desconto", "ticket_medio", "lucro_itens"):
+        assert isinstance(m[chave], str)
+
+
+# -- o banco de verdade -----------------------------------------------------
+
+
+@pytest.fixture
+def comandas(uow, auth):
+    return ComandaService(uow, auth)
+
+
+@pytest.fixture
+def pagamentos(uow, auth, comandas, funcionarios):
+    return PagamentoService(uow, auth, comandas, funcionarios)
+
+
+def _vender(comandas, pagamentos, mesa, produto):
+    c = comandas.abrir_por_mesa(mesa.id)
+    comandas.lancar_item(c.id, produto.id, quantidade=1)
+    comandas.fechar_para_conferencia(c.id)
+    pagamentos.registrar(c.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
+    return c
+
+
+def test_o_publicador_sobe_o_dia_e_nao_repete_o_que_nao_mudou(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    venda = _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    agora = datetime.now()
+
+    assert pub.publicar(agora) == 3  # o dia, a semana e o mês
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
+    assert doc["vendas_fechadas"] == 1
+    assert doc["faturamento"] == "10.00"
+
+    assert pub.publicar(agora) == 0  # nada mudou: nada sobe
+
+
+def test_venda_nova_no_mesmo_dia_reenvia_o_documento_do_dia(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    pub.publicar(datetime.now())
+    _vender(comandas, pagamentos, mesa, produto)
+
+    assert pub.publicar(datetime.now()) == 3
+    docs = nuvem.da_colecao("restaurantes/loja/metricas")
+    assert len(docs) == 3  # sobrescreveu, não duplicou
+    assert {d["vendas_fechadas"] for d in docs} == {2}
+
+
+def test_sem_internet_nao_levanta_e_tenta_de_novo_no_ciclo_seguinte(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    _vender(comandas, pagamentos, mesa, produto)
+    pub = PublicadorDeMetricas(uow, ClienteQueRecusa(), "loja")
+    assert pub.publicar(datetime.now()) == 0
+
+    pub._cliente = ClienteDeMemoria()
+    assert pub.publicar(datetime.now()) == 3
+
+
+# -- semana e mês ------------------------------------------------------------
+
+
+def test_limites_da_semana_iso_e_do_mes():
+    assert semana_de(date(2026, 11, 1)) == (date(2026, 10, 26), date(2026, 11, 1))  # domingo
+    assert semana_de(date(2026, 11, 2)) == (date(2026, 11, 2), date(2026, 11, 8))  # segunda
+    assert mes_de(date(2026, 12, 15)) == (date(2026, 12, 1), date(2026, 12, 31))
+    assert mes_de(date(2028, 2, 10)) == (date(2028, 2, 1), date(2028, 2, 29))  # bissexto
+    assert id_da_semana(date(2026, 10, 31)) == "semana-2026-W44"
+    assert id_do_mes(date(2026, 3, 9)) == "mes-2026-03"
+
+
+def test_o_periodo_soma_os_dias_em_decimal_e_ignora_o_que_e_de_fora():
+    vendas = [
+        _venda("0.10", "2026-10-26T12:00:00", [_item("A", 1, "0.10", "0.05")]),
+        _venda("0.20", "2026-10-28T12:00:00", [_item("A", 1, "0.20", "0.05")]),
+        _venda("500.00", "2026-11-02T12:00:00", [_item("A", 1, "500.00", "1.00")]),  # outra semana
+    ]
+    m = montar_metricas_do_periodo(
+        TIPO_SEMANA, date(2026, 10, 26), date(2026, 11, 1), vendas, [], GERADO
+    )
+    assert m["faturamento"] == "0.30"
+    assert m["vendas_fechadas"] == 2
+    assert (m["inicio"], m["fim"]) == ("2026-10-26", "2026-11-01")
+    assert "dia" not in m
+
+
+def test_o_dia_continua_com_o_campo_dia():
+    m = montar_metricas_do_dia(DIA, [], [], GERADO)
+    assert m["dia"] == "2026-10-30"
+    assert (m["inicio"], m["fim"]) == ("2026-10-30", "2026-10-30")
+
+
+def test_semana_e_mes_sobem_com_os_totais_do_periodo(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    venda = _vender(comandas, pagamentos, mesa, produto)
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    dia = venda.fechada_em.date()
+    semana = nuvem.documentos[("restaurantes/loja/metricas", id_da_semana(dia))]
+    mes = nuvem.documentos[("restaurantes/loja/metricas", id_do_mes(dia))]
+    assert (semana["tipo"], mes["tipo"]) == (TIPO_SEMANA, TIPO_MES)
+    assert semana["vendas_fechadas"] == mes["vendas_fechadas"] == 2
+    assert semana["faturamento"] == mes["faturamento"] == "20.00"
+
+
+def test_semana_e_mes_so_sao_refeitos_quando_um_dia_dentro_deles_muda(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    pub.publicar(datetime.now())
+    antes = len(nuvem.envios)
+
+    assert pub.publicar(datetime.now()) == 0
+    assert len(nuvem.envios) == antes  # nada mudou, nada subiu
+
+    _vender(comandas, pagamentos, mesa, produto)
+    assert pub.publicar(datetime.now()) == 3
+
+
+def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    class CaiNoPeriodo(ClienteDeMemoria):
+        derrubar = True
+
+        def enviar(self, colecao, documento_id, documento):
+            if self.derrubar and not documento_id.startswith("dia-"):
+                from gestor_comercial.nuvem.cliente import ErroDaNuvem
+
+                raise ErroDaNuvem("caiu")
+            super().enviar(colecao, documento_id, documento)
+
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = CaiNoPeriodo()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    assert pub.publicar(datetime.now()) == 1  # só o dia
+
+    nuvem.derrubar = False
+    assert pub.publicar(datetime.now()) == 2  # a semana e o mês que ficaram para trás

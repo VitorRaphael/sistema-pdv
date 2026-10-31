@@ -22,6 +22,12 @@ AGORA = datetime(2026, 9, 25, 21, 0)
 RESTAURANTE = "food-truck-do-pai"
 
 
+def _so_vendas(registros):
+    """Os envios que são venda. Os agregados do dia (`metricas`) sobem no mesmo
+    ciclo e têm os testes próprios em `test_metricas_da_nuvem.py`."""
+    return [r for r in registros if r[0].endswith("/vendas")]
+
+
 @pytest.fixture
 def comandas(uow, auth):
     return ComandaService(uow, auth)
@@ -60,7 +66,9 @@ def test_um_ciclo_leva_a_venda_fechada_ate_a_nuvem(
     assert resultado.enfileirados == 1
     assert resultado.enviados == 1
     assert resultado.falhas == 0
-    assert nuvem.envios == [(f"restaurantes/{RESTAURANTE}/vendas", f"venda-{comanda.id}")]
+    assert _so_vendas(nuvem.envios) == [
+        (f"restaurantes/{RESTAURANTE}/vendas", f"venda-{comanda.id}")
+    ]
     assert nuvem.da_colecao(f"restaurantes/{RESTAURANTE}/vendas")[0]["valor_total"] == "10.00"
     assert uow.fila_nuvem.buscar(TipoDeEnvio.VENDA, comanda.id).enviado_em == AGORA
 
@@ -74,7 +82,7 @@ def test_o_que_subiu_nao_sobe_no_ciclo_seguinte(
     resultado = espelho.ciclo(agora=AGORA + timedelta(minutes=2))
 
     assert resultado.enviados == 0
-    assert len(nuvem.envios) == 1
+    assert len(_so_vendas(nuvem.envios)) == 1
 
 
 def test_o_reenvio_sobrescreve_em_vez_de_duplicar(
@@ -91,7 +99,7 @@ def test_o_reenvio_sobrescreve_em_vez_de_duplicar(
     uow.commit()
     espelho.ciclo(agora=AGORA + timedelta(minutes=2))
 
-    assert len(nuvem.envios) == 2
+    assert len(_so_vendas(nuvem.envios)) == 2
     assert len(nuvem.da_colecao(f"restaurantes/{RESTAURANTE}/vendas")) == 1
 
 
@@ -112,7 +120,7 @@ def test_internet_caida_nao_perde_a_venda_e_recua(
     assert linha.ultimo_erro == "Sem conexão com a nuvem."
     # Recuou: o ciclo seguinte, um minuto depois, nem tenta.
     assert espelho.ciclo(agora=AGORA + timedelta(seconds=30)).falhas == 0
-    assert len(sem_rede.tentativas) == 1
+    assert len(_so_vendas(sem_rede.tentativas)) == 1
 
 
 def test_o_recuo_cresce_e_para_no_teto(

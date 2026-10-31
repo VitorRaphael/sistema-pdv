@@ -37,6 +37,7 @@ from gestor_comercial.domain.fila_nuvem import TENTATIVAS_ATE_DESISTIR, TipoDeEn
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
 from gestor_comercial.nuvem.coletor import ColetorDaNuvem
 from gestor_comercial.nuvem.documentos import id_do_documento
+from gestor_comercial.nuvem.metricas import PublicadorDeMetricas
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 
 # Intervalo entre ciclos. Minutos, e não segundos: o dashboard do dono é uma
@@ -61,6 +62,7 @@ class ResultadoDoCiclo:
     enfileirados: int = 0
     enviados: int = 0
     falhas: int = 0
+    metricas: int = 0
 
 
 class EspelhoDaNuvem:
@@ -76,12 +78,27 @@ class EspelhoDaNuvem:
         self._cliente = cliente
         self._restaurante = restaurante_id
         self._coletor = ColetorDaNuvem(uow)
+        self._metricas = PublicadorDeMetricas(uow, cliente, restaurante_id)
 
     def ciclo(self, agora: datetime | None = None, lote: int = LOTE) -> ResultadoDoCiclo:
         agora = agora or datetime.now()
         enfileirados = self._coletor.varrer(agora=agora)
         enviados, falhas = self._enviar_lote(agora, lote)
-        return ResultadoDoCiclo(enfileirados=enfileirados, enviados=enviados, falhas=falhas)
+        return ResultadoDoCiclo(
+            enfileirados=enfileirados,
+            enviados=enviados,
+            falhas=falhas,
+            metricas=self._publicar_metricas(agora),
+        )
+
+    def _publicar_metricas(self, agora: datetime) -> int:
+        """Os agregados do app do dono. Falha aqui não derruba o ciclo das vendas."""
+        try:
+            return self._metricas.publicar(agora)
+        except Exception:  # noqa: BLE001
+            logger_do_app().exception("Métricas do dia não foram calculadas")
+            self._uow.rollback()
+            return 0
 
     def _enviar_lote(self, agora: datetime, lote: int) -> tuple[int, int]:
         prontos = self._uow.fila_nuvem.listar_prontos(agora, limite=lote)
