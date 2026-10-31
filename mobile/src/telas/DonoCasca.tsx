@@ -29,6 +29,7 @@ import {
 } from '../dono/menu';
 import { Botao, Cartao, Insignia, Rotulo, Toque } from '../ui';
 import { DonoInicioTela, EstadoDoInicio } from './DonoInicioTela';
+import { CaixaTela } from './CaixaTela';
 import { EstadoDasMetricas, PainelDoDia } from './PainelDoDia';
 
 type Props = {
@@ -59,6 +60,8 @@ export function DonoCasca({ email, estado, metricas, aoRecarregar, aoSair }: Pro
               </>
             }
           />
+        ) : aberta === 'caixa' ? (
+          <CaixaTela metricas={metricas} />
         ) : aberta === 'mais' ? (
           <Mais email={email} aoAbrir={setAberta} aoSair={aoSair} />
         ) : (

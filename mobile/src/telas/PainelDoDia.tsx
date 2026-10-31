@@ -15,29 +15,23 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
 import {
+  EstadoDasMetricas,
   MetricasDoDia,
+  Periodo,
+  metricasDoPeriodo,
   formatarReais,
   horaDoInstante,
   nomeDaForma,
 } from '../dono/metricas';
-import { Cartao, Pilula, Rotulo } from '../ui';
+import { Cartao, Rotulo } from '../ui';
+import { SeletorDePeriodo } from './SeletorDePeriodo';
 
-export type EstadoDasMetricas =
-  | { nome: 'carregando' }
-  | { nome: 'erro'; mensagem: string }
-  /** `dias`: do mais novo (hoje) ao mais velho; cada um pode não ter documento. */
-  | {
-      nome: 'pronto';
-      dias: { dia: string; metricas: MetricasDoDia | null }[];
-      /** A semana e o mês correntes, calculados pelo PDV (o app não soma dias). */
-      semana: MetricasDoDia | null;
-      mes: MetricasDoDia | null;
-    };
+export type { EstadoDasMetricas };
 
 type Props = { estado: EstadoDasMetricas };
 
 export function PainelDoDia({ estado }: Props) {
-  const [escolhido, setEscolhido] = useState<'hoje' | 'ontem' | 'semana' | 'mes'>('hoje');
+  const [escolhido, setEscolhido] = useState<Periodo>('hoje');
 
   if (estado.nome === 'carregando') {
     return <Text style={estilos.fraco}>Carregando o resumo do dia…</Text>;
@@ -51,24 +45,12 @@ export function PainelDoDia({ estado }: Props) {
     );
   }
 
-  const atual =
-    escolhido === 'hoje'
-      ? { dia: estado.dias[0]?.dia, metricas: estado.dias[0]?.metricas ?? null }
-      : escolhido === 'ontem'
-        ? { dia: estado.dias[1]?.dia, metricas: estado.dias[1]?.metricas ?? null }
-        : escolhido === 'semana'
-          ? { dia: estado.semana?.dia, metricas: estado.semana }
-          : { dia: estado.mes?.dia, metricas: estado.mes };
+  const atual = metricasDoPeriodo(estado, escolhido);
   return (
     <View style={estilos.bloco}>
-      <View style={estilos.pilulas}>
-        <Pilula rotulo="Hoje" ativa={escolhido === 'hoje'} aoTocar={() => setEscolhido('hoje')} />
-        <Pilula rotulo="Ontem" ativa={escolhido === 'ontem'} aoTocar={() => setEscolhido('ontem')} />
-        <Pilula rotulo="Semana" ativa={escolhido === 'semana'} aoTocar={() => setEscolhido('semana')} />
-        <Pilula rotulo="Mês" ativa={escolhido === 'mes'} aoTocar={() => setEscolhido('mes')} />
-      </View>
+      <SeletorDePeriodo periodo={escolhido} aoEscolher={setEscolhido} />
 
-      {atual.metricas ? <DiaCompleto m={atual.metricas} /> : <SemDados dia={atual.dia} />}
+      {atual.metricas ? <DiaCompleto m={atual.metricas} /> : <SemDados dia={atual.rotulo} />}
 
       <Rotulo style={estilos.secao}>Últimos 7 dias</Rotulo>
       <Cartao>
@@ -151,7 +133,6 @@ function Numero({ rotulo, valor, destaque = false }: { rotulo: string; valor: st
 
 const estilos = StyleSheet.create({
   bloco: { gap: 10 },
-  pilulas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   numero: { flexBasis: '47%', flexGrow: 1, padding: 14 },
   numeroDestaque: { flexBasis: '100%' },

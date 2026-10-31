@@ -10,6 +10,75 @@
 
 import { Firestore, doc, getDoc } from 'firebase/firestore';
 
+export type SituacaoDoTurno = 'EXATO' | 'FALTA' | 'SOBRA' | 'NAO_CONFERIDO';
+
+/** Um turno fechado, já conferido pelo PDV (esperado, contado e diferença prontos). */
+export type TurnoConferido = {
+  id: number;
+  numero: number | null;
+  abertoEm: string | null;
+  fechadoEm: string | null;
+  abertoPor: string | null;
+  fechadoPor: string | null;
+  valorAbertura: string | null;
+  vendasDinheiro: string | null;
+  vendasMaquininha: string | null;
+  consumoInterno: string | null;
+  reforcos: string | null;
+  sangrias: string | null;
+  despesas: string | null;
+  esperadoDinheiro: string | null;
+  contadoDinheiro: string | null;
+  diferencaDinheiro: string | null;
+  esperadoMaquininha: string | null;
+  contadoMaquininha: string | null;
+  diferencaMaquininha: string | null;
+  diferencaTotal: string | null;
+  situacao: SituacaoDoTurno;
+  comandas: number;
+  observacao: string | null;
+};
+
+/** O resumo do caixa no período; faltas e sobras são positivas e separadas. */
+export type ResumoDoCaixa = {
+  turnos: number;
+  conferidos: number;
+  comDiferenca: number;
+  faltas: string;
+  sobras: string;
+};
+
+export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
+
+export type EstadoDasMetricas =
+  | { nome: 'carregando' }
+  | { nome: 'erro'; mensagem: string }
+  | {
+      nome: 'pronto';
+      /** Do mais novo (hoje) ao mais velho; cada um pode não ter documento. */
+      dias: { dia: string; metricas: MetricasDoDia | null }[];
+      /** A semana e o mês correntes, calculados pelo PDV (o app não soma dias). */
+      semana: MetricasDoDia | null;
+      mes: MetricasDoDia | null;
+    };
+
+/** O documento do período escolhido; `null` quando o PDV não publicou. */
+export function metricasDoPeriodo(
+  estado: Extract<EstadoDasMetricas, { nome: 'pronto' }>,
+  periodo: Periodo,
+): { rotulo: string | undefined; metricas: MetricasDoDia | null } {
+  switch (periodo) {
+    case 'hoje':
+      return { rotulo: estado.dias[0]?.dia, metricas: estado.dias[0]?.metricas ?? null };
+    case 'ontem':
+      return { rotulo: estado.dias[1]?.dia, metricas: estado.dias[1]?.metricas ?? null };
+    case 'semana':
+      return { rotulo: estado.semana?.dia, metricas: estado.semana };
+    case 'mes':
+      return { rotulo: estado.mes?.dia, metricas: estado.mes };
+  }
+}
+
 export type MetricasDoDia = {
   /** O dia (`AAAA-MM-DD`) ou, em semana e mês, o primeiro dia do período. */
   dia: string;
@@ -25,6 +94,11 @@ export type MetricasDoDia = {
   itensSemCusto: number;
   /** forma → valor (texto). Ordem do PDV. */
   pagamentos: Record<string, string>;
+  /** tipo (SANGRIA, REFORCO, DESPESA, CONSUMO_FUNCIONARIO) → valor (texto). */
+  movimentos: Record<string, string>;
+  caixa: ResumoDoCaixa;
+  /** Só no documento de um DIA; semana e mês trazem apenas o `caixa`. */
+  turnos: TurnoConferido[];
 };
 
 /** `Date` → `AAAA-MM-DD` na hora do aparelho (a loja e o dono usam o mesmo relógio). */
@@ -58,13 +132,9 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
   const dia = texto(t.dia) ?? texto(t.inicio);
   const faturamento = texto(t.faturamento);
   if (dia === null || faturamento === null) return null;
-  const pagamentos: Record<string, string> = {};
-  const bruto = t.pagamentos;
-  if (typeof bruto === 'object' && bruto !== null) {
-    for (const [forma, valor] of Object.entries(bruto)) {
-      if (typeof valor === 'string') pagamentos[forma] = valor;
-    }
-  }
+  const pagamentos = mapaDeTextos(t.pagamentos);
+  const movimentos = mapaDeTextos(t.movimentos);
+  const caixaBruto = (t.caixa ?? {}) as Record<string, unknown>;
   return {
     dia,
     fim: texto(t.fim) ?? dia,
@@ -77,6 +147,64 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     itensComCusto: inteiro(t.itens_com_custo),
     itensSemCusto: inteiro(t.itens_sem_custo),
     pagamentos,
+    movimentos,
+    caixa: {
+      turnos: inteiro(caixaBruto.turnos),
+      conferidos: inteiro(caixaBruto.conferidos),
+      comDiferenca: inteiro(caixaBruto.com_diferenca),
+      faltas: texto(caixaBruto.faltas) ?? '0.00',
+      sobras: texto(caixaBruto.sobras) ?? '0.00',
+    },
+    turnos: Array.isArray(t.turnos)
+      ? t.turnos.map(lerTurno).filter((x): x is TurnoConferido => x !== null)
+      : [],
+  };
+}
+
+function mapaDeTextos(bruto: unknown): Record<string, string> {
+  const mapa: Record<string, string> = {};
+  if (typeof bruto === 'object' && bruto !== null) {
+    for (const [chave, valor] of Object.entries(bruto)) {
+      if (typeof valor === 'string') mapa[chave] = valor;
+    }
+  }
+  return mapa;
+}
+
+const SITUACOES: readonly string[] = ['EXATO', 'FALTA', 'SOBRA', 'NAO_CONFERIDO'];
+
+function lerTurno(dados: unknown): TurnoConferido | null {
+  const t = (dados ?? {}) as Record<string, unknown>;
+  if (typeof t.id !== 'number') return null;
+  // Situação desconhecida vira "não conferido": o app nunca afirma que o caixa
+  // bateu (ou não) por um valor que não reconhece.
+  const situacao = SITUACOES.includes(t.situacao as string)
+    ? (t.situacao as SituacaoDoTurno)
+    : 'NAO_CONFERIDO';
+  return {
+    id: t.id,
+    numero: typeof t.numero === 'number' ? t.numero : null,
+    abertoEm: texto(t.aberto_em),
+    fechadoEm: texto(t.fechado_em),
+    abertoPor: texto(t.aberto_por),
+    fechadoPor: texto(t.fechado_por),
+    valorAbertura: texto(t.valor_abertura),
+    vendasDinheiro: texto(t.vendas_dinheiro),
+    vendasMaquininha: texto(t.vendas_maquininha),
+    consumoInterno: texto(t.consumo_interno),
+    reforcos: texto(t.reforcos),
+    sangrias: texto(t.sangrias),
+    despesas: texto(t.despesas),
+    esperadoDinheiro: texto(t.esperado_dinheiro),
+    contadoDinheiro: texto(t.contado_dinheiro),
+    diferencaDinheiro: texto(t.diferenca_dinheiro),
+    esperadoMaquininha: texto(t.esperado_maquininha),
+    contadoMaquininha: texto(t.contado_maquininha),
+    diferencaMaquininha: texto(t.diferenca_maquininha),
+    diferencaTotal: texto(t.diferenca_total),
+    situacao,
+    comandas: inteiro(t.comandas),
+    observacao: texto(t.observacao_fechamento),
   };
 }
 
