@@ -292,3 +292,52 @@ da 8.5 publicadas. A prova da 8.6 passou no celular, pelo Expo Go: loja `dev`,
 `restaurante_id` da máquina do pai (`foodtruck`) continua para quando ela for
 ligada. No mesmo dia o app subiu do Expo SDK 57 para o **58**, porque o Expo Go
 da loja só abre o SDK atual.
+
+
+## 9. Quitação de consumo pelo app do dono (opcional, V2 Fase 4)
+
+Só vale se o dono for quitar o consumo dos funcionários pelo celular. Sem esta
+etapa, nada muda: o app continua só de leitura e o PDV não lê nada da nuvem.
+
+### 9.1 As regras do Firestore
+
+O app passa a poder **criar** pedidos — e só criar. Acrescente, dentro do bloco
+`match /restaurantes/{restaurante}`, ANTES do `{documento=**}` genérico (a regra
+mais específica tem que vir primeiro), e deixe o resto como está:
+
+```
+    // Pedidos do app do dono: ele CRIA, e só isso. Quem aplica e responde é o PDV
+    // (a service account passa por cima das regras), então o dono nunca edita nem
+    // apaga um pedido — nem o seu, nem depois de aplicado.
+    match /restaurantes/{restaurante}/pedidos/{pedido} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/donos/$(request.auth.uid))
+             .data.restaurante_id == restaurante;
+      allow create: if request.auth != null
+        && get(/databases/$(database)/documents/donos/$(request.auth.uid))
+             .data.restaurante_id == restaurante
+        && request.resource.data.status == 'PENDENTE'
+        && request.resource.data.tipo == 'QUITACAO_CONSUMO'
+        && request.resource.data.modo in ['TOTAL', 'PARCIAL']
+        && request.resource.data.funcionario_id is int
+        && (request.resource.data.modo == 'TOTAL' || request.resource.data.valor is string);
+      allow update, delete: if false;
+    }
+```
+
+O que isso garante, e o que não: o dono não consegue criar um pedido já
+"APLICADO", nem mudar um pedido depois. Quem **não** é garantido é o valor — a
+regra não confere se ele cabe no saldo. Isso é do PDV, que valida na hora de
+aplicar e recusa com o motivo escrito.
+
+### 9.2 Ligar no PDV
+
+No `nuvem.json` da máquina do PDV, acrescente `"quitacao_remota": true`. Só o
+booleano `true` liga; ausente, `"true"` ou `1` deixam desligado. Com a chave ligada
+o PDV passa a olhar a coleção `pedidos` a cada 30 segundos (uma consulta com
+filtro, que quase sempre volta vazia), e o `gestor.log` registra "Quitação de
+consumo pelo app do dono: LIGADA".
+
+A quitação aparece no extrato do funcionário como autorizada por **"Dono (app)"**:
+um usuário criado inativo na primeira quitação, que não aparece no login e não
+consegue entrar no PDV.

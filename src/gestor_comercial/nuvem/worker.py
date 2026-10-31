@@ -28,22 +28,29 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.domain.fila_nuvem import TENTATIVAS_ATE_DESISTIR, TipoDeEnvio
-from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
+from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem, LeitorDePedidos
 from gestor_comercial.nuvem.coletor import ColetorDaNuvem
 from gestor_comercial.nuvem.documentos import id_do_documento
 from gestor_comercial.nuvem.metricas import PublicadorDeMetricas
+from gestor_comercial.nuvem.pedidos import ProcessadorDePedidos
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 
 # Intervalo entre ciclos. Minutos, e não segundos: o dashboard do dono é uma
 # vista de fim de expediente, não um monitor de cozinha, e cada ciclo custa
 # consulta num Celeron que pode estar no meio do almoço.
 SEGUNDOS_ENTRE_CICLOS = 120.0
+
+# De quanto em quanto tempo o PDV olha os pedidos do app do dono (quando ligado).
+# Mais curto que o ciclo do espelho porque é o dono esperando na tela, e barato: é
+# UMA consulta com filtro, que devolve vazio quase sempre.
+SEGUNDOS_ENTRE_PEDIDOS = 30.0
 
 # Quantos documentos por ciclo. Contém o pico da primeira conexão depois de
 # dias offline: as linhas sobem em lotes, ciclo a ciclo, e ninguém percebe.
@@ -174,8 +181,12 @@ class WorkerDaNuvem:
         restaurante_id: str,
         intervalo: float = SEGUNDOS_ENTRE_CICLOS,
         abrir_uow: Callable[[], UnitOfWork] = UnitOfWork,
+        leitor_de_pedidos: LeitorDePedidos | None = None,
+        intervalo_dos_pedidos: float = SEGUNDOS_ENTRE_PEDIDOS,
     ) -> None:
         self._cliente = cliente
+        self._leitor = leitor_de_pedidos
+        self._intervalo_dos_pedidos = intervalo_dos_pedidos
         self._abrir_uow = abrir_uow
         self._restaurante = restaurante_id
         self._intervalo = intervalo
@@ -205,24 +216,57 @@ class WorkerDaNuvem:
         # a suíte troca o banco sem poder trocar a thread que o abre.
         with self._abrir_uow() as uow:
             espelho = EspelhoDaNuvem(uow, self._cliente, self._restaurante)
+            # Sem leitor (o padrão) não existe processador: a nuvem segue só de saída.
+            processador = (
+                ProcessadorDePedidos(uow, self._leitor, self._restaurante)
+                if self._leitor is not None
+                else None
+            )
+            proximo_espelho = 0.0
             while not self._parar.is_set():
-                try:
-                    resultado = espelho.ciclo()
-                    if resultado.enviados or resultado.falhas:
-                        logger_do_app().info(
-                            "Espelho da nuvem: %s enviados, %s falhas, %s novos na fila",
-                            resultado.enviados,
-                            resultado.falhas,
-                            resultado.enfileirados,
-                        )
-                    espelho.podar()
-                except Exception:  # noqa: BLE001
-                    # Aqui é o fim da linha: o que escapar daqui mataria a
-                    # thread e o espelho pararia calado até o próximo boot.
-                    logger_do_app().exception("Ciclo do espelho da nuvem falhou")
-                    uow.rollback()
+                if time.monotonic() >= proximo_espelho:
+                    self._ciclo_do_espelho(espelho, uow)
+                    proximo_espelho = time.monotonic() + self._intervalo
+                if processador is not None and self._ciclo_dos_pedidos(processador):
+                    # Uma quitação mudou o saldo: o espelho republica o consumo já,
+                    # e não daqui a dois minutos.
+                    proximo_espelho = 0.0
                 self.ciclos += 1
-                self._parar.wait(self._intervalo)
+                self._parar.wait(
+                    self._intervalo
+                    if processador is None
+                    else min(self._intervalo, self._intervalo_dos_pedidos)
+                )
+
+    def _ciclo_do_espelho(self, espelho: EspelhoDaNuvem, uow: UnitOfWork) -> None:
+        try:
+            resultado = espelho.ciclo()
+            if resultado.enviados or resultado.falhas:
+                logger_do_app().info(
+                    "Espelho da nuvem: %s enviados, %s falhas, %s novos na fila",
+                    resultado.enviados,
+                    resultado.falhas,
+                    resultado.enfileirados,
+                )
+            espelho.podar()
+        except Exception:  # noqa: BLE001
+            # Aqui é o fim da linha: o que escapar daqui mataria a
+            # thread e o espelho pararia calado até o próximo boot.
+            logger_do_app().exception("Ciclo do espelho da nuvem falhou")
+            uow.rollback()
+
+    def _ciclo_dos_pedidos(self, processador: ProcessadorDePedidos) -> bool:
+        """Roda os pedidos do app. Devolve se alguma quitação foi aplicada."""
+        try:
+            resultado = processador.ciclo()
+        except Exception:  # noqa: BLE001 — o processador já promete não levantar; cinto
+            logger_do_app().exception("Ciclo dos pedidos do app falhou")
+            return False
+        if resultado.aplicados or resultado.recusados:
+            logger_do_app().info(
+                "Pedidos do app: %s aplicados, %s recusados", resultado.aplicados, resultado.recusados
+            )
+        return resultado.aplicados > 0
 
 
 def subir(
@@ -230,6 +274,8 @@ def subir(
     restaurante_id: str | None,
     intervalo: float = SEGUNDOS_ENTRE_CICLOS,
     abrir_uow: Callable[[], UnitOfWork] = UnitOfWork,
+    leitor_de_pedidos: LeitorDePedidos | None = None,
+    intervalo_dos_pedidos: float = SEGUNDOS_ENTRE_PEDIDOS,
 ) -> WorkerDaNuvem | None:
     """Sobe o espelho, ou devolve `None` sem reclamar. **Nunca levanta.**
 
@@ -242,7 +288,14 @@ def subir(
     if cliente is None or not restaurante_id:
         return None
     try:
-        worker = WorkerDaNuvem(cliente, restaurante_id, intervalo, abrir_uow)
+        worker = WorkerDaNuvem(
+            cliente,
+            restaurante_id,
+            intervalo,
+            abrir_uow,
+            leitor_de_pedidos,
+            intervalo_dos_pedidos,
+        )
         worker.iniciar()
     except Exception:  # noqa: BLE001
         logger_do_app().exception(

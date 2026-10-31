@@ -26,6 +26,12 @@ def ligar() -> worker.WorkerDaNuvem | None:
             "Espelho da nuvem desligado por erro inesperado. O PDV segue normal."
         )
         return None
-    return worker.subir(
-        cliente, configuracao.restaurante_id if configuracao is not None else None
-    )
+    # O leitor de pedidos só existe com a chave `quitacao_remota` ligada no
+    # `nuvem.json`. Desligada (o padrão), o PDV não lê nada da nuvem.
+    leitor = cliente if configuracao is not None and configuracao.quitacao_remota else None
+    if leitor is not None:
+        logger_do_app().info("Quitação de consumo pelo app do dono: LIGADA")
+    restaurante = configuracao.restaurante_id if configuracao is not None else None
+    if leitor is None:
+        return worker.subir(cliente, restaurante)  # o caminho de sempre, intocado
+    return worker.subir(cliente, restaurante, leitor_de_pedidos=leitor)

@@ -58,3 +58,24 @@ def test_cliente_que_nao_abriu_nao_sobe_worker(monkeypatch):
     monkeypatch.setattr(ligacao.credenciais, "carregar", lambda: config)
     monkeypatch.setattr(ligacao.firestore, "abrir", lambda c: None)
     assert ligacao.ligar() is None
+
+
+def test_quitacao_remota_desligada_nao_passa_leitor_nenhum(monkeypatch):
+    """O PDV não lê nada da nuvem sem a chave: `subir` recebe só os dois argumentos de sempre."""
+    config = ConfiguracaoDaNuvem("turing-prod", "foodtruck", Path("chave.json"))
+    chamadas = []
+    monkeypatch.setattr(ligacao.credenciais, "carregar", lambda: config)
+    monkeypatch.setattr(ligacao.firestore, "abrir", lambda c: "cliente")
+    monkeypatch.setattr(ligacao.worker, "subir", lambda *a, **k: chamadas.append((a, k)) or None)
+    ligacao.ligar()
+    assert chamadas == [(("cliente", "foodtruck"), {})]
+
+
+def test_quitacao_remota_ligada_passa_o_cliente_como_leitor_de_pedidos(monkeypatch):
+    config = ConfiguracaoDaNuvem("turing-prod", "foodtruck", Path("chave.json"), quitacao_remota=True)
+    chamadas = []
+    monkeypatch.setattr(ligacao.credenciais, "carregar", lambda: config)
+    monkeypatch.setattr(ligacao.firestore, "abrir", lambda c: "cliente")
+    monkeypatch.setattr(ligacao.worker, "subir", lambda *a, **k: chamadas.append((a, k)) or None)
+    ligacao.ligar()
+    assert chamadas == [(("cliente", "foodtruck"), {"leitor_de_pedidos": "cliente"})]

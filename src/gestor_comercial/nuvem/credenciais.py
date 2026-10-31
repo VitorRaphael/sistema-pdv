@@ -57,6 +57,9 @@ class ConfiguracaoDaNuvem:
     projeto_id: str
     restaurante_id: str
     arquivo_da_credencial: Path
+    # Desligada por padrão: ligar faz o PDV LER pedidos da nuvem e aplicar quitações
+    # de consumo que o dono pede pelo app. Só `true` liga; ausente, `"sim"` ou `1` não.
+    quitacao_remota: bool = False
 
 
 def pasta_da_nuvem() -> Path:
@@ -103,7 +106,9 @@ def carregar(caminho: Path | None = None) -> ConfiguracaoDaNuvem | None:
     if not credencial.is_file():
         log.error("Espelho da nuvem desligado: credencial não encontrada em %s", credencial)
         return None
-    return ConfiguracaoDaNuvem(projeto, restaurante, credencial)
+    return ConfiguracaoDaNuvem(
+        projeto, restaurante, credencial, quitacao_remota=bruto.get("quitacao_remota") is True
+    )
 
 
 def _caminho_da_credencial(valor: object, pasta: Path) -> Path:

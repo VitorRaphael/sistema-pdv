@@ -87,3 +87,24 @@ def test_id_faltando_desliga(tmp_path, configuracao):
 def test_arquivo_ilegivel_desliga_sem_levantar(tmp_path, bruto):
     """Isto roda no boot: uma exceção aqui seria o PDV não abrindo por causa da nuvem."""
     assert carregar(montar(tmp_path, bruto)) is None
+
+
+# -- a chave da quitação pelo app (desligada por padrão) --------------------------------------
+
+
+def _com(tmp_path, extra):
+    base = {"projeto_id": "p", "restaurante_id": "r"}
+    return carregar(montar(tmp_path, {**base, **extra}))
+
+
+def test_a_quitacao_remota_vem_desligada(tmp_path):
+    assert _com(tmp_path, {}).quitacao_remota is False
+
+
+@pytest.mark.parametrize("valor", [False, "true", "sim", 1, None, "True"])
+def test_so_o_booleano_true_liga_a_quitacao_remota(tmp_path, valor):
+    assert _com(tmp_path, {"quitacao_remota": valor}).quitacao_remota is False
+
+
+def test_true_liga_a_quitacao_remota(tmp_path):
+    assert _com(tmp_path, {"quitacao_remota": True}).quitacao_remota is True
