@@ -47,12 +47,13 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Protocol
 
 from gestor_comercial.core.resilience import logger_do_app
-from gestor_comercial.nuvem.cliente import ErroDaNuvem
+from gestor_comercial.nuvem.cliente import ErroDaNuvem, PedidoDaNuvem
 from gestor_comercial.nuvem.credenciais import ConfiguracaoDaNuvem
 
 URL_BASE = "https://firestore.googleapis.com"
@@ -103,6 +104,8 @@ class TransporteHTTP(Protocol):
 
     def patch_json(self, url: str, corpo: dict) -> RespostaHTTP: ...
 
+    def post_json(self, url: str, corpo: dict) -> RespostaHTTP: ...
+
 
 def campo(valor: object) -> dict:
     """Um valor Python → o valor etiquetado do Firestore. Ver o cabeçalho."""
@@ -131,8 +134,41 @@ def documento_para_firestore(documento: dict) -> dict:
     return {"fields": {str(chave): campo(valor) for chave, valor in documento.items()}}
 
 
+def valor_de_campo(valor: dict) -> object:
+    """O inverso de `campo()`: o valor etiquetado do Firestore → um valor Python.
+
+    Só os tipos que um pedido do app usa. `integerValue` volta como `int` (vem
+    como texto no JSON) e tipo desconhecido vira `None`: um campo que o PDV não
+    entende não pode virar um valor inventado.
+    """
+    if "stringValue" in valor:
+        return valor["stringValue"]
+    if "integerValue" in valor:
+        return int(valor["integerValue"])
+    if "doubleValue" in valor:
+        return float(valor["doubleValue"])
+    if "booleanValue" in valor:
+        return bool(valor["booleanValue"])
+    if "timestampValue" in valor:
+        return valor["timestampValue"]
+    if "arrayValue" in valor:
+        return [valor_de_campo(v) for v in valor["arrayValue"].get("values", [])]
+    if "mapValue" in valor:
+        return {c: valor_de_campo(v) for c, v in valor["mapValue"].get("fields", {}).items()}
+    return None
+
+
+def documento_do_firestore(documento: dict) -> dict:
+    """`{"fields": {"a": {"stringValue": "x"}}}` → `{"a": "x"}`."""
+    return {c: valor_de_campo(v) for c, v in documento.get("fields", {}).items()}
+
+
 class ClienteFirestore:
-    """Grava documentos por id. É um `ClienteDaNuvem` (`nuvem/cliente.py`)."""
+    """Grava documentos por id. É um `ClienteDaNuvem` (`nuvem/cliente.py`).
+
+    Também é o `LeitorDePedidos` — as duas coisas dividem o transporte e a
+    credencial, mas são contratos separados: quem só grava não ganha leitura.
+    """
 
     def __init__(
         self, projeto_id: str, transporte: TransporteHTTP, base: str = URL_BASE
@@ -155,6 +191,69 @@ class ClienteFirestore:
             raise ErroDaNuvem(f"Falha de transporte: {erro}") from erro
         if resposta.status == 200:
             return
+        raise ErroDaNuvem(
+            f"Firestore recusou ({resposta.status}): {_resumo_do_erro(resposta.corpo)}",
+            permanente=resposta.status in PERMANENTES,
+        )
+
+
+    def listar_pendentes(self, colecao: str, limite: int = 20) -> list[PedidoDaNuvem]:
+        """`restaurantes/{id}/pedidos` com `status == "PENDENTE"` (uma consulta só)."""
+        pai, _, nome = colecao.rpartition("/")
+        url = (
+            f"{self._base}/v1/projects/{self._projeto}"
+            f"/databases/(default)/documents/{pai}:runQuery"
+        )
+        corpo = {
+            "structuredQuery": {
+                "from": [{"collectionId": nome}],
+                "where": {
+                    "fieldFilter": {
+                        "field": {"fieldPath": "status"},
+                        "op": "EQUAL",
+                        "value": {"stringValue": "PENDENTE"},
+                    }
+                },
+                "limit": limite,
+            }
+        }
+        resposta = self._chamar(lambda: self._transporte.post_json(url, corpo))
+        try:
+            itens = json.loads(resposta.corpo)
+        except ValueError as erro:
+            raise ErroDaNuvem(f"Resposta da consulta não é JSON: {erro}") from erro
+        pedidos = []
+        for item in itens if isinstance(itens, list) else []:
+            documento = item.get("document") if isinstance(item, dict) else None
+            if not documento:  # a resposta de "nenhum resultado" traz só `readTime`
+                continue
+            pedidos.append(
+                PedidoDaNuvem(documento["name"].rsplit("/", 1)[1], documento_do_firestore(documento))
+            )
+        return pedidos
+
+    def responder(self, colecao: str, pedido_id: str, campos: dict) -> None:
+        """`PATCH` com máscara: grava só estes campos e preserva o que o dono mandou."""
+        mascara = "&".join(
+            f"updateMask.fieldPaths={urllib.parse.quote(str(c), safe='')}" for c in campos
+        )
+        url = (
+            f"{self._base}/v1/projects/{self._projeto}"
+            f"/databases/(default)/documents/{colecao}/{pedido_id}?{mascara}"
+        )
+        corpo = documento_para_firestore(campos)
+        self._chamar(lambda: self._transporte.patch_json(url, corpo))
+
+    def _chamar(self, pedir) -> RespostaHTTP:
+        """O pedido HTTP com a mesma tradução de erros do `enviar`."""
+        try:
+            resposta = pedir()
+        except ErroDaNuvem:
+            raise
+        except Exception as erro:  # noqa: BLE001 — transporte quebrado não é venda quebrada
+            raise ErroDaNuvem(f"Falha de transporte: {erro}") from erro
+        if resposta.status == 200:
+            return resposta
         raise ErroDaNuvem(
             f"Firestore recusou ({resposta.status}): {_resumo_do_erro(resposta.corpo)}",
             permanente=resposta.status in PERMANENTES,
@@ -192,6 +291,12 @@ class TransporteDoGoogle:
         self._credenciais = credenciais
 
     def patch_json(self, url: str, corpo: dict) -> RespostaHTTP:
+        return self._pedir("PATCH", url, corpo)
+
+    def post_json(self, url: str, corpo: dict) -> RespostaHTTP:
+        return self._pedir("POST", url, corpo)
+
+    def _pedir(self, metodo: str, url: str, corpo: dict) -> RespostaHTTP:
         cabecalhos = {"Content-Type": "application/json"}
         try:
             self._renovar()
@@ -205,14 +310,12 @@ class TransporteDoGoogle:
             url,
             data=json.dumps(corpo).encode("utf-8"),
             headers=cabecalhos,
-            method="PATCH",
+            method=metodo,
         )
         try:
             with urllib.request.urlopen(pedido, timeout=TIMEOUT) as resposta:
                 return RespostaHTTP(resposta.status, resposta.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as erro:
-            # O corpo do erro é o que diz o motivo; sem lê-lo, `ultimo_erro`
-            # guardaria só "HTTP 403" e ninguém saberia qual regra barrou.
             return RespostaHTTP(erro.code, erro.read().decode("utf-8", "replace"))
         except Exception as erro:  # noqa: BLE001 — URLError, timeout, DNS, SSL
             raise ErroDaNuvem(f"Sem conexão com a nuvem: {erro}") from erro

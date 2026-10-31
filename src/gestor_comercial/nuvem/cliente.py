@@ -17,6 +17,7 @@ saber de uma exceção, que ela sempre trata.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -82,4 +83,75 @@ class ClienteQueRecusa:
 
     def enviar(self, colecao: str, documento_id: str, documento: dict) -> None:
         self.tentativas.append((colecao, documento_id))
+        raise ErroDaNuvem(self.mensagem, permanente=self.permanente)
+
+
+# ---------------------------------------------------------------------------
+# Pedidos do app do dono (V2 Fase 4)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PedidoDaNuvem:
+    """Um pedido que o app do dono criou, com os campos já em tipos do Python."""
+
+    id: str
+    dados: dict
+
+
+class LeitorDePedidos(Protocol):
+    """A **única** leitura da nuvem que o PDV faz — e por isso ela é separada.
+
+    O `ClienteDaNuvem` não tem `ler` de propósito: um método de leitura ali
+    convidaria alguém a consultar o Firestore no caminho de uma operação de caixa.
+    Este contrato é só do `ProcessadorDePedidos`, que roda na thread do espelho,
+    nunca no caminho da venda, e só olha a coleção `pedidos`.
+    """
+
+    def listar_pendentes(self, colecao: str, limite: int = 20) -> list[PedidoDaNuvem]:
+        """Os pedidos com `status == "PENDENTE"`, no máximo `limite`."""
+        ...
+
+    def responder(self, colecao: str, pedido_id: str, campos: dict) -> None:
+        """Grava SÓ estes campos no pedido (os demais — o que o dono mandou — ficam)."""
+        ...
+
+
+class PedidosEmMemoria:
+    """O Firestore de mentira dos pedidos, para a suíte e para a bancada.
+
+    `responder` faz o que o `updateMask` faz: mescla campos em vez de substituir.
+    """
+
+    def __init__(self) -> None:
+        self.pedidos: dict[tuple[str, str], dict] = {}
+        self.respostas: list[tuple[str, str, dict]] = []
+
+    def semear(self, colecao: str, pedido_id: str, dados: dict) -> None:
+        self.pedidos[(colecao, pedido_id)] = dict(dados)
+
+    def listar_pendentes(self, colecao: str, limite: int = 20) -> list[PedidoDaNuvem]:
+        achados = [
+            PedidoDaNuvem(pid, dict(dados))
+            for (col, pid), dados in sorted(self.pedidos.items())
+            if col == colecao and dados.get("status") == "PENDENTE"
+        ]
+        return achados[:limite]
+
+    def responder(self, colecao: str, pedido_id: str, campos: dict) -> None:
+        self.pedidos[(colecao, pedido_id)].update(campos)
+        self.respostas.append((colecao, pedido_id, dict(campos)))
+
+
+class PedidosQueRecusam:
+    """A nuvem caída, na bancada: toda leitura e toda resposta falham."""
+
+    def __init__(self, mensagem: str = "Sem conexão com a nuvem.", permanente: bool = False) -> None:
+        self.mensagem = mensagem
+        self.permanente = permanente
+
+    def listar_pendentes(self, colecao: str, limite: int = 20) -> list[PedidoDaNuvem]:
+        raise ErroDaNuvem(self.mensagem, permanente=self.permanente)
+
+    def responder(self, colecao: str, pedido_id: str, campos: dict) -> None:
         raise ErroDaNuvem(self.mensagem, permanente=self.permanente)
