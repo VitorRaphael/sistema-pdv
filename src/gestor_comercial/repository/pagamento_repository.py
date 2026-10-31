@@ -16,6 +16,24 @@ class PagamentoRepository(Repository[Pagamento]):
         stmt = select(Pagamento).where(Pagamento.comanda_id == comanda_id).order_by(Pagamento.id)
         return list(self.session.scalars(stmt))
 
+    def listar_consumos_com_saldo(self) -> list[Pagamento]:
+        """As retiradas de consumo interno ainda não quitadas por inteiro, de TODOS
+        os funcionários, da mais antiga para a mais nova (a ordem da fila de dívida).
+
+        Uma consulta só, com o funcionário já carregado: o espelho roda a cada
+        ciclo e perguntar funcionário por funcionário seria custo sem ganho."""
+        stmt = (
+            select(Pagamento)
+            .options(selectinload(Pagamento.funcionario_consumo))
+            .where(
+                Pagamento.forma == FormaPagamento.CONSUMO_INTERNO,
+                Pagamento.funcionario_consumo_id.is_not(None),
+                Pagamento.valor_quitado < Pagamento.valor,
+            )
+            .order_by(Pagamento.registrado_em, Pagamento.id)
+        )
+        return list(self.session.scalars(stmt))
+
     def listar_consumos_do_funcionario(self, funcionario_id: int) -> list[Pagamento]:
         """Consumos internos do funcionário, do mais antigo pro mais novo.
 

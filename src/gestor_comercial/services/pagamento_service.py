@@ -498,8 +498,14 @@ class PagamentoService:
         return funcionario
 
     @staticmethod
-    def _pendente(consumo: Pagamento) -> Decimal:
+    def pendente_do_consumo(consumo: Pagamento) -> Decimal:
+        """Quanto de UMA retirada ainda não foi quitado. Pública porque o espelho da
+        nuvem publica o consumo em aberto e não pode ter a sua própria fórmula."""
         return dinheiro(dinheiro(consumo.valor) - dinheiro(consumo.valor_quitado))
+
+    @staticmethod
+    def _pendente(consumo: Pagamento) -> Decimal:
+        return PagamentoService.pendente_do_consumo(consumo)
 
     @classmethod
     def _somar_pendente(cls, consumos: Iterable[Pagamento]) -> Decimal:
