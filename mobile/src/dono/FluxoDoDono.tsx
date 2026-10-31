@@ -14,7 +14,7 @@
  * decide entre login e início é o `observarSessao`.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { cores } from '../cores';
@@ -34,6 +34,7 @@ import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
 import { ResumoDoEspelho, resumoDoEspelho, vinculoDoDono, mensagemDoErroDaNuvem } from './nuvem';
 import { DonoLogado, entrar, observarSessao, sair } from './sessao';
+import { vendasDoDia } from './vendas';
 
 type Props = {
   /** Volta à porta de entrada — e esquece que este aparelho era do dono. */
@@ -115,6 +116,17 @@ export function FluxoDoDono({ aoVoltar }: Props) {
     });
   }, [ligacao, carregar]);
 
+  // Memorizada: a aba Vendas refaz a busca quando esta função muda de identidade,
+  // e uma função nova a cada renderização faria a busca rodar sem parar.
+  const restauranteId = estado.nome === 'pronto' ? estado.restauranteId : null;
+  const carregarVendas = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : (dia: string) => vendasDoDia(ligacao.banco, restauranteId, dia),
+    [ligacao, restauranteId],
+  );
+
   if (restaurando) {
     return (
       <View style={estilos.centro}>
@@ -142,6 +154,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       email={dono.email}
       estado={estado}
       metricas={metricas}
+      carregarVendas={carregarVendas}
       aoRecarregar={() => {
         setEstado({ nome: 'carregando' });
         setMetricas({ nome: 'carregando' });

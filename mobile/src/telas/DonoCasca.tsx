@@ -29,19 +29,28 @@ import {
 } from '../dono/menu';
 import { Botao, Cartao, Insignia, Rotulo, Toque } from '../ui';
 import { DonoInicioTela, EstadoDoInicio } from './DonoInicioTela';
+import { ultimosDias } from '../dono/metricas';
+import { ResultadoDasVendas } from '../dono/vendas';
 import { CaixaTela } from './CaixaTela';
 import { EstadoDasMetricas, PainelDoDia } from './PainelDoDia';
+import { VendasTela } from './VendasTela';
 
 type Props = {
   email: string;
   estado: EstadoDoInicio;
   metricas: EstadoDasMetricas;
+  /** Lê as vendas de um dia; `null` enquanto a conta não está ligada a uma loja. */
+  carregarVendas: ((dia: string) => Promise<ResultadoDasVendas>) | null;
   aoRecarregar: () => void;
   aoSair: () => void;
 };
 
-export function DonoCasca({ email, estado, metricas, aoRecarregar, aoSair }: Props) {
+export function DonoCasca({ email, estado, metricas, carregarVendas, aoRecarregar, aoSair }: Props) {
   const [aberta, setAberta] = useState<IdDaFerramenta | 'mais'>('inicio');
+  const [diasDeHoje] = useState(() => {
+    const [hoje, ontem] = ultimosDias(new Date(), 2);
+    return { hoje, ontem };
+  });
   const abaAcesa: IdDaAba = aberta === 'mais' ? 'mais' : abaDaFerramenta(aberta);
 
   return (
@@ -60,6 +69,8 @@ export function DonoCasca({ email, estado, metricas, aoRecarregar, aoSair }: Pro
               </>
             }
           />
+        ) : aberta === 'vendas' ? (
+          <VendasTela metricas={metricas} carregar={carregarVendas} dias={diasDeHoje} />
         ) : aberta === 'caixa' ? (
           <CaixaTela metricas={metricas} />
         ) : aberta === 'mais' ? (
