@@ -13,14 +13,17 @@ do Núcleo, envia ao Firebase Firestore:
 - `restaurantes/{id}/vendas` — vendas fechadas (e canceladas, marcadas)
 - `restaurantes/{id}/turnos` — aberturas e fechamentos de caixa
 - `restaurantes/{id}/movimentos` — sangria, reforço, despesa, consumo de funcionário
+- `restaurantes/{id}/metricas/dia-AAAA-MM-DD` — o agregado do dia, calculado pelo
+  PDV em `Decimal` (`nuvem/metricas.py`): faturamento, ticket médio, lucro (com a
+  contagem do que ficou sem custo), pagamentos por forma, movimentos por tipo,
+  vendas por hora, por atendente/operador e ranking de produtos. Um documento por
+  dia, sobrescrito a cada ciclo em que o dia muda. Existe porque o app do dono
+  **não soma dinheiro**: ele só exibe o que já veio pronto. Não passa pela fila
+  (a fila guarda retrato imutável; métrica de hoje muda a cada venda).
+  Também sobem `metricas/semana-AAAA-Www` e `metricas/mes-AAAA-MM`, com os
+  mesmos campos mais `inicio`/`fim`, refeitos só quando um dia dentro deles muda.
 
 Autenticação centralizada do dono pelo Firebase Auth.
-
-> A coleção `metricas` (agregados prontos) estava prevista aqui e **não** foi
-> feita: montar agregado antes de o dashboard existir é inventar a pergunta
-> junto com a resposta. Ela entra na Fase 4, quando as telas do dono disserem
-> quais números precisam vir somados. Os três espelhos acima têm tudo que um
-> agregado desses precisaria.
 
 ## O que a nuvem não é
 
