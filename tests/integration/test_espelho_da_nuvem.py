@@ -22,6 +22,11 @@ AGORA = datetime(2026, 9, 25, 21, 0)
 RESTAURANTE = "food-truck-do-pai"
 
 
+def _sem_agregados(registros):
+    """Tira os documentos que o PDV calcula (`metricas`, `consumo`): têm testes próprios."""
+    return [r for r in registros if not r[0].endswith(("/metricas", "/consumo"))]
+
+
 def _so_vendas(registros):
     """Os envios que são venda. Os agregados do dia (`metricas`) sobem no mesmo
     ciclo e têm os testes próprios em `test_metricas_da_nuvem.py`."""
@@ -215,7 +220,9 @@ def test_o_turno_e_o_movimento_vao_para_colecoes_proprias(
 
     espelho.ciclo(agora=AGORA)
 
-    assert nuvem.envios == [(f"restaurantes/{RESTAURANTE}/turnos", f"turno-{caixa_aberto.id}")]
+    assert _sem_agregados(nuvem.envios) == [
+        (f"restaurantes/{RESTAURANTE}/turnos", f"turno-{caixa_aberto.id}")
+    ]
 
 
 def test_a_poda_nao_toca_no_que_ainda_nao_subiu(

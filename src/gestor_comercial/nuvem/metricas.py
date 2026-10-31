@@ -48,6 +48,7 @@ from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
 from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
+from gestor_comercial.nuvem.consumo import montar_consumo_em_aberto
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
 from gestor_comercial.nuvem.horarios import montar_dias_da_semana, montar_horarios
@@ -58,6 +59,7 @@ from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reai
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
 from gestor_comercial.services.caixa_service import CaixaService, ResumoCaixa
+from gestor_comercial.services.pagamento_service import PagamentoService
 from gestor_comercial.services.dinheiro import dinheiro
 
 COLECAO = "metricas"
@@ -83,6 +85,8 @@ ZERO = Decimal("0")
 
 ID_DO_PAINEL = "painel"
 ID_DAS_TENDENCIAS = "tendencias"
+COLECAO_DO_CONSUMO = "consumo"
+ID_DO_CONSUMO = "em_aberto"
 
 
 def _periodo_anterior(tipo: str, primeiro: date, ultimo: date) -> tuple[date, date]:
@@ -370,6 +374,8 @@ class PublicadorDeMetricas:
         self._dias_crus: dict[date, dict] = {}
         self._resumo_do_painel: str | None = None
         self._tendencias_de: date | None = None
+        self._resumo_do_consumo: str | None = None
+        self._colecao_do_consumo = f"restaurantes/{restaurante_id}/{COLECAO_DO_CONSUMO}"
         # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
         self._sujos: set[tuple[str, str, date, date]] = set()
 
@@ -405,6 +411,7 @@ class PublicadorDeMetricas:
             + self._publicar_periodos(agora)
             + self._publicar_painel(agora)
             + self._publicar_tendencias(agora)
+            + self._publicar_consumo(agora)
         )
 
     def _publicar_periodos(self, agora: datetime) -> int:
@@ -431,6 +438,38 @@ class PublicadorDeMetricas:
             self._sujos.discard(chave)
             enviados += 1
         return enviados
+
+    def _publicar_consumo(self, agora: datetime) -> int:
+        """Quanto cada funcionário deve do consumo interno. Só espelho: o app lê e
+        (em outra etapa) pede a quitação; quem altera o saldo é o PDV.
+
+        Uma consulta só por ciclo, e o documento só sobe quando muda. Publica
+        também o documento vazio (ninguém deve nada): é o que faz a tela do app
+        passar de "deve R$ X" para "nada em aberto" depois de uma quitação."""
+        retiradas = [
+            {
+                "id": c.id,
+                "funcionario_id": c.funcionario_consumo_id,
+                "nome": c.funcionario_consumo.nome,
+                "ativo": c.funcionario_consumo.ativo,
+                "em": c.registrado_em,
+                "valor": dinheiro(c.valor),
+                "quitado": dinheiro(c.valor_quitado),
+                "pendente": PagamentoService.pendente_do_consumo(c),
+            }
+            for c in self._uow.pagamentos.listar_consumos_com_saldo()
+        ]
+        documento = montar_consumo_em_aberto(retiradas, agora)
+        resumo = _resumo(documento)
+        if resumo == self._resumo_do_consumo:
+            return 0
+        try:
+            self._cliente.enviar(self._colecao_do_consumo, ID_DO_CONSUMO, documento)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("Consumo em aberto não subiu: %s", erro)
+            return 0
+        self._resumo_do_consumo = resumo
+        return 1
 
     def _publicar_tendencias(self, agora: datetime) -> int:
         """A tendência de cada atendente, uma vez por dia.

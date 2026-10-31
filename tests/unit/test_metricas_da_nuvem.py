@@ -168,7 +168,7 @@ def test_o_publicador_sobe_o_dia_e_nao_repete_o_que_nao_mudou(
     pub = PublicadorDeMetricas(uow, nuvem, "loja")
     agora = datetime.now()
 
-    assert pub.publicar(agora) == 4  # o dia, a semana, o mês e o painel
+    assert pub.publicar(agora) == 5  # o dia, a semana, o mês, o painel e o consumo
     doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
     assert doc["vendas_fechadas"] == 1
     assert doc["faturamento"] == "10.00"
@@ -185,7 +185,7 @@ def test_venda_nova_no_mesmo_dia_reenvia_o_documento_do_dia(
     pub.publicar(datetime.now())
     _vender(comandas, pagamentos, mesa, produto)
 
-    assert pub.publicar(datetime.now()) == 4
+    assert pub.publicar(datetime.now()) == 4  # o consumo não mudou, então não sobe de novo
     docs = [d for d in nuvem.da_colecao("restaurantes/loja/metricas") if d["tipo"] != "PAINEL"]
     assert len(docs) == 3  # sobrescreveu, não duplicou
     assert {d["vendas_fechadas"] for d in docs} == {2}
@@ -199,7 +199,7 @@ def test_sem_internet_nao_levanta_e_tenta_de_novo_no_ciclo_seguinte(
     assert pub.publicar(datetime.now()) == 0
 
     pub._cliente = ClienteDeMemoria()
-    assert pub.publicar(datetime.now()) == 4
+    assert pub.publicar(datetime.now()) == 5
 
 
 # -- semana e mês ------------------------------------------------------------
@@ -286,7 +286,7 @@ def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
     assert pub.publicar(datetime.now()) == 1  # só o dia
 
     nuvem.derrubar = False
-    assert pub.publicar(datetime.now()) == 3  # a semana, o mês e o painel que ficaram para trás
+    assert pub.publicar(datetime.now()) == 4  # a semana, o mês, o painel e o consumo que ficaram para trás
 
 
 # -- caixa: turnos conferidos --------------------------------------------------
