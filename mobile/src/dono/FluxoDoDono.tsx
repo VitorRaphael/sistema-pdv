@@ -19,6 +19,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { cores } from '../cores';
 import { DonoCasca } from '../telas/DonoCasca';
+import { SenhaDoDonoTela } from '../telas/SenhaDoDonoTela';
 import { EstadoDoInicio } from '../telas/DonoInicioTela';
 import { EstadoDasMetricas } from '../telas/PainelDoDia';
 import {
@@ -34,6 +35,7 @@ import { DonoLoginTela } from '../telas/DonoLoginTela';
 import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
 import { ResumoDoEspelho, resumoDoEspelho, vinculoDoDono, mensagemDoErroDaNuvem } from './nuvem';
+import { esquecer, tamanhoCadastrado } from './senha';
 import { DonoLogado, entrar, observarSessao, sair } from './sessao';
 import { vendasDoDia } from './vendas';
 
@@ -57,6 +59,11 @@ export function FluxoDoDono({ aoVoltar }: Props) {
   const [restaurando, setRestaurando] = useState(leitura.ok);
   const [estado, setEstado] = useState<EstadoDoInicio>({ nome: 'carregando' });
   const [metricas, setMetricas] = useState<EstadoDasMetricas>({ nome: 'carregando' });
+  // A porta da senha do app (`dono/senha.ts`). Guarda de QUEM é a resposta: sair de uma
+  // conta e entrar em outra no mesmo aparelho não pode herdar o "liberado" da anterior.
+  const [porta, setPorta] = useState<{ uid: string; estado: 'cadastrar' | 'entrar' | 'liberado' } | null>(null);
+  /** O dono acabou de digitar e-mail e senha do Firebase nesta abertura: já provou quem é. */
+  const [recemEntrou, setRecemEntrou] = useState(false);
 
   // Não marca `carregando` aqui, de propósito: o estado já nasce assim, e quem
   // recarrega a pedido marca antes de chamar.
@@ -119,6 +126,20 @@ export function FluxoDoDono({ aoVoltar }: Props) {
     });
   }, [ligacao, carregar]);
 
+  // Descobre se esta conta já tem senha cadastrada neste aparelho. O `setPorta` fica no
+  // retorno da promessa, e não direto no efeito, porque é a resposta de um sistema de fora.
+  const uidDoDono = dono?.uid ?? null;
+  useEffect(() => {
+    if (uidDoDono === null) return;
+    let ativo = true;
+    void tamanhoCadastrado(uidDoDono).then((tamanho) => {
+      if (ativo) setPorta({ uid: uidDoDono, estado: tamanho === null ? 'cadastrar' : 'entrar' });
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [uidDoDono]);
+
   // Memorizada: a aba Vendas refaz a busca quando esta função muda de identidade,
   // e uma função nova a cada renderização faria a busca rodar sem parar.
   const restauranteId = estado.nome === 'pronto' ? estado.restauranteId : null;
@@ -145,6 +166,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
         aoEntrar={async (email, senha) => {
           if (ligacao === null) return 'A ligação com o Firebase não subiu.';
           const resultado = await entrar(ligacao.auth, email, senha);
+          if (resultado.ok) setRecemEntrou(true);
           return resultado.ok ? null : resultado.mensagem;
         }}
         aoVoltar={aoVoltar}
@@ -152,8 +174,35 @@ export function FluxoDoDono({ aoVoltar }: Props) {
     );
   }
 
+  const estadoDaPorta = porta !== null && porta.uid === dono.uid ? porta.estado : null;
+  if (estadoDaPorta === null) {
+    return (
+      <View style={estilos.centro}>
+        <ActivityIndicator color={cores.acento} size="large" />
+      </View>
+    );
+  }
+  // Quem acabou de digitar a senha do Firebase só precisa da senha do app se ainda não tem uma.
+  if (estadoDaPorta === 'cadastrar' || (estadoDaPorta === 'entrar' && !recemEntrou)) {
+    const uid = dono.uid;
+    return (
+      <SenhaDoDonoTela
+        modo={estadoDaPorta}
+        uid={uid}
+        aoLiberar={() => setPorta({ uid, estado: 'liberado' })}
+        aoEsquecer={async () => {
+          // Esqueceu: a senha some e a conta sai. O dono volta ao login do Firebase (sem passar
+          // pela porta de entrada, porque o aparelho continua sendo do dono) e cadastra outra.
+          await esquecer(uid);
+          await sair(ligacao.auth);
+        }}
+      />
+    );
+  }
+
   return (
     <DonoCasca
+      uid={dono.uid}
       email={dono.email}
       estado={estado}
       metricas={metricas}

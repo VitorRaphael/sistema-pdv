@@ -39,6 +39,8 @@ import { ProdutosTela } from './ProdutosTela';
 import { VendasTela } from './VendasTela';
 
 type Props = {
+  /** A conta do dono: a senha de confirmação da quitação é guardada por ela. */
+  uid: string;
   email: string;
   estado: EstadoDoInicio;
   metricas: EstadoDasMetricas;
@@ -48,7 +50,7 @@ type Props = {
   aoSair: () => void;
 };
 
-export function DonoCasca({ email, estado, metricas, carregarVendas, aoRecarregar, aoSair }: Props) {
+export function DonoCasca({ uid, email, estado, metricas, carregarVendas, aoRecarregar, aoSair }: Props) {
   const [aberta, setAberta] = useState<IdDaFerramenta | 'mais'>('inicio');
   const [diasDeHoje] = useState(() => {
     const [hoje, ontem] = ultimosDias(new Date(), 2);
