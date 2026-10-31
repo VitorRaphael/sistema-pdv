@@ -14,7 +14,7 @@ import {
 describe('menu do dono', () => {
   test('as sete ferramentas do escopo existem, sem repetição', () => {
     const ids = FERRAMENTAS.map((f) => f.id);
-    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'pessoas', 'horarios', 'aovivo']);
+    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'pessoas', 'horarios']);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -31,12 +31,12 @@ describe('menu do dono', () => {
     }
   });
 
-  test('"Mais" guarda Pessoas, Horários e Ao vivo', () => {
-    expect(ferramentasDeMais().map((f) => f.id)).toEqual(['pessoas', 'horarios', 'aovivo']);
+  test('"Mais" guarda Pessoas e Horários', () => {
+    expect(ferramentasDeMais().map((f) => f.id)).toEqual(['pessoas', 'horarios']);
   });
 
   test('ferramenta fora da barra acende a aba "Mais"', () => {
-    expect(abaDaFerramenta('aovivo')).toBe('mais');
+    expect(abaDaFerramenta('horarios')).toBe('mais');
     expect(abaDaFerramenta('caixa')).toBe('caixa');
   });
 
@@ -45,6 +45,10 @@ describe('menu do dono', () => {
       expect(ferramenta.pergunta.length).toBeGreaterThan(0);
       expect(ferramenta.vaiMostrar.length).toBeGreaterThan(0);
     }
+  });
+
+  test('o "Ao vivo" não existe: o PDV da loja é fraco e o Vitor decidiu não carregá-lo com isso', () => {
+    expect(FERRAMENTAS.map((f) => f.id as string)).not.toContain('aovivo');
   });
 
   test('id desconhecido não passa calado', () => {

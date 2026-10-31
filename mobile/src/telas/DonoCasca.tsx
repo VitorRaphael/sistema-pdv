@@ -6,7 +6,7 @@
  * mesmo espírito do `App.tsx` (sem Expo Router; ver `mobile/AGENTS.md`).
  *
  * **Esta primeira entrega é só a casca.** As abas Caixa, Vendas, Produtos,
- * Pessoas, Horários e Ao vivo mostram o que VÃO mostrar (o mapa em
+ * Pessoas e Horários mostram o que VÃO mostrar (o mapa em
  * `dono/menu.ts`) e dizem na tela que ainda não estão prontas — a mesma
  * honestidade da tela provisória: número inventado seria lido como dado real.
  * O Início mantém a prova de ligação com a nuvem, agora com o hub de

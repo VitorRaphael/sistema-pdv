@@ -5,7 +5,7 @@
  * teste confere o mapa sem montar tela. Acrescentar uma ferramenta é uma linha
  * nova neste arquivo.
  *
- * A barra de baixo tem quatro abas fixas e "Mais", porque sete botões num
+ * A barra de baixo tem quatro abas fixas e "Mais", porque seis botões num
  * celular viram alvo pequeno demais. Tudo o que não cabe na barra mora em
  * "Mais", e o hub do Início mostra TODAS as ferramentas, de modo que nada fica
  * escondido de quem não procura em "Mais".
@@ -17,8 +17,7 @@ export type IdDaFerramenta =
   | 'vendas'
   | 'produtos'
   | 'pessoas'
-  | 'horarios'
-  | 'aovivo';
+  | 'horarios';
 
 export type Ferramenta = {
   id: IdDaFerramenta;
@@ -80,14 +79,6 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
     pergunta: 'Quando a loja enche?',
     vaiMostrar: ['Pico por hora', 'Pico por dia da semana'],
     fonte: 'metricas',
-  },
-  {
-    id: 'aovivo',
-    rotulo: 'Ao vivo',
-    glifo: '●',
-    pergunta: 'O que está acontecendo agora?',
-    vaiMostrar: ['Comandas abertas', 'Mesas ocupadas'],
-    fonte: 'a desenhar (o PDV ainda não espelha comandas abertas)',
   },
 ] as const;
 
