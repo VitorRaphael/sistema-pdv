@@ -94,6 +94,40 @@ export type PainelDosDias = {
   series: Record<NomeDaSerie, SerieDoPainel>;
 };
 
+export type ClasseDoProduto = 'ESTRELA' | 'PUXA_VENDA' | 'OPORTUNIDADE' | 'REVER' | 'SEM_CUSTO';
+
+/** Um produto no ranking do período. Posição, barra e margem vêm prontas do PDV. */
+export type ProdutoDoRanking = {
+  produto: string;
+  categoria: string | null;
+  quantidade: number;
+  faturamento: string;
+  /** `null` quando nenhum item vendido tinha custo cadastrado. */
+  lucro: string | null;
+  margemPct: string | null;
+  participacaoPct: string | null;
+  itensSemCusto: number;
+  /** `null` quando há produtos de menos para ter média. */
+  classe: ClasseDoProduto | null;
+  posFaturamento: number;
+  posQuantidade: number;
+  posLucro: number | null;
+  barraFaturamento: number;
+  barraQuantidade: number;
+  barraLucro: number;
+};
+
+export type CategoriaDoRanking = {
+  categoria: string;
+  produtos: number;
+  quantidade: number;
+  faturamento: string;
+  lucro: string | null;
+  margemPct: string | null;
+  participacaoPct: string | null;
+  barra: number;
+};
+
 export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
 
 export type EstadoDasMetricas =
@@ -149,6 +183,8 @@ export type MetricasDoDia = {
   turnos: TurnoConferido[];
   anterior: PeriodoAnterior | null;
   consultor: ConsultorDoPeriodo | null;
+  produtos: ProdutoDoRanking[];
+  categorias: CategoriaDoRanking[];
 };
 
 /** `Date` → `AAAA-MM-DD` na hora do aparelho (a loja e o dono usam o mesmo relógio). */
@@ -210,6 +246,62 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
       : [],
     anterior: lerAnterior(t.anterior),
     consultor: lerConsultor(t.consultor),
+    produtos: lista(t.por_produto, lerProdutoDoRanking),
+    categorias: lista(t.por_categoria, lerCategoriaDoRanking),
+  };
+}
+
+function lista<T>(bruto: unknown, ler: (x: Record<string, unknown>) => T | null): T[] {
+  if (!Array.isArray(bruto)) return [];
+  return (bruto as unknown[])
+    .map((x) => (typeof x === 'object' && x !== null ? ler(x as Record<string, unknown>) : null))
+    .filter((x): x is T => x !== null);
+}
+
+/** A barra é um inteiro de 0 a 100 que vem de fora: trava para o desenho nunca estourar. */
+function barra(valor: unknown): number {
+  return Math.min(100, Math.max(0, inteiro(valor)));
+}
+
+const CLASSES: readonly string[] = ['ESTRELA', 'PUXA_VENDA', 'OPORTUNIDADE', 'REVER', 'SEM_CUSTO'];
+
+function lerProdutoDoRanking(p: Record<string, unknown>): ProdutoDoRanking | null {
+  const produto = texto(p.produto);
+  const faturamento = texto(p.faturamento);
+  if (produto === null || faturamento === null) return null;
+  return {
+    produto,
+    categoria: texto(p.categoria),
+    quantidade: inteiro(p.quantidade),
+    faturamento,
+    lucro: texto(p.lucro),
+    margemPct: texto(p.margem_pct),
+    participacaoPct: texto(p.participacao_pct),
+    itensSemCusto: inteiro(p.itens_sem_custo),
+    // Classe desconhecida vira `null`: o app não rotula o que não reconhece.
+    classe: CLASSES.includes(p.classe as string) ? (p.classe as ClasseDoProduto) : null,
+    posFaturamento: inteiro(p.pos_faturamento),
+    posQuantidade: inteiro(p.pos_quantidade),
+    posLucro: typeof p.pos_lucro === 'number' ? p.pos_lucro : null,
+    barraFaturamento: barra(p.barra_faturamento),
+    barraQuantidade: barra(p.barra_quantidade),
+    barraLucro: barra(p.barra_lucro),
+  };
+}
+
+function lerCategoriaDoRanking(c: Record<string, unknown>): CategoriaDoRanking | null {
+  const categoria = texto(c.categoria);
+  const faturamento = texto(c.faturamento);
+  if (categoria === null || faturamento === null) return null;
+  return {
+    categoria,
+    produtos: inteiro(c.produtos),
+    quantidade: inteiro(c.quantidade),
+    faturamento,
+    lucro: texto(c.lucro),
+    margemPct: texto(c.margem_pct),
+    participacaoPct: texto(c.participacao_pct),
+    barra: barra(c.barra),
   };
 }
 
