@@ -168,7 +168,7 @@ def test_o_publicador_sobe_o_dia_e_nao_repete_o_que_nao_mudou(
     pub = PublicadorDeMetricas(uow, nuvem, "loja")
     agora = datetime.now()
 
-    assert pub.publicar(agora) == 3  # o dia, a semana e o mês
+    assert pub.publicar(agora) == 4  # o dia, a semana, o mês e o painel
     doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
     assert doc["vendas_fechadas"] == 1
     assert doc["faturamento"] == "10.00"
@@ -185,8 +185,8 @@ def test_venda_nova_no_mesmo_dia_reenvia_o_documento_do_dia(
     pub.publicar(datetime.now())
     _vender(comandas, pagamentos, mesa, produto)
 
-    assert pub.publicar(datetime.now()) == 3
-    docs = nuvem.da_colecao("restaurantes/loja/metricas")
+    assert pub.publicar(datetime.now()) == 4
+    docs = [d for d in nuvem.da_colecao("restaurantes/loja/metricas") if d["tipo"] != "PAINEL"]
     assert len(docs) == 3  # sobrescreveu, não duplicou
     assert {d["vendas_fechadas"] for d in docs} == {2}
 
@@ -199,7 +199,7 @@ def test_sem_internet_nao_levanta_e_tenta_de_novo_no_ciclo_seguinte(
     assert pub.publicar(datetime.now()) == 0
 
     pub._cliente = ClienteDeMemoria()
-    assert pub.publicar(datetime.now()) == 3
+    assert pub.publicar(datetime.now()) == 4
 
 
 # -- semana e mês ------------------------------------------------------------
@@ -264,7 +264,7 @@ def test_semana_e_mes_so_sao_refeitos_quando_um_dia_dentro_deles_muda(
     assert len(nuvem.envios) == antes  # nada mudou, nada subiu
 
     _vender(comandas, pagamentos, mesa, produto)
-    assert pub.publicar(datetime.now()) == 3
+    assert pub.publicar(datetime.now()) == 4
 
 
 def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
@@ -286,7 +286,7 @@ def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
     assert pub.publicar(datetime.now()) == 1  # só o dia
 
     nuvem.derrubar = False
-    assert pub.publicar(datetime.now()) == 2  # a semana e o mês que ficaram para trás
+    assert pub.publicar(datetime.now()) == 3  # a semana, o mês e o painel que ficaram para trás
 
 
 # -- caixa: turnos conferidos --------------------------------------------------
@@ -357,3 +357,45 @@ def test_turno_ainda_aberto_nao_sobe(
     PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
     (doc,) = [d for d in nuvem.da_colecao("restaurantes/loja/metricas") if d["tipo"] == "METRICA_DIA"]
     assert doc["turnos"] == []
+
+
+# -- consultor e painel dentro do publicador -----------------------------------------------
+
+
+def test_documento_do_dia_leva_o_anterior_e_o_consultor(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    venda = _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
+    assert doc["consultor"]["veredito"] in {"BEM", "ATENCAO", "SEM_BASE"}
+    ids = [m["id"] for m in doc["consultor"]["metricas"]]
+    assert "faturamento" in ids and "falta_no_caixa" in ids
+    # o dia de hoje ainda está em andamento: o volume não é comparado
+    fat = next(m for m in doc["consultor"]["metricas"] if m["id"] == "faturamento")
+    assert fat["situacao"] == "EM_ANDAMENTO"
+
+
+def test_o_painel_sobe_uma_vez_e_so_de_novo_se_mudar(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    pub.publicar(datetime.now())
+
+    painel = nuvem.documentos[("restaurantes/loja/metricas", "painel")]
+    assert painel["series"]["faturamento"]["pontos"][-1]["valor"] == "10.00"
+    assert painel["series"]["faturamento"]["pontos"][-1]["altura"] == 100
+
+    antes = len(nuvem.envios)
+    pub.publicar(datetime.now())
+    assert len(nuvem.envios) == antes
+
+
+def test_sem_nenhuma_venda_nao_sobe_painel_de_zeros(uow, gerente, caixa_aberto):
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+    assert ("restaurantes/loja/metricas", "painel") not in nuvem.documentos

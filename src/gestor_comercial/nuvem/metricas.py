@@ -48,6 +48,7 @@ from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
+from gestor_comercial.nuvem.consultor import comparar, montar_painel
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
@@ -73,6 +74,16 @@ SITUACAO_NAO_CONFERIDO = "NAO_CONFERIDO"
 DIAS_ANTIGOS_POR_CICLO = 10
 
 ZERO = Decimal("0")
+
+
+ID_DO_PAINEL = "painel"
+
+
+def _periodo_anterior(tipo: str, primeiro: date, ultimo: date) -> tuple[date, date]:
+    """O período comparável: o mesmo dia da semana passada, a semana passada, o mês passado."""
+    if tipo == TIPO_MES:
+        return mes_de(primeiro - timedelta(days=1))
+    return primeiro - timedelta(days=7), ultimo - timedelta(days=7)
 
 
 def id_da_metrica(dia: date) -> str:
@@ -352,6 +363,8 @@ class PublicadorDeMetricas:
         self._colecao = f"restaurantes/{restaurante_id}/{COLECAO}"
         self._enviados: dict[date, str] = {}
         self._periodos: dict[str, str] = {}
+        self._dias_crus: dict[date, dict] = {}
+        self._resumo_do_painel: str | None = None
         # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
         self._sujos: set[tuple[str, str, date, date]] = set()
 
@@ -382,7 +395,7 @@ class PublicadorDeMetricas:
             # O dia mudou, então a semana e o mês que o contêm também mudaram.
             self._sujos.add((id_da_semana(dia), TIPO_SEMANA, *semana_de(dia)))
             self._sujos.add((id_do_mes(dia), TIPO_MES, *mes_de(dia)))
-        return enviados + self._publicar_periodos(agora)
+        return enviados + self._publicar_periodos(agora) + self._publicar_painel(agora)
 
     def _publicar_periodos(self, agora: datetime) -> int:
         """Semana e mês só são refeitos quando um dia dentro deles mudou.
@@ -409,7 +422,52 @@ class PublicadorDeMetricas:
             enviados += 1
         return enviados
 
+    def _publicar_painel(self, agora: datetime) -> int:
+        """Os pontos do gráfico do Início, já em altura. Um documento só (`painel`)."""
+        hoje = agora.date()
+        docs: dict[date, dict] = {}
+        for i in range(14):
+            dia = hoje - timedelta(days=i)
+            doc = self._cru(dia, dia, TIPO, agora, usar_cache=True)
+            if not _vazio(doc):
+                docs[dia] = doc
+        if not docs:
+            return 0  # nada vendido em duas semanas: não vale um painel de zeros
+        painel = montar_painel(docs, hoje, agora)
+        resumo = _resumo(painel)
+        if resumo == self._resumo_do_painel:
+            return 0
+        try:
+            self._cliente.enviar(self._colecao, ID_DO_PAINEL, painel)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("Painel das métricas não subiu: %s", erro)
+            return 0
+        self._resumo_do_painel = resumo
+        return 1
+
     def _calcular(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:
+        """O documento do período, já com o `anterior` e o `consultor`."""
+        documento = self._cru(primeiro, ultimo, tipo, agora, usar_cache=False)
+        ini, fim = _periodo_anterior(tipo, primeiro, ultimo)
+        anterior = self._cru(ini, fim, tipo, agora, usar_cache=tipo == TIPO)
+        # Período que ainda não terminou não tem o volume comparado (ver consultor.py).
+        documento.update(comparar(documento, anterior, em_andamento=ultimo >= agora.date()))
+        return documento
+
+    def _cru(
+        self, primeiro: date, ultimo: date, tipo: str, agora: datetime, usar_cache: bool
+    ) -> dict:
+        """A conta do período sem comparação. Dia antigo vem do cache: um dia que
+        passou não muda, e recalculá-lo a cada ciclo seria custo sem ganho."""
+        antigo = tipo == TIPO and primeiro < agora.date() - timedelta(days=1)
+        if usar_cache and antigo and primeiro in self._dias_crus:
+            return self._dias_crus[primeiro]
+        documento = self._calcular_cru(primeiro, ultimo, tipo, agora)
+        if tipo == TIPO and antigo:
+            self._dias_crus[primeiro] = documento
+        return documento
+
+    def _calcular_cru(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:
         inicio = datetime.combine(primeiro, time.min)
         fim = datetime.combine(ultimo + timedelta(days=1), time.min)
         comandas = self._uow.session.scalars(
