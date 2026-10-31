@@ -20,6 +20,7 @@ from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
 from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.pagamento import Pagamento
 from gestor_comercial.domain.quitacao_consumo import QuitacaoConsumo
+from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.assinatura import ler_assinatura
 from gestor_comercial.services.auth_service import AuthService
@@ -147,6 +148,15 @@ class SessaoDeRetirada:
 
 
 @transacional
+@dataclass(frozen=True)
+class ResultadoDaQuitacao:
+    """O que uma baixa de consumo fez: quanto abateu, o saldo que ficou e o registro."""
+
+    valor: Decimal
+    saldo_depois: Decimal
+    quitacao_id: int
+
+
 class PagamentoService:
     """Pagamento parcial/múltiplo, troco e quitação de consumo interno (§3.7, §3.8)."""
 
@@ -434,17 +444,52 @@ class PagamentoService:
 
     def quitar(self, funcionario_id: int, valor: Decimal, pin_gerente: str) -> Decimal:
         """Abate a dívida do mais antigo para o mais novo e devolve o saldo que sobrou."""
-        funcionario = self.funcionarios.buscar(funcionario_id)
+        self.funcionarios.buscar(funcionario_id)
         gerente = self.auth.validar_pin_gerente(pin_gerente)
+        return self._baixar(funcionario_id, valor, gerente).saldo_depois
 
-        montante = self._valor_monetario(valor, "valor da quitação")
-        if montante <= ZERO:
+    def quitar_autorizado(
+        self,
+        funcionario_id: int,
+        valor: Decimal | None,
+        autorizado_por: Usuario,
+        confirmar: bool = True,
+    ) -> ResultadoDaQuitacao:
+        """A mesma baixa, sem PIN: a autorização veio de fora.
+
+        Existe para o pedido de quitação que o dono faz pelo app (`nuvem/pedidos.py`):
+        quem autoriza ali é o login dele na nuvem, e o PDV só aplica. `valor=None`
+        é "quitar o total", e o total é o saldo **da hora de aplicar**, dentro da
+        mesma transação — o saldo que o dono viu na tela pode já ter mudado.
+
+        `confirmar=False` deixa o `commit` para quem chamou. O processador de
+        pedidos precisa gravar o registro do pedido NA MESMA transação da baixa: se
+        o PDV caísse entre dois commits, a quitação ficaria aplicada sem o pedido
+        registrado, e o ciclo seguinte a aplicaria de novo.
+        """
+        return self._baixar(funcionario_id, valor, autorizado_por, confirmar)
+
+    def _baixar(
+        self,
+        funcionario_id: int,
+        valor: Decimal | None,
+        gerente: Usuario,
+        confirmar: bool = True,
+    ) -> ResultadoDaQuitacao:
+        funcionario = self.funcionarios.buscar(funcionario_id)
+
+        # A ordem das recusas é a de sempre (valor, depois saldo): as telas e os
+        # testes conhecem essas mensagens, e `valor=None` (o total) pula a primeira.
+        montante = None if valor is None else self._valor_monetario(valor, "valor da quitação")
+        if montante is not None and montante <= ZERO:
             raise RegraDeNegocioError("O valor a quitar deve ser maior que zero.")
 
         consumos = self.uow.pagamentos.listar_consumos_do_funcionario(funcionario_id)
         saldo_devedor = self._somar_pendente(consumos)
         if saldo_devedor <= ZERO:
             raise RegraDeNegocioError(f"{funcionario.nome} não tem consumo em aberto para dar baixa.")
+        if montante is None:
+            montante = saldo_devedor
         if montante > saldo_devedor:
             raise RegraDeNegocioError(
                 f"O valor a quitar (R$ {montante}) passa do consumo em aberto de R$ {saldo_devedor}."
@@ -464,7 +509,7 @@ class PagamentoService:
             self.uow.pagamentos.salvar(consumo)
             a_aplicar = dinheiro(a_aplicar - aplicado)
 
-        self.uow.quitacoes.salvar(
+        quitacao = self.uow.quitacoes.salvar(
             QuitacaoConsumo(
                 valor_quitado=montante,
                 quitado_em=datetime.now(),
@@ -478,8 +523,9 @@ class PagamentoService:
         )
         funcionario.saldo_devedor = novo_saldo
         self.uow.funcionarios.salvar(funcionario)
-        self.uow.commit()
-        return novo_saldo
+        if confirmar:
+            self.uow.commit()
+        return ResultadoDaQuitacao(montante, novo_saldo, quitacao.id)
 
     # ------------------------------------------------------------------
     # Apoio
