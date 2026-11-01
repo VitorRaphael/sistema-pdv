@@ -38,6 +38,9 @@ a quantidade e os números sorteados.
 3. Abra o PDV de teste (abaixo). O `gestor.log` mostra "Espelho da nuvem no ar (restaurante dev)"
    e "Quitação de consumo pelo app do dono: LIGADA".
 
+> Validado em 2026-11-01: com a credencial no lugar o espelho subiu (0 falhas) e uma quitação
+> feita pelo app no celular foi aplicada no PDV de teste. Ver `V2.md`.
+
 ## Abrir
 
     bash tools/rodar_teste.sh
