@@ -78,6 +78,8 @@ def essencial(doc: dict) -> dict:
         "faturamento": doc["faturamento"],
         "vendas_fechadas": doc["vendas_fechadas"],
         "vendas_canceladas": doc["vendas_canceladas"],
+        # `.get`: documento antigo, de antes de 2026-11-01, não tinha o campo.
+        "valor_cancelado": doc.get("valor_cancelado"),
         "ticket_medio": doc["ticket_medio"],
         "lucro_itens": doc["lucro_itens"],
     }

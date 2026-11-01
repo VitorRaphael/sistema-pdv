@@ -116,6 +116,23 @@ def cardapio(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.
     )
 
 
+@roteador.get("/cardapio/fotos", response_model=schemas.FotosDoCardapio)
+def fotos_do_cardapio(
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.FotosDoCardapio:
+    """As fotos que o dono já cadastrou no PDV, por id de produto. Só leitura."""
+    from gestor_comercial.nuvem.cardapio import foto_em_base64
+    from gestor_comercial.services.imagem_service import resolver_caminho_thumbnail
+
+    fotos: dict[str, str] = {}
+    for produto in contexto.cardapio.listar_produtos_para_lancamento():
+        caminho = resolver_caminho_thumbnail(produto.imagem_path)
+        texto = foto_em_base64(caminho) if caminho is not None else None
+        if texto is not None:
+            fotos[str(produto.id)] = texto
+    return schemas.FotosDoCardapio(fotos=fotos)
+
+
 @roteador.get("/mesas", response_model=schemas.Mesas)
 def mesas(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.Mesas:
     """O salão como o PDV o vê: número, situação, e a conta em aberto de cada uma."""

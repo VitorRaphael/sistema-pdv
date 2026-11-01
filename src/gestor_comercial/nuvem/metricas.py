@@ -26,6 +26,11 @@ novo, sem estado para reparar.
   de fora: lucro sobre um subconjunto precisa dizer qual, senão parece o todo.
 * `pagamentos` — soma de `valor` por forma. O `valor` gravado já é o que entrou
   na conta (o troco fica de fora), então dinheiro aqui não infla.
+* `pagamentos_barra` — a fatia de cada forma no total recebido, de 0 a 100,
+  para o app desenhar a barra sem dividir dinheiro (layout de 2026-11-01).
+* `valor_cancelado` — soma de `valor_total` das vendas CANCELADAS no período:
+  a "perda por cancelamento" do Início. Não desconta nada do faturamento, que
+  já não contava a cancelada.
 * `movimentos` — sangria, reforço, despesa e consumo de funcionário do dia,
   somados por tipo. Sobe separado do faturamento porque é dinheiro que mexe na
   gaveta sem passar por comanda.
@@ -38,18 +43,28 @@ import hashlib
 import json
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.domain.caixa import Caixa
 from gestor_comercial.domain.comanda import Comanda
-from gestor_comercial.domain.enums import StatusCaixa, StatusComanda
+from gestor_comercial.domain.enums import FormaPagamento, StatusCaixa, StatusComanda
+from gestor_comercial.domain.pagamento import Pagamento
 from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
-from gestor_comercial.nuvem.consumo import montar_consumo_em_aberto
+from gestor_comercial.nuvem.consumo import (
+    MESES_DE_HISTORICO,
+    id_do_consumo_do_mes,
+    montar_consumo_do_mes,
+    montar_consumo_em_aberto,
+)
+from gestor_comercial.nuvem.equipe import montar_equipe
 from gestor_comercial.nuvem.cliente import ClienteDaNuvem, ErroDaNuvem
+from gestor_comercial.nuvem.cardapio import foto_em_base64, montar_partes
+from gestor_comercial.nuvem.comparativo import ID_DO_COMPARATIVO, MESES_COMPARADOS, montar_comparativo
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
 from gestor_comercial.nuvem.horarios import montar_dias_da_semana, montar_horarios
 from gestor_comercial.nuvem.pessoas import montar_atendentes, montar_consumo, montar_operadores
@@ -182,6 +197,7 @@ def montar_metricas_do_periodo(
     bruto = sum((_dec(v["valor_bruto"]) for v in fechadas), ZERO)
     desconto = sum((_dec(v["valor_desconto"]) for v in fechadas), ZERO)
     faturamento = sum((_dec(v["valor_total"]) for v in fechadas), ZERO)
+    valor_cancelado = sum((_dec(v["valor_total"]) for v in canceladas), ZERO)
 
     itens_vendidos = itens_cancelados = unidades_com_custo = unidades_sem_custo = 0
     lucro = ZERO
@@ -237,6 +253,7 @@ def montar_metricas_do_periodo(
             por_tipo[mov["movimento"]] += _dec(mov["valor"])
 
     n = len(fechadas)
+    mesas = sum(1 for v in fechadas if v.get("mesa") is not None)
     return {
         "tipo": tipo,
         "inicio": inicio.isoformat(),
@@ -244,6 +261,8 @@ def montar_metricas_do_periodo(
         "gerado_em": gerado_em.isoformat(timespec="seconds"),
         "vendas_fechadas": n,
         "vendas_canceladas": len(canceladas),
+        # Vendas fechadas em MESA (as de balcão ficam de fora): o "número de mesas" do dono.
+        "mesas_atendidas": mesas,
         "faturamento": reais(faturamento),
         "valor_bruto": reais(bruto),
         "valor_desconto": reais(desconto),
@@ -256,6 +275,8 @@ def montar_metricas_do_periodo(
         "itens_com_custo": unidades_com_custo,
         "itens_sem_custo": unidades_sem_custo,
         "pagamentos": {forma: reais(v) for forma, v in sorted(pagamentos.items())},
+        "pagamentos_barra": _barras_dos_pagamentos(pagamentos),
+        "valor_cancelado": reais(valor_cancelado),
         "movimentos": {tipo: reais(v) for tipo, v in sorted(por_tipo.items())},
         "caixa": _resumo_do_caixa(
             [t for t in (turnos or []) if _no_periodo(t["fechado_em"], inicio, fim)]
@@ -273,6 +294,23 @@ def montar_metricas_do_periodo(
         "por_produto": montar_ranking(list(por_produto.values())),
         "por_categoria": montar_categorias(list(por_produto.values())),
     }
+
+
+def _barras_dos_pagamentos(pagamentos: dict[str, Decimal]) -> dict[str, int]:
+    """A fatia de cada forma no total recebido, inteira de 0 a 100.
+
+    O app só desenha: dividir dinheiro lá seria a conta que a regra proíbe.
+    Forma com valor mas fatia abaixo de 1% ganha 1, senão a barra sumiria e
+    pareceria que a forma não entrou.
+    """
+    total = sum(pagamentos.values(), ZERO)
+    if total <= ZERO:
+        return {forma: 0 for forma in sorted(pagamentos)}
+    barras = {}
+    for forma in sorted(pagamentos):
+        fatia = int((pagamentos[forma] / total * 100).quantize(Decimal("1"), ROUND_HALF_UP))
+        barras[forma] = max(1, fatia) if pagamentos[forma] > ZERO else 0
+    return barras
 
 
 def _no_periodo(instante: str | None, inicio: date, fim: date) -> bool:
@@ -373,8 +411,13 @@ class PublicadorDeMetricas:
         self._periodos: dict[str, str] = {}
         self._dias_crus: dict[date, dict] = {}
         self._resumo_do_painel: str | None = None
+        self._resumo_do_comparativo: str | None = None
         self._tendencias_de: date | None = None
         self._resumo_do_consumo: str | None = None
+        self._resumos_do_consumo_mensal: dict[str, str] = {}
+        self._resumo_da_equipe: str | None = None
+        self._resumo_das_fotos: str | None = None
+        self._colecao_do_cardapio = f"restaurantes/{restaurante_id}/cardapio"
         self._colecao_do_consumo = f"restaurantes/{restaurante_id}/{COLECAO_DO_CONSUMO}"
         # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
         self._sujos: set[tuple[str, str, date, date]] = set()
@@ -410,8 +453,12 @@ class PublicadorDeMetricas:
             enviados
             + self._publicar_periodos(agora)
             + self._publicar_painel(agora)
+            + self._publicar_comparativo(agora)
             + self._publicar_tendencias(agora)
             + self._publicar_consumo(agora)
+            + self._publicar_consumo_mensal(agora)
+            + self._publicar_equipe(agora)
+            + self._publicar_fotos_do_cardapio(agora)
         )
 
     def _publicar_periodos(self, agora: datetime) -> int:
@@ -471,6 +518,105 @@ class PublicadorDeMetricas:
         self._resumo_do_consumo = resumo
         return 1
 
+    def _publicar_consumo_mensal(self, agora: datetime) -> int:
+        """Todas as retiradas de consumo, mês a mês, com assinatura e situação.
+
+        Um documento por mês (`consumo/mes-AAAA-MM`), só dos últimos 13 meses, e só
+        sobe o que mudou: quitar uma retirada muda o resumo do mês dela.
+        """
+        corte = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        for _ in range(MESES_DE_HISTORICO - 1):
+            corte = (corte - timedelta(days=1)).replace(day=1)
+        consumos = self._uow.session.scalars(
+            select(Pagamento)
+            .options(selectinload(Pagamento.funcionario_consumo), selectinload(Pagamento.assinatura))
+            .where(
+                Pagamento.forma == FormaPagamento.CONSUMO_INTERNO,
+                Pagamento.funcionario_consumo_id.is_not(None),
+                Pagamento.registrado_em >= corte,
+            )
+        ).all()
+        retiradas = [
+            {
+                "id": c.id,
+                "funcionario_id": c.funcionario_consumo_id,
+                "nome": c.funcionario_consumo.nome,
+                "em": c.registrado_em,
+                "valor": dinheiro(c.valor),
+                "quitado": dinheiro(c.valor_quitado),
+                "pendente": PagamentoService.pendente_do_consumo(c),
+                "assinatura": None if c.assinatura is None else c.assinatura.traco_json,
+            }
+            for c in consumos
+        ]
+        meses = sorted({(r["em"].year, r["em"].month) for r in retiradas}, reverse=True)
+        enviados = 0
+        for ano, mes in meses:
+            doc_id = id_do_consumo_do_mes(ano, mes)
+            documento = montar_consumo_do_mes(retiradas, ano, mes, agora)
+            resumo = _resumo(documento)
+            if self._resumos_do_consumo_mensal.get(doc_id) == resumo:
+                continue
+            try:
+                self._cliente.enviar(self._colecao_do_consumo, doc_id, documento)
+            except ErroDaNuvem as erro:
+                logger_do_app().info("Consumo de %s não subiu: %s", doc_id, erro)
+                break
+            self._resumos_do_consumo_mensal[doc_id] = resumo
+            enviados += 1
+        return enviados
+
+    def _publicar_fotos_do_cardapio(self, agora: datetime) -> int:
+        """As miniaturas que o dono já cadastrou no PDV, ligadas ao nome do produto.
+
+        O resumo sai só de (id, nome, nome do arquivo): a foto de um produto é um
+        arquivo novo a cada troca, então os arquivos só são lidos quando algo mudou.
+        """
+        from gestor_comercial.services.imagem_service import resolver_caminho_thumbnail
+
+        produtos = [p for p in self._uow.produtos.listar_para_lancamento() if p.imagem_path]
+        resumo = _resumo({"fotos": sorted((p.id, p.nome, p.imagem_path) for p in produtos)})
+        if resumo == self._resumo_das_fotos:
+            return 0
+        if not produtos and self._resumo_das_fotos is None:
+            self._resumo_das_fotos = resumo  # nunca houve foto: não vale um documento vazio
+            return 0
+        fotos = []
+        for p in produtos:
+            caminho = resolver_caminho_thumbnail(p.imagem_path)
+            texto = foto_em_base64(caminho) if caminho is not None else None
+            if texto is not None:
+                fotos.append({"produto_id": p.id, "nome": p.nome, "categoria": p.categoria.nome, "foto": texto})
+        enviados = 0
+        for doc_id, documento in montar_partes(fotos, agora):
+            try:
+                self._cliente.enviar(self._colecao_do_cardapio, doc_id, documento)
+            except ErroDaNuvem as erro:
+                logger_do_app().info("Fotos do cardápio não subiram (%s): %s", doc_id, erro)
+                return enviados  # o resumo não é guardado: o ciclo seguinte tenta de novo
+            enviados += 1
+        self._resumo_das_fotos = resumo
+        return enviados
+
+    def _publicar_equipe(self, agora: datetime) -> int:
+        """A lista de funcionários (ativos e demitidos). Um documento só."""
+        linhas = [
+            {"id": f.id, "nome": f.nome, "cargo": f.cargo, "telefone": f.telefone,
+             "turno_horario": f.turno_horario, "ativo": f.ativo}
+            for f in self._uow.funcionarios.listar_todos()
+        ]
+        documento = montar_equipe(linhas, agora)
+        resumo = _resumo(documento)
+        if resumo == self._resumo_da_equipe:
+            return 0
+        try:
+            self._cliente.enviar(self._colecao, "equipe", documento)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("A equipe não subiu: %s", erro)
+            return 0
+        self._resumo_da_equipe = resumo
+        return 1
+
     def _publicar_tendencias(self, agora: datetime) -> int:
         """A tendência de cada atendente, uma vez por dia.
 
@@ -513,6 +659,39 @@ class PublicadorDeMetricas:
         corte = ontem - timedelta(days=JANELA_MINIMA)
         return {nome: primeira.date() for nome, primeira, ultima in linhas if ultima.date() >= corte}
 
+    def _publicar_comparativo(self, agora: datetime) -> int:
+        """O mês até hoje contra os meses anteriores NO MESMO RECORTE de dias.
+
+        Um documento só (`comparativo`). Os dias passados vêm do cache de `_cru`;
+        só hoje e ontem são refeitos a cada ciclo. Mês corrente (1 a 15) contra o
+        mês passado inteiro seria sempre "queda": o recorte igual é o que torna
+        a comparação justa.
+        """
+        hoje = agora.date()
+        primeiro = hoje.replace(day=1)
+        for _ in range(MESES_COMPARADOS - 1):
+            primeiro = (primeiro - timedelta(days=1)).replace(day=1)
+        docs: dict[date, dict] = {}
+        dia = primeiro
+        while dia <= hoje:
+            doc = self._cru(dia, dia, TIPO, agora, usar_cache=True)
+            if not _vazio(doc):
+                docs[dia] = doc
+            dia += timedelta(days=1)
+        if not docs:
+            return 0
+        comparativo = montar_comparativo(docs, hoje, agora)
+        resumo = _resumo(comparativo)
+        if resumo == self._resumo_do_comparativo:
+            return 0
+        try:
+            self._cliente.enviar(self._colecao, ID_DO_COMPARATIVO, comparativo)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("Comparativo não subiu: %s", erro)
+            return 0
+        self._resumo_do_comparativo = resumo
+        return 1
+
     def _publicar_painel(self, agora: datetime) -> int:
         """Os pontos do gráfico do Início, já em altura. Um documento só (`painel`)."""
         hoje = agora.date()
@@ -525,6 +704,10 @@ class PublicadorDeMetricas:
         if not docs:
             return 0  # nada vendido em duas semanas: não vale um painel de zeros
         painel = montar_painel(docs, hoje, agora)
+        # O nome que o app mostra no topo. Vai no painel (e não num documento
+        # próprio) porque é o documento que o Início já lê; trocar o nome nas
+        # Configurações muda o resumo e o painel sobe de novo.
+        painel["loja"] = self._nome_da_loja()
         resumo = _resumo(painel)
         if resumo == self._resumo_do_painel:
             return 0
@@ -535,6 +718,11 @@ class PublicadorDeMetricas:
             return 0
         self._resumo_do_painel = resumo
         return 1
+
+    def _nome_da_loja(self) -> str | None:
+        config = self._uow.loja_config.obter()
+        nome = (config.nome_loja or "").strip() if config is not None else ""
+        return nome or None
 
     def _calcular(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:
         """O documento do período, já com o `anterior` e o `consultor`."""

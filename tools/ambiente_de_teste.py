@@ -93,6 +93,11 @@ def _ja_tem_vendas() -> bool:
 # ---------------------------------------------------------------------------
 
 
+# terça..domingo (segunda a loja fecha); índice = weekday()
+_FATOR_SEMANAL = {0: 1.0, 1: 0.7, 2: 0.8, 3: 0.9, 4: 1.3, 5: 1.6, 6: 1.4}
+_FERIADOS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (12, 25)}
+
+
 def _popular(dias: int, semente: int) -> None:
     from sqlalchemy import select
 
@@ -262,7 +267,13 @@ def _popular(dias: int, semente: int) -> None:
             progresso = (dias - atras) / dias
             peso = {"sobe": 0.6 + 1.6 * progresso, "cai": 1.8 - 1.4 * progresso, "estavel": 1.0}
             pesos_do_dia = [peso[equipe[g.nome]["ritmo"]] for g in presentes]
-            for _ in range(rng.randint(8, 18)):
+            # o movimento tem forma: sexta/sábado/domingo vendem mais, feriado dispara,
+            # e há uma tendência leve de crescimento; é o que a previsão do app precisa achar.
+            fator = _FATOR_SEMANAL[dia.weekday()] * (1.0 + 0.35 * progresso)
+            if (dia.month, dia.day) in _FERIADOS:
+                fator *= 1.6
+            base = rng.randint(8, 18)
+            for _ in range(max(3, round(base * fator))):
                 vender(dia, rng.choices(presentes, pesos_do_dia)[0])
             for _ in range(rng.choice([0, 0, 1, 1, 2])):
                 vender(dia, None, consumidor=rng.choice(consumidores))

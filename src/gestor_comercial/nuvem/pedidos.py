@@ -35,6 +35,7 @@ from decimal import Decimal, InvalidOperation
 
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.domain.enums import PerfilUsuario
+from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.pedido_remoto import APLICADO, RECUSADO, PedidoRemoto
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.nuvem.cliente import ErroDaNuvem, LeitorDePedidos, PedidoDaNuvem
@@ -48,6 +49,10 @@ from gestor_comercial.services.pagamento_service import PagamentoService
 
 COLECAO = "pedidos"
 TIPO_QUITACAO = "QUITACAO_CONSUMO"
+TIPO_FUNCIONARIO_CRIAR = "FUNCIONARIO_CRIAR"
+TIPO_FUNCIONARIO_EDITAR = "FUNCIONARIO_EDITAR"
+TIPO_FUNCIONARIO_DEMITIR = "FUNCIONARIO_DEMITIR"
+TIPOS_DE_FUNCIONARIO = (TIPO_FUNCIONARIO_CRIAR, TIPO_FUNCIONARIO_EDITAR, TIPO_FUNCIONARIO_DEMITIR)
 MODO_TOTAL = "TOTAL"
 MODO_PARCIAL = "PARCIAL"
 USUARIO_DO_APP = "Dono (app)"
@@ -75,6 +80,8 @@ class ProcessadorDePedidos:
         auth = AuthService(uow)
         funcionarios = FuncionarioService(uow, auth)
         self._pagamentos = PagamentoService(uow, auth, ComandaService(uow, auth), funcionarios)
+        self._equipe = funcionarios
+        self._auth = auth
         self._falhas: dict[str, int] = {}
 
     def ciclo(self, agora: datetime | None = None) -> ResultadoDoCicloDePedidos:
@@ -131,6 +138,8 @@ class ProcessadorDePedidos:
 
     def _aplicar(self, pedido: PedidoDaNuvem, agora: datetime) -> PedidoRemoto:
         d = pedido.dados
+        if d.get("tipo") in TIPOS_DE_FUNCIONARIO:
+            return self._aplicar_funcionario(pedido, agora)
         if d.get("tipo") != TIPO_QUITACAO:
             raise _Recusa("Este tipo de pedido não é reconhecido pelo PDV.")
         funcionario_id = d.get("funcionario_id")
@@ -152,6 +161,69 @@ class ProcessadorDePedidos:
             valor=resultado.valor,
             saldo_depois=resultado.saldo_depois,
             quitacao_id=resultado.quitacao_id,
+            processado_em=agora,
+        )
+
+    def _aplicar_funcionario(self, pedido: PedidoDaNuvem, agora: datetime) -> PedidoRemoto:
+        """Cadastrar, editar e demitir pelo app. Tudo SEM `commit`: o registro do
+        pedido entra na mesma transação, como na quitação.
+
+        **Demitir é desligar, nunca apagar.** O funcionário sai do cadastro ativo e o
+        login de mesmo nome (se houver) é aposentado, mas as vendas, o consumo e a
+        dívida dele continuam no banco — são o histórico dos dashboards.
+        """
+        d = pedido.dados
+        tipo = str(d["tipo"])
+        equipe = self._equipe
+        if tipo == TIPO_FUNCIONARIO_CRIAR:
+            nome = equipe._validar_nome(d.get("nome"))  # noqa: SLF001
+            if any(f.nome.casefold() == nome.casefold() and f.ativo for f in self._uow.funcionarios.listar_todos()):
+                raise _Recusa(f"Já existe um funcionário ativo chamado {nome}.")
+            novo = Funcionario(
+                nome=nome,
+                cargo=equipe._validar_cargo(d.get("cargo")),  # noqa: SLF001
+                telefone=equipe._limpar_texto(d.get("telefone")),  # noqa: SLF001
+                turno_horario=equipe._validar_turno(d.get("turno_horario")),  # noqa: SLF001
+                ativo=True,
+            )
+            self._uow.funcionarios.salvar(novo)
+            self._uow.session.flush()
+            funcionario_id = novo.id
+        else:
+            funcionario_id = d.get("funcionario_id")
+            if not isinstance(funcionario_id, int) or isinstance(funcionario_id, bool):
+                raise _Recusa("O pedido não diz de qual funcionário é.")
+            f = equipe.buscar(funcionario_id)
+            if tipo == TIPO_FUNCIONARIO_EDITAR:
+                if not f.ativo:
+                    raise _Recusa(f"{f.nome} foi desligado e não pode ser editado.")
+                nome = equipe._validar_nome(d.get("nome"))  # noqa: SLF001
+                cargo = equipe._validar_cargo(d.get("cargo"))  # noqa: SLF001
+                turno = equipe._validar_turno(d.get("turno_horario"))  # noqa: SLF001
+                login = equipe._login_a_renomear(f.nome, nome)  # noqa: SLF001
+                f.nome, f.cargo, f.turno_horario = nome, cargo, turno
+                f.telefone = equipe._limpar_texto(d.get("telefone"))  # noqa: SLF001
+                if login is not None:
+                    login.nome = nome
+                    self._uow.usuarios.salvar(login)
+                self._uow.funcionarios.salvar(f)
+            else:  # DEMITIR
+                if not f.ativo:
+                    raise _Recusa(f"{f.nome} já foi desligado.")
+                login = equipe._login_do_funcionario(f)  # noqa: SLF001
+                if login is not None:
+                    motivo = self._auth.motivo_para_nao_desativar(login)
+                    if motivo is not None:
+                        raise _Recusa(f"{f.nome} também é um operador de login. {motivo}")
+                    login.ativo = False
+                    self._uow.usuarios.salvar(login)
+                f.ativo = False
+                self._uow.funcionarios.salvar(f)
+        return PedidoRemoto(
+            id=pedido.id,
+            tipo=tipo,
+            status=APLICADO,
+            funcionario_id=funcionario_id,
             processado_em=agora,
         )
 

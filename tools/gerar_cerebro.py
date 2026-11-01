@@ -224,7 +224,7 @@ FASES = {
     "1": ("V2 Fase 1 - Servidor da rede local", ["servidor", "rotas", "schemas", "contexto", "erros", "pareamento_service", "configuracoes_view"]),
     "2": ("V2 Fase 2 - App do Atendente", ["nucleo.ts", "contrato.ts", "pareamento.ts", "App.tsx", "SalaoTela.tsx", "PedidoTela.tsx", "avisos", "ponte_do_servidor"]),
     "3": ("V2 Fase 3 - Espelho da Nuvem", ["ItemFilaNuvem", "TipoDeEnvio", "coletor", "documentos", "worker", "cliente", "firestore", "credenciais", "ligacao"]),
-    "4": ("V2 Fase 4 - App do Dono", ["EntradaTela.tsx", "papel.ts", "FluxoDoDono.tsx", "configuracao.ts", "firebase.ts", "sessao.ts", "nuvem.ts", "DonoLoginTela.tsx", "DonoInicioTela.tsx"]),
+    "4": ("V2 Fase 4 - App do Dono", ["EntradaTela.tsx", "papel.ts", "FluxoDoDono.tsx", "configuracao.ts", "firebase.ts", "sessao.ts", "nuvem.ts", "DonoLoginTela.tsx", "DonoCasca.tsx", "VisaoGeralTela.tsx", "CaixaTela.tsx", "VendasTela.tsx", "ProdutosTela.tsx", "MaisTela.tsx", "tema.ts"]),
 }
 
 

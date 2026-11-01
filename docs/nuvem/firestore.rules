@@ -60,6 +60,31 @@ service cloud.firestore {
               && request.resource.data.valor is string
               && request.resource.data.valor.matches('^[0-9]{1,6}\\.[0-9]{2}$'))
         );
+      // Pedidos de funcionário (2026-11-01): cadastrar, editar e demitir pelo app.
+      // Mesma ideia da quitação: o dono só CRIA, nasce PENDENTE, e o PDV decide.
+      allow create: if request.auth != null
+        && get(/databases/$(database)/documents/donos/$(request.auth.uid))
+             .data.restaurante_id == restaurante
+        && request.resource.data.keys().hasOnly([
+             'tipo', 'status', 'funcionario_id', 'nome', 'cargo', 'telefone',
+             'turno_horario', 'criado_em', 'criado_por'
+           ])
+        && request.resource.data.keys().hasAll(['tipo', 'status'])
+        && request.resource.data.status == 'PENDENTE'
+        && request.resource.data.tipo in ['FUNCIONARIO_CRIAR', 'FUNCIONARIO_EDITAR', 'FUNCIONARIO_DEMITIR']
+        && (request.resource.data.tipo == 'FUNCIONARIO_CRIAR'
+            || request.resource.data.funcionario_id is int)
+        && (!('nome' in request.resource.data)
+            || (request.resource.data.nome is string && request.resource.data.nome.size() <= 120))
+        && (!('cargo' in request.resource.data)
+            || request.resource.data.cargo == null
+            || (request.resource.data.cargo is string && request.resource.data.cargo.size() <= 60))
+        && (!('telefone' in request.resource.data)
+            || request.resource.data.telefone == null
+            || (request.resource.data.telefone is string && request.resource.data.telefone.size() <= 30))
+        && (!('turno_horario' in request.resource.data)
+            || request.resource.data.turno_horario == null
+            || (request.resource.data.turno_horario is string && request.resource.data.turno_horario.size() <= 60));
       allow update, delete: if false;
     }
 

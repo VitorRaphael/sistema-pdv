@@ -81,6 +81,17 @@ class Cardapio(RespostaBase):
     produtos: list[ProdutoDoCardapio] = Field(default_factory=list)
 
 
+class FotosDoCardapio(RespostaBase):
+    """A miniatura (JPEG 120x120, em base64) de cada produto vendável que tem foto.
+
+    Rota separada de `/cardapio` de propósito: a lista de produtos precisa abrir
+    rápido no PDV fraco da loja, e as fotos (uns 6 KB cada) podem chegar depois.
+    A chave é o id do produto, como texto (JSON só tem chave de texto).
+    """
+
+    fotos: dict[str, str] = Field(default_factory=dict)
+
+
 class MesaDoSalao(BaseModel):
     id: int
     numero: int

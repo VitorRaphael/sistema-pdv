@@ -168,7 +168,7 @@ def test_o_publicador_sobe_o_dia_e_nao_repete_o_que_nao_mudou(
     pub = PublicadorDeMetricas(uow, nuvem, "loja")
     agora = datetime.now()
 
-    assert pub.publicar(agora) == 5  # o dia, a semana, o mês, o painel e o consumo
+    assert pub.publicar(agora) == 7  # o dia, a semana, o mês, o painel, o comparativo, o consumo e a equipe
     doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(venda.fechada_em.date()))]
     assert doc["vendas_fechadas"] == 1
     assert doc["faturamento"] == "10.00"
@@ -185,8 +185,8 @@ def test_venda_nova_no_mesmo_dia_reenvia_o_documento_do_dia(
     pub.publicar(datetime.now())
     _vender(comandas, pagamentos, mesa, produto)
 
-    assert pub.publicar(datetime.now()) == 4  # o consumo não mudou, então não sobe de novo
-    docs = [d for d in nuvem.da_colecao("restaurantes/loja/metricas") if d["tipo"] != "PAINEL"]
+    assert pub.publicar(datetime.now()) == 5  # o consumo não mudou, então não sobe de novo
+    docs = [d for d in nuvem.da_colecao("restaurantes/loja/metricas") if d["tipo"] not in ("PAINEL", "COMPARATIVO", "EQUIPE")]
     assert len(docs) == 3  # sobrescreveu, não duplicou
     assert {d["vendas_fechadas"] for d in docs} == {2}
 
@@ -199,7 +199,7 @@ def test_sem_internet_nao_levanta_e_tenta_de_novo_no_ciclo_seguinte(
     assert pub.publicar(datetime.now()) == 0
 
     pub._cliente = ClienteDeMemoria()
-    assert pub.publicar(datetime.now()) == 5
+    assert pub.publicar(datetime.now()) == 7
 
 
 # -- semana e mês ------------------------------------------------------------
@@ -264,7 +264,7 @@ def test_semana_e_mes_so_sao_refeitos_quando_um_dia_dentro_deles_muda(
     assert len(nuvem.envios) == antes  # nada mudou, nada subiu
 
     _vender(comandas, pagamentos, mesa, produto)
-    assert pub.publicar(datetime.now()) == 4
+    assert pub.publicar(datetime.now()) == 5
 
 
 def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
@@ -286,7 +286,7 @@ def test_falha_no_envio_do_periodo_tenta_de_novo_no_ciclo_seguinte(
     assert pub.publicar(datetime.now()) == 1  # só o dia
 
     nuvem.derrubar = False
-    assert pub.publicar(datetime.now()) == 4  # a semana, o mês, o painel e o consumo que ficaram para trás
+    assert pub.publicar(datetime.now()) == 6  # a semana, o mês, o painel, o comparativo, o consumo e a equipe que ficaram para trás
 
 
 # -- caixa: turnos conferidos --------------------------------------------------
@@ -491,3 +491,74 @@ def test_tendencia_que_falha_no_envio_tenta_de_novo(
     pub._cliente = ClienteDeMemoria()
     pub.publicar(datetime.now())
     assert ("restaurantes/loja/metricas", "tendencias") in pub._cliente.documentos
+
+
+# ---------------------------------------------------------------------------
+# Layout novo do app do dono (2026-11-01): perda por cancelamento, barras das
+# formas de pagamento e o nome da loja no topo. Tudo calculado aqui.
+# ---------------------------------------------------------------------------
+
+
+def test_perda_por_cancelamento_soma_so_as_canceladas_em_decimal():
+    vendas = [
+        _venda("30.00", "2026-10-30T13:00:00", [_item("A", 1, "30.00", "10.00")]),
+        _venda("0.10", "2026-10-30T14:00:00", [_item("B", 1, "0.10", None)], status="CANCELADA"),
+        _venda("0.20", "2026-10-30T15:00:00", [_item("B", 1, "0.20", None)], status="CANCELADA"),
+    ]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    assert m["valor_cancelado"] == "0.30"
+    assert m["faturamento"] == "30.00"
+
+
+def test_sem_cancelamento_a_perda_e_zero_e_nao_ausente():
+    m = montar_metricas_do_dia(DIA, [], [], GERADO)
+    assert m["valor_cancelado"] == "0.00"
+
+
+def test_barras_dos_pagamentos_sao_a_fatia_do_total():
+    vendas = [_venda("994.00", "2026-10-30T13:00:00", [_item("A", 1, "994.00", None)], pagamentos=[
+        {"forma": "PIX", "valor": "457.24"},
+        {"forma": "CARTAO_CREDITO", "valor": "377.72"},
+        {"forma": "DINHEIRO", "valor": "159.04"},
+    ])]
+    m = montar_metricas_do_dia(DIA, vendas, [], GERADO)
+    assert m["pagamentos_barra"] == {"CARTAO_CREDITO": 38, "DINHEIRO": 16, "PIX": 46}
+
+
+def test_forma_pequena_nao_some_da_barra():
+    vendas = [_venda("1000.00", "2026-10-30T13:00:00", [_item("A", 1, "1000.00", None)], pagamentos=[
+        {"forma": "PIX", "valor": "999.00"}, {"forma": "DINHEIRO", "valor": "1.00"},
+    ])]
+    assert montar_metricas_do_dia(DIA, vendas, [], GERADO)["pagamentos_barra"]["DINHEIRO"] == 1
+
+
+def test_o_anterior_leva_a_perda_por_cancelamento(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(date.today()))]
+    assert doc["anterior"]["valor_cancelado"] == "0.00"
+
+
+def test_o_painel_leva_o_nome_da_loja_e_sobe_de_novo_quando_ele_muda(
+    uow, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    from gestor_comercial.domain.loja_config import LojaConfig
+
+    _vender(comandas, pagamentos, mesa, produto)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    pub.publicar(datetime.now())
+    painel = ("restaurantes/loja/metricas", "painel")
+    assert nuvem.documentos[painel]["loja"] is None
+
+    config = uow.loja_config.obter()
+    if config is None:
+        config = LojaConfig()
+        uow.session.add(config)
+    config.nome_loja = "  Scooby Lanches "
+    uow.commit()
+    pub.publicar(datetime.now())
+    assert nuvem.documentos[painel]["loja"] == "Scooby Lanches"

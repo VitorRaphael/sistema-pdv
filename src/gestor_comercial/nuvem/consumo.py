@@ -71,3 +71,61 @@ def montar_consumo_em_aberto(retiradas: list[dict], gerado_em: datetime) -> dict
         "total_em_aberto": f"{dinheiro(total):.2f}",
         "funcionarios": funcionarios,
     }
+
+
+# ---------------------------------------------------------------------------
+# O histórico mês a mês (aba Funcionários → Consumo do app do dono)
+# ---------------------------------------------------------------------------
+
+TIPO_DO_MES = "CONSUMO_DO_MES"
+MESES_DE_HISTORICO = 13
+
+ABERTO = "ABERTO"
+PARCIAL = "PARCIAL"
+PAGO = "PAGO"
+
+
+def id_do_consumo_do_mes(ano: int, mes: int) -> str:
+    return f"mes-{ano}-{mes:02d}"
+
+
+def situacao_da_retirada(valor: Decimal, pendente: Decimal) -> str:
+    """ABERTO (nada pago), PARCIAL (pago em parte) ou PAGO. A conta é do PDV."""
+    if pendente <= ZERO:
+        return PAGO
+    return ABERTO if pendente >= valor else PARCIAL
+
+
+def montar_consumo_do_mes(retiradas: list[dict], ano: int, mes: int, gerado_em: datetime) -> dict:
+    """Todas as retiradas do mês — abertas e pagas — com a assinatura de cada uma.
+
+    `retiradas`: id, funcionario_id, nome, em (datetime), valor, quitado, pendente
+    (`Decimal`) e `assinatura` (o JSON do traço, ou `None` nos consumos lançados
+    antes da assinatura existir). O app só lê: ele desenha o traço e escolhe a cor
+    de Aberto/Pago pela palavra que vem daqui.
+    """
+    doMes = [r for r in retiradas if r["em"].year == ano and r["em"].month == mes]
+    doMes.sort(key=lambda r: (r["em"], r["id"]), reverse=True)
+    total = sum((r["valor"] for r in doMes), ZERO)
+    pendente = sum((r["pendente"] for r in doMes), ZERO)
+    return {
+        "tipo": TIPO_DO_MES,
+        "mes": f"{ano}-{mes:02d}",
+        "gerado_em": gerado_em.isoformat(timespec="seconds"),
+        "total": f"{dinheiro(total):.2f}",
+        "em_aberto": f"{dinheiro(pendente):.2f}",
+        "retiradas": [
+            {
+                "id": r["id"],
+                "funcionario_id": r["funcionario_id"],
+                "nome": r["nome"],
+                "em": instante(r["em"]),
+                "valor": f"{dinheiro(r['valor']):.2f}",
+                "quitado": f"{dinheiro(r['quitado']):.2f}",
+                "pendente": f"{dinheiro(r['pendente']):.2f}",
+                "situacao": situacao_da_retirada(r["valor"], r["pendente"]),
+                "assinatura": r.get("assinatura"),
+            }
+            for r in doMes
+        ],
+    }
