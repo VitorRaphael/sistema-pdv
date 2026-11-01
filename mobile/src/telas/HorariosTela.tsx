@@ -12,7 +12,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
+import { cores } from '../dono/tema';
 import { capitalizar, horaEmTexto, leituraDosDias, leituraDosHorarios } from '../dono/horarios';
 import {
   ClasseDaHora,
@@ -32,7 +32,7 @@ import { SeletorDePeriodo } from './SeletorDePeriodo';
 type Visao = 'horas' | 'dias';
 
 const COR_DA_HORA: Record<ClasseDaHora, string> = {
-  PICO: cores.acento,
+  PICO: cores.destaque,
   FORTE: cores.sucesso,
   NORMAL: cores.textoFraco,
   FRACA: cores.perigo,
@@ -47,7 +47,7 @@ const SELO_DA_HORA: Partial<Record<ClasseDaHora, string>> = {
 };
 
 const COR_DO_DIA: Record<ClasseDoDiaDaSemana, string> = {
-  MELHOR: cores.acento,
+  MELHOR: cores.destaque,
   NORMAL: cores.textoFraco,
   FRACO: cores.perigo,
 };
@@ -201,13 +201,13 @@ function LinhaDoDia({ d }: { d: DiaDaSemana }) {
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, gap: 12 },
+  rolagem: { padding: 20, paddingBottom: 120, gap: 12 },
   bloco: { gap: 10 },
-  titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
+  titulo: { color: cores.texto, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
   subtitulo: { color: cores.texto, fontSize: 16, fontWeight: '800' },
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
   erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '800' },
-  leituraTitulo: { color: cores.acento, fontSize: 17, fontWeight: '800' },
+  leituraTitulo: { color: cores.destaque, fontSize: 17, fontWeight: '800' },
   pilulas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
   hora: { color: cores.texto, fontSize: 14, fontWeight: '800', width: 38 },

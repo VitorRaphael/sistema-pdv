@@ -1,43 +1,46 @@
 /**
- * A casca do app do dono: barra de abas embaixo, conteúdo em cima.
+ * A casca do app do dono (layout de 2026-11-01, imagem `grid.png`): o
+ * cabeçalho branco com a loja, o conteúdo, e a barra de abas flutuante
+ * embaixo — Início, Caixa, Vendas, Produtos e Mais, com a aba acesa numa
+ * pílula amarela.
  *
- * Escopo de 2026-10-31 (`docs/V2.md`): a tela inicial é um menu com abas, e o
- * dono chega a toda ferramenta sem procurar. A navegação é um estado aqui, no
- * mesmo espírito do `App.tsx` (sem Expo Router; ver `mobile/AGENTS.md`).
+ * A navegação é um estado aqui, no mesmo espírito do `App.tsx` (sem Expo
+ * Router; ver `mobile/AGENTS.md`). Pessoas e Horários não estão na barra: são
+ * abertas pelos "Ver mais" da aba Mais (e pela lista de Ferramentas do Início)
+ * e têm um "voltar" no topo, com a aba Mais acesa.
  *
- * **Esta primeira entrega é só a casca.** As abas Caixa, Vendas, Produtos,
- * Pessoas e Horários mostram o que VÃO mostrar (o mapa em
- * `dono/menu.ts`) e dizem na tela que ainda não estão prontas — a mesma
- * honestidade da tela provisória: número inventado seria lido como dado real.
- * O Início mantém a prova de ligação com a nuvem, agora com o hub de
- * ferramentas por cima.
+ * O nome da loja vem do PDV (Configurações → nome da loja, publicado no
+ * `metricas/painel`). Sem nome cadastrado, aparece o código da loja na nuvem.
+ * O sino das imagens ficou de fora de propósito: ainda não existe nada para
+ * avisar, e um sino que nunca toca ensina o dono a ignorá-lo.
  */
 
 import { ReactNode, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
-import {
-  ABAS_DA_BARRA,
-  Ferramenta,
-  FERRAMENTAS,
-  IdDaAba,
-  IdDaFerramenta,
-  abaDaFerramenta,
-  ferramentaPorId,
-  ferramentasDeMais,
-} from '../dono/menu';
-import { Botao, Cartao, Insignia, Rotulo, Toque } from '../ui';
-import { DonoInicioTela, EstadoDoInicio } from './DonoInicioTela';
-import { ultimosDias } from '../dono/metricas';
+import { iniciais } from '../dono/formato';
+import { ABAS_DA_BARRA, IdDaAba, IdDaFerramenta, abaDaFerramenta } from '../dono/menu';
+import { FotosDoCardapio } from '../dono/fotos';
+import { EstadoDasMetricas } from '../dono/metricas';
+import { FotosContexto } from './PecasDoDono';
+import { cores } from '../dono/tema';
 import { ResultadoDasVendas } from '../dono/vendas';
+import { Toque } from '../ui';
 import { CaixaTela } from './CaixaTela';
-import { EstadoDasMetricas, PainelDoDia } from './PainelDoDia';
+import { CarregarConsumo } from './ConsumoAba';
+import { DesempenhoTela } from './DesempenhoTela';
+import { FuncionariosTela } from './FuncionariosTela';
 import { HorariosTela } from './HorariosTela';
+import { Icone } from './Icone';
+import { MaisTela } from './MaisTela';
 import { PessoasTela } from './PessoasTela';
-import type { CanalDaQuitacao } from './QuitarTela';
 import { ProdutosTela } from './ProdutosTela';
+import type { CanalDaQuitacao } from './QuitarTela';
+import type { CarregarDias } from './useDiasDoMes';
 import { VendasTela } from './VendasTela';
+import { EstadoDoInicio, VisaoGeralTela } from './VisaoGeralTela';
+
+export type { EstadoDoInicio };
 
 type Props = {
   /** A conta do dono: a senha de confirmação da quitação é guardada por ela. */
@@ -47,60 +50,118 @@ type Props = {
   metricas: EstadoDasMetricas;
   /** Lê as vendas de um dia; `null` enquanto a conta não está ligada a uma loja. */
   carregarVendas: ((dia: string) => Promise<ResultadoDasVendas>) | null;
+  /** Lê os documentos de métricas de vários dias; `null` enquanto a conta não está ligada a uma loja. */
+  carregarDias?: CarregarDias | null;
+  /** Lê o consumo de funcionário de vários meses; `null` enquanto a conta não está ligada a uma loja. */
+  carregarConsumo?: CarregarConsumo | null;
   /** Enviar e acompanhar pedidos de quitação; `null` enquanto a conta não está ligada a uma loja. */
   canalDaQuitacao: CanalDaQuitacao | null;
   aoRecarregar: () => void;
   aoSair: () => void;
+  /** A aba em que a casca abre (padrão: Início). Usado pela captura de telas da revisão visual. */
+  telaInicial?: IdDaFerramenta | 'mais';
+  /** O "hoje" da tela; só os testes passam, para não dependerem do relógio. */
+  hoje?: Date;
+  /** As fotos do cardápio (nome → imagem), publicadas pelo PDV; vazio enquanto não chegam. */
+  fotos?: FotosDoCardapio;
 };
 
-export function DonoCasca({ uid, email, estado, metricas, carregarVendas, canalDaQuitacao, aoRecarregar, aoSair }: Props) {
-  const [aberta, setAberta] = useState<IdDaFerramenta | 'mais'>('inicio');
-  const [diasDeHoje] = useState(() => {
-    const [hoje, ontem] = ultimosDias(new Date(), 2);
-    return { hoje, ontem };
-  });
-  const abaAcesa: IdDaAba = aberta === 'mais' ? 'mais' : abaDaFerramenta(aberta);
+type Aberta = { tela: IdDaFerramenta | 'mais'; visaoDePessoas?: 'consumo' };
+
+export function DonoCasca({
+  uid,
+  email,
+  estado,
+  metricas,
+  carregarVendas,
+  carregarDias = null,
+  carregarConsumo = null,
+  canalDaQuitacao,
+  aoRecarregar,
+  aoSair,
+  telaInicial = 'inicio',
+  hoje: hojeDoTeste,
+  fotos = {},
+}: Props) {
+  const [aberta, setAberta] = useState<Aberta>({ tela: telaInicial });
+  const [hoje] = useState(() => hojeDoTeste ?? new Date());
+  const abrir = (tela: IdDaFerramenta | 'mais') => setAberta({ tela });
+  const abaAcesa: IdDaAba = aberta.tela === 'mais' ? 'mais' : abaDaFerramenta(aberta.tela);
+  const loja =
+    (metricas.nome === 'pronto' ? metricas.painel?.loja : null) ??
+    (estado.nome === 'pronto' ? estado.restauranteId : null) ??
+    'Sua loja';
 
   return (
+    <FotosContexto.Provider value={fotos}>
     <View style={estilos.tela}>
+      <View style={estilos.cabecalho}>
+        <Toque
+          accessibilityRole="button"
+          accessibilityLabel="Conta e configurações"
+          onPress={() => abrir('mais')}
+          hitSlop={8}
+          style={estilos.marca}
+        >
+          <Text style={estilos.marcaTexto}>{iniciais(loja)}</Text>
+        </Toque>
+        <Text style={estilos.loja} numberOfLines={1} accessibilityRole="header">
+          {loja}
+        </Text>
+      </View>
+
       <View style={estilos.conteudo}>
-        {aberta === 'inicio' ? (
-          <DonoInicioTela
-            email={email}
-            estado={estado}
-            aoRecarregar={aoRecarregar}
-            aoSair={aoSair}
-            topo={
-              <>
-                <PainelDoDia estado={metricas} />
-                <Hub aoAbrir={setAberta} />
-              </>
-            }
-          />
-        ) : aberta === 'vendas' ? (
-          <VendasTela metricas={metricas} carregar={carregarVendas} dias={diasDeHoje} />
-        ) : aberta === 'pessoas' ? (
-          <PessoasTela
+        {aberta.tela === 'inicio' ? (
+          <VisaoGeralTela estado={estado} metricas={metricas} aoRecarregar={aoRecarregar} aoAbrir={abrir} />
+        ) : null}
+        {aberta.tela === 'caixa' ? <CaixaTela carregarDias={carregarDias} hoje={hoje} /> : null}
+        {aberta.tela === 'vendas' ? <VendasTela carregar={carregarVendas} carregarDias={carregarDias} hoje={hoje} /> : null}
+        {aberta.tela === 'funcionarios' ? (
+          <FuncionariosTela
             metricas={metricas}
+            carregarDias={carregarDias}
+            carregarConsumo={carregarConsumo}
             uid={uid}
             email={email}
             canal={canalDaQuitacao}
             aoAtualizar={aoRecarregar}
+            hoje={hoje}
+            abaInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
           />
-        ) : aberta === 'horarios' ? (
-          <HorariosTela metricas={metricas} />
-        ) : aberta === 'produtos' ? (
-          <ProdutosTela metricas={metricas} />
-        ) : aberta === 'caixa' ? (
-          <CaixaTela metricas={metricas} />
-        ) : aberta === 'mais' ? (
-          <Mais email={email} aoAbrir={setAberta} aoSair={aoSair} />
-        ) : (
-          <EmConstrucao ferramenta={ferramentaPorId(aberta)} />
-        )}
+        ) : null}
+        {aberta.tela === 'desempenho' ? (
+          <DesempenhoTela carregarDias={carregarDias} hoje={hoje} aoAbrirHorarios={() => abrir('horarios')} />
+        ) : null}
+        {aberta.tela === 'produtos' ? <ProdutosTela carregarDias={carregarDias} hoje={hoje} /> : null}
+        {aberta.tela === 'mais' ? (
+          <MaisTela
+            metricas={metricas}
+            email={email}
+            aoAbrirPessoas={(visao) => setAberta({ tela: 'funcionarios', visaoDePessoas: visao })}
+            aoAbrirHorarios={() => abrir('horarios')}
+            aoSair={aoSair}
+          />
+        ) : null}
+        {aberta.tela === 'pessoas' ? (
+          <ComVoltar aoVoltar={() => abrir('mais')}>
+            <PessoasTela
+              metricas={metricas}
+              uid={uid}
+              email={email}
+              canal={canalDaQuitacao}
+              aoAtualizar={aoRecarregar}
+              visaoInicial={aberta.visaoDePessoas}
+            />
+          </ComVoltar>
+        ) : null}
+        {aberta.tela === 'horarios' ? (
+          <ComVoltar aoVoltar={() => abrir('desempenho')} rotulo="Desempenho">
+            <HorariosTela metricas={metricas} />
+          </ComVoltar>
+        ) : null}
       </View>
 
-      <View style={estilos.barra}>
+      <View style={estilos.barra} accessibilityRole="tablist">
         {ABAS_DA_BARRA.map((aba) => {
           const acesa = aba.id === abaAcesa;
           return (
@@ -109,142 +170,81 @@ export function DonoCasca({ uid, email, estado, metricas, carregarVendas, canalD
               accessibilityRole="tab"
               accessibilityLabel={aba.rotulo}
               accessibilityState={{ selected: acesa }}
-              onPress={() => setAberta(aba.id)}
+              onPress={() => abrir(aba.id)}
               style={estilos.aba}
             >
-              <Text style={[estilos.abaGlifo, acesa && estilos.abaAcesa]}>{aba.glifo}</Text>
-              <Text style={[estilos.abaRotulo, acesa && estilos.abaAcesa]}>{aba.rotulo}</Text>
+              <View style={[estilos.abaIcone, acesa && estilos.abaIconeAceso]}>
+                <Icone nome={aba.icone} cor={acesa ? cores.acentoTexto : cores.textoFraco} tamanho={21} espessura={acesa ? 2.1 : 1.8} />
+              </View>
+              <Text style={[estilos.abaRotulo, acesa && estilos.abaRotuloAceso]}>{aba.rotulo}</Text>
             </Toque>
           );
         })}
       </View>
     </View>
+    </FotosContexto.Provider>
   );
 }
 
-/** Todas as ferramentas numa grade: ninguém precisa descobrir o que existe. */
-function Hub({ aoAbrir }: { aoAbrir: (id: IdDaFerramenta) => void }) {
+/** O "voltar" das telas que não estão na barra (Pessoas e Horários). */
+function ComVoltar({ aoVoltar, children, rotulo = 'Mais' }: { aoVoltar: () => void; children: ReactNode; rotulo?: string }) {
   return (
-    <View style={estilos.hub}>
-      <Rotulo>Ferramentas</Rotulo>
-      <View style={estilos.grade}>
-        {FERRAMENTAS.filter((f) => f.id !== 'inicio').map((f) => (
-          <Toque
-            key={f.id}
-            accessibilityRole="button"
-            accessibilityLabel={f.rotulo}
-            onPress={() => aoAbrir(f.id)}
-            style={estilos.atalho}
-          >
-            <Insignia glifo={f.glifo} />
-            <Text style={estilos.atalhoNome}>{f.rotulo}</Text>
-            <Text style={estilos.atalhoPergunta}>{f.pergunta}</Text>
-          </Toque>
-        ))}
-      </View>
+    <View style={estilos.conteudo}>
+      <Toque accessibilityRole="button" accessibilityLabel={`Voltar para ${rotulo}`} onPress={aoVoltar} hitSlop={10} style={estilos.voltar}>
+        <Icone nome="voltar" cor={cores.texto} tamanho={18} espessura={2} />
+        <Text style={estilos.voltarTexto}>{rotulo}</Text>
+      </Toque>
+      <View style={estilos.conteudo}>{children}</View>
     </View>
-  );
-}
-
-function Mais({
-  email,
-  aoAbrir,
-  aoSair,
-}: {
-  email: string;
-  aoAbrir: (id: IdDaFerramenta) => void;
-  aoSair: () => void;
-}) {
-  return (
-    <ScrollView contentContainerStyle={estilos.rolagem}>
-      <Text style={estilos.titulo}>Mais</Text>
-      {ferramentasDeMais().map((f) => (
-        <Toque
-          key={f.id}
-          accessibilityRole="button"
-          onPress={() => aoAbrir(f.id)}
-          style={estilos.linha}
-        >
-          <Insignia glifo={f.glifo} />
-          <View style={estilos.linhaTexto}>
-            <Text style={estilos.atalhoNome}>{f.rotulo}</Text>
-            <Text style={estilos.atalhoPergunta}>{f.pergunta}</Text>
-          </View>
-        </Toque>
-      ))}
-      <Rotulo style={estilos.secao}>Conta</Rotulo>
-      <Text style={estilos.atalhoPergunta}>{email}</Text>
-      <Botao rotulo="Sair desta conta" variante="link" aoTocar={aoSair} />
-    </ScrollView>
-  );
-}
-
-function EmConstrucao({ ferramenta }: { ferramenta: Ferramenta }): ReactNode {
-  return (
-    <ScrollView contentContainerStyle={estilos.rolagem}>
-      <Insignia glifo={ferramenta.glifo} />
-      <Text style={estilos.titulo}>{ferramenta.rotulo}</Text>
-      <Text style={estilos.atalhoPergunta}>{ferramenta.pergunta}</Text>
-      <Cartao tom="aviso">
-        <Text style={estilos.avisoTitulo}>Em construção</Text>
-        <Text style={estilos.atalhoPergunta}>
-          Esta ferramenta ainda não está pronta. Nenhum número é mostrado aqui até
-          ela estar ligada aos dados de verdade.
-        </Text>
-      </Cartao>
-      <Rotulo style={estilos.secao}>Vai mostrar</Rotulo>
-      {ferramenta.vaiMostrar.map((linha) => (
-        <Text key={linha} style={estilos.item}>
-          • {linha}
-        </Text>
-      ))}
-    </ScrollView>
   );
 }
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
-  conteudo: { flex: 1 },
-  barra: {
-    flexDirection: 'row',
-    backgroundColor: cores.superficie,
-    borderTopWidth: 1,
-    borderTopColor: cores.borda,
-  },
-  aba: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 56, gap: 2 },
-  abaGlifo: { color: cores.textoFraquissimo, fontSize: 20 },
-  abaRotulo: { color: cores.textoFraquissimo, fontSize: 11, fontWeight: '700' },
-  abaAcesa: { color: cores.acento },
-  hub: { gap: 10, marginTop: 14 },
-  grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  atalho: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    gap: 6,
-    padding: 14,
-    minHeight: 120,
-    backgroundColor: cores.superficie,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    borderRadius: 14,
-  },
-  atalhoNome: { color: cores.texto, fontSize: 16, fontWeight: '800' },
-  atalhoPergunta: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
-  rolagem: { padding: 20, gap: 10 },
-  titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
-  secao: { marginTop: 14 },
-  linha: {
+  cabecalho: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    minHeight: 64,
+    gap: 10,
+    paddingHorizontal: 20,
+    minHeight: 60,
     backgroundColor: cores.superficie,
+    borderBottomWidth: 1,
+    borderBottomColor: cores.borda,
+  },
+  marca: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: cores.acento,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  marcaTexto: { color: cores.acentoTexto, fontSize: 12, fontWeight: '800' },
+  loja: { flex: 1, color: cores.texto, fontSize: 16, fontWeight: '600' },
+  conteudo: { flex: 1 },
+  voltar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingTop: 12, minHeight: 40 },
+  voltarTexto: { color: cores.texto, fontSize: 15, fontWeight: '500' },
+
+  barra: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 12,
+    flexDirection: 'row',
+    backgroundColor: cores.superficie,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: cores.borda,
-    borderRadius: 14,
+    paddingVertical: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
   },
-  linhaTexto: { flex: 1 },
-  avisoTitulo: { color: cores.aviso, fontSize: 15, fontWeight: '800' },
-  item: { color: cores.textoFraco, fontSize: 14, lineHeight: 22 },
+  aba: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 4 },
+  abaIcone: { width: 48, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  abaIconeAceso: { backgroundColor: cores.acento },
+  abaRotulo: { color: cores.textoFraco, fontSize: 11 },
+  abaRotuloAceso: { color: cores.texto, fontWeight: '700' },
 });

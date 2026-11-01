@@ -29,6 +29,13 @@ export const cores = {
   acento: '#E5A93C',
   /** `acento_texto` — o que se escreve EM CIMA do âmbar. */
   acentoTexto: '#0C0E12',
+  /** O acento quando é TEXTO sobre o fundo. No escuro é o próprio âmbar; no
+   * tema claro do dono (`dono/tema.ts`) é um dourado escuro, porque amarelo
+   * sobre branco não se lê. */
+  destaque: '#E5A93C',
+  /** O fundo da pílula escolhida e o que se escreve nela. */
+  acentoSuave: '#E5A93C',
+  textoSobreSuave: '#0C0E12',
 
   /** `sucesso` */
   sucesso: '#4ADE80',

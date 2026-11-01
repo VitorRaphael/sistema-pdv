@@ -12,21 +12,29 @@
  * **A sessão manda na tela, não o resultado do login.** O SDK restaura a
  * sessão guardada do AsyncStorage depois de a tela já estar montada; quem
  * decide entre login e início é o `observarSessao`.
+ *
+ * **Tema claro (2026-11-01).** Tudo o que o dono vê, do login à casca, passa
+ * pelo `ProvedorDeTema` com a paleta de `dono/tema.ts`: as peças de `ui.tsx`
+ * mudam de cor sem saber quem as chamou, e o atendente continua no escuro.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { cores } from '../cores';
+import { cores } from './tema';
+import { consumoDosMeses, lerEquipeDaLoja } from './equipe';
+import { FotosDoCardapio, lerFotosDoCardapio } from './fotos';
 import { DonoCasca } from '../telas/DonoCasca';
 import { SenhaDoDonoTela } from '../telas/SenhaDoDonoTela';
-import { EstadoDoInicio } from '../telas/DonoInicioTela';
-import { EstadoDasMetricas } from '../telas/PainelDoDia';
+import type { EstadoDoInicio } from '../telas/VisaoGeralTela';
+import { ProvedorDeTema } from '../ui';
 import {
+  EstadoDasMetricas,
   idDaSemana,
   idDoMes,
   lerPainelDosDias,
   lerTendenciasDaLoja,
+  lerComparativoDaLoja,
   metricasDosDias,
   metricasPorId,
   ultimosDias,
@@ -46,7 +54,17 @@ type Props = {
   aoVoltar: () => void;
 };
 
-export function FluxoDoDono({ aoVoltar }: Props) {
+export function FluxoDoDono(props: Props) {
+  return (
+    <ProvedorDeTema paleta={cores}>
+      <View style={estilos.fundo}>
+        <FluxoSemTema {...props} />
+      </View>
+    </ProvedorDeTema>
+  );
+}
+
+function FluxoSemTema({ aoVoltar }: Props) {
   const leitura = configuracaoDoApp();
   // Sobe o SDK na primeira renderização deste componente, e só aqui: é a
   // primeira coisa que o papel "dono" faz e a única que o papel "atendente"
@@ -61,6 +79,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
   const [restaurando, setRestaurando] = useState(leitura.ok);
   const [estado, setEstado] = useState<EstadoDoInicio>({ nome: 'carregando' });
   const [metricas, setMetricas] = useState<EstadoDasMetricas>({ nome: 'carregando' });
+  const [fotos, setFotos] = useState<FotosDoCardapio>({});
   // A porta da senha do app (`dono/senha.ts`). Guarda de QUEM é a resposta: sair de uma
   // conta e entrar em outra no mesmo aparelho não pode herdar o "liberado" da anterior.
   const [porta, setPorta] = useState<{ uid: string; estado: 'cadastrar' | 'entrar' | 'liberado' } | null>(null);
@@ -82,16 +101,20 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       } catch (erro) {
         setEstado({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });
       }
+      // As fotos são enfeite: chegam depois e, se falharem, ficam as iniciais.
+      void lerFotosDoCardapio(banco, vinculo.restauranteId).then(setFotos).catch(() => undefined);
       // As métricas falham sozinhas: o painel do dia dizendo "não deu para ler"
       // não pode derrubar a conferência da ligação, nem o contrário.
       try {
         const dias = ultimosDias(new Date(), 7);
         const hoje = new Date();
-        const [lidas, semana, mes, painel, tendencias, consumo, pedidosPendentes] = await Promise.all([
+        const [lidas, semana, mes, painel, comparativo, equipe, tendencias, consumo, pedidosPendentes] = await Promise.all([
           metricasDosDias(banco, vinculo.restauranteId, dias),
           metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
           metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
           lerPainelDosDias(banco, vinculo.restauranteId),
+          lerComparativoDaLoja(banco, vinculo.restauranteId).catch(() => null),
+          lerEquipeDaLoja(banco, vinculo.restauranteId).catch(() => null),
           lerTendenciasDaLoja(banco, vinculo.restauranteId),
           // O consumo e os pedidos têm a falha ISOLADA: se a regra dos pedidos ainda não foi
           // publicada, as métricas e as demais abas continuam carregando.
@@ -104,6 +127,8 @@ export function FluxoDoDono({ aoVoltar }: Props) {
           semana,
           mes,
           painel,
+          comparativo,
+          equipe,
           tendencias,
           consumo,
           pedidosPendentes,
@@ -159,6 +184,24 @@ export function FluxoDoDono({ aoVoltar }: Props) {
     [ligacao, restauranteId],
   );
 
+  // Os documentos `dia-*` de qualquer conjunto de dias (Caixa, Vendas, Produtos, Funcionários).
+  const carregarDias = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : (dias: string[]) => metricasDosDias(ligacao.banco, restauranteId, dias),
+    [ligacao, restauranteId],
+  );
+
+  // O consumo de funcionário, mês a mês (aba Funcionários → Consumo).
+  const carregarConsumo = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : (meses: string[]) => consumoDosMeses(ligacao.banco, restauranteId, meses),
+    [ligacao, restauranteId],
+  );
+
   // O canal da quitação com a nuvem, memorizado pelo mesmo motivo do `carregarVendas`.
   const canalDaQuitacao = useMemo(
     () =>
@@ -176,7 +219,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
   if (restaurando) {
     return (
       <View style={estilos.centro}>
-        <ActivityIndicator color={cores.acento} size="large" />
+        <ActivityIndicator color={cores.destaque} size="large" />
       </View>
     );
   }
@@ -200,7 +243,7 @@ export function FluxoDoDono({ aoVoltar }: Props) {
   if (estadoDaPorta === null) {
     return (
       <View style={estilos.centro}>
-        <ActivityIndicator color={cores.acento} size="large" />
+        <ActivityIndicator color={cores.destaque} size="large" />
       </View>
     );
   }
@@ -229,6 +272,9 @@ export function FluxoDoDono({ aoVoltar }: Props) {
       estado={estado}
       metricas={metricas}
       carregarVendas={carregarVendas}
+      fotos={fotos}
+      carregarDias={carregarDias}
+      carregarConsumo={carregarConsumo}
       canalDaQuitacao={canalDaQuitacao}
       aoRecarregar={() => {
         setEstado({ nome: 'carregando' });
@@ -248,4 +294,5 @@ export function FluxoDoDono({ aoVoltar }: Props) {
 
 const estilos = StyleSheet.create({
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  fundo: { flex: 1, backgroundColor: cores.fundo },
 });

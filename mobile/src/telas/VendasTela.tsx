@@ -1,43 +1,57 @@
 /**
- * A aba Vendas: o que foi vendido, venda a venda.
+ * A aba Vendas: o que foi vendido, venda a venda (layout de 2026-11-01,
+ * imagem `_vendas.png`).
  *
- * Consultor e visualizador — não opera nada. Cada cartão é uma venda que o PDV
- * espelhou; tocar abre o detalhe (itens, pagamentos, motivo do cancelamento).
- * O cabeçalho usa os números do dia que o PDV já somou (`metricas`), e a lista
- * vem da coleção `vendas`. Nenhum total é calculado aqui.
+ * Consultor e visualizador — não opera nada. Uma lista num cartão só: cada
+ * linha é uma venda que o PDV espelhou ("Venda #768 · Mesa 12", o produto
+ * principal, a hora, quantos itens e a forma de pagamento). Tocar abre o
+ * detalhe na própria linha (itens, pagamentos, motivo do cancelamento) — fora
+ * da imagem, mantido por decisão do Vitor.
  *
  * Só Hoje e Ontem: uma lista de semanas inteiras seria rolagem sem fim num
- * celular. Para períodos longos, as abas Início e Caixa mostram o resumo.
+ * celular. Para períodos longos, Início e Caixa mostram o resumo. Nenhum total
+ * é calculado aqui; "2 itens" conta peças, não dinheiro.
  */
 
-import { useEffect, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
+import { numeroDaVenda } from '../dono/formato';
+import { formatarReais, horaDoInstante, nomeDaForma } from '../dono/metricas';
 import {
-  EstadoDasMetricas,
-  formatarReais,
-  horaDoInstante,
-  metricasDoPeriodo,
-  nomeDaForma,
-} from '../dono/metricas';
-import {
+  LIMITE_POR_CONSULTA,
   ResultadoDasVendas,
   VendaDoEspelho,
-  LIMITE_POR_CONSULTA,
+  itemPrincipal,
   localDaVenda,
+  unidadesDaVenda,
 } from '../dono/vendas';
-import { Cartao, Pilula, Rotulo, Toque } from '../ui';
+import { cores } from '../dono/tema';
+import { diasAteHoje, mesDeHoje } from '../dono/periodos';
+import { EscolhaDePeriodo } from './EscolhaDePeriodo';
+import { TabelaDosDias } from './TabelaDosDias';
+import { CarregarDias, useDiasDoMes } from './useDiasDoMes';
+import {
 
-type Dia = 'hoje' | 'ontem';
-type Filtro = 'todas' | 'canceladas';
+  AvatarDeProduto,
+  Carregando,
+  CartaoBranco,
+  ErroDeLeitura,
+  Filtro,
+  LinhaDaLista,
+  TituloDaTela,
+  Vazio,
+  textos,
+} from './PecasDoDono';
+
+type FiltroDaLista = 'todas' | 'canceladas';
 
 type Props = {
-  metricas: EstadoDasMetricas;
   /** Dia (`AAAA-MM-DD`) → vendas. `null` enquanto a conta não está ligada a uma loja. */
   carregar: ((dia: string) => Promise<ResultadoDasVendas>) | null;
-  /** `AAAA-MM-DD` de hoje e de ontem, na hora do aparelho. */
-  dias: { hoje: string; ontem: string };
+  /** Os documentos `dia-*` de vários dias; alimenta a tabela do mês. */
+  carregarDias: CarregarDias | null;
+  hoje: Date;
 };
 
 type Estado =
@@ -45,12 +59,12 @@ type Estado =
   | { nome: 'erro'; mensagem: string }
   | { nome: 'pronto'; vendas: VendaDoEspelho[]; cortou: boolean };
 
-export function VendasTela({ metricas, carregar, dias }: Props) {
-  const [dia, setDia] = useState<Dia>('hoje');
-  const [filtro, setFiltro] = useState<Filtro>('todas');
+export function VendasTela({ carregar, carregarDias, hoje }: Props) {
+  const [mes, setMes] = useState(() => mesDeHoje(hoje));
+  const [dia, setDia] = useState<string | null>(null);
+  const [filtro, setFiltro] = useState<FiltroDaLista>('todas');
   const [aberta, setAberta] = useState<string | null>(null);
   const [estado, setEstado] = useState<Estado>({ nome: 'carregando' });
-
   /** Sobe a cada "puxar para atualizar" e refaz a busca. */
   const [tentativa, setTentativa] = useState(0);
 
@@ -58,9 +72,9 @@ export function VendasTela({ metricas, carregar, dias }: Props) {
   // estado já nasce assim, e quem troca de dia ou recarrega a pedido marca antes.
   // `ativo` descarta a resposta de um dia que já não está na tela.
   useEffect(() => {
-    if (carregar === null) return;
+    if (carregar === null || dia === null) return;
     let ativo = true;
-    void carregar(dias[dia]).then((resultado) => {
+    void carregar(dia).then((resultado) => {
       if (!ativo) return;
       setEstado(
         resultado.ok
@@ -71,11 +85,14 @@ export function VendasTela({ metricas, carregar, dias }: Props) {
     return () => {
       ativo = false;
     };
-  }, [carregar, dias, dia, tentativa]);
+  }, [carregar, dia, tentativa]);
 
   // Trocar de dia fecha o detalhe aberto: o id da venda não existe no outro dia.
-  const escolherDia = (novo: Dia) => {
-    if (novo === dia) return;
+  const escolherDia = (novo: string) => {
+    if (novo === dia) {
+      setDia(null); // tocar de novo no dia escolhido fecha a lista
+      return;
+    }
     setAberta(null);
     setEstado({ nome: 'carregando' });
     setDia(novo);
@@ -86,190 +103,188 @@ export function VendasTela({ metricas, carregar, dias }: Props) {
     setTentativa((n) => n + 1);
   };
 
-  const semLoja = carregar === null;
-  const estadoVisivel: Estado = semLoja
-    ? { nome: 'erro', mensagem: 'Esta conta ainda não está ligada a uma loja.' }
-    : estado;
-
-  const vendas = estadoVisivel.nome === 'pronto' ? estadoVisivel.vendas : [];
+  const visivel: Estado =
+    carregar === null ? { nome: 'erro', mensagem: 'Esta conta ainda não está ligada a uma loja.' } : estado;
+  const vendas = visivel.nome === 'pronto' ? visivel.vendas : [];
   const canceladas = vendas.filter((v) => v.cancelada).length;
-  const visiveis = filtro === 'canceladas' ? vendas.filter((v) => v.cancelada) : vendas;
+  const lista = filtro === 'canceladas' ? vendas.filter((v) => v.cancelada) : vendas;
+
+  const doMes = useDiasDoMes(carregarDias, mes, hoje);
+  const diasDoMesAteHoje = useMemo(() => diasAteHoje(mes, hoje), [mes, hoje]);
+  const comDados = useMemo(
+    () => new Set(doMes.nome === 'pronto' ? Object.entries(doMes.docs).filter(([, v]) => v !== null).map(([k]) => k) : []),
+    [doMes],
+  );
+  const mudarMes = (novo: string) => {
+    setMes(novo);
+    setDia(null);
+    setAberta(null);
+  };
 
   return (
-    <FlatList
-      data={estadoVisivel.nome === 'pronto' ? visiveis : []}
-      keyExtractor={(v) => v.id}
-      contentContainerStyle={estilos.lista}
+    <ScrollView
+      contentContainerStyle={estilos.rolagem}
       refreshControl={
-        <RefreshControl
-          refreshing={estadoVisivel.nome === 'carregando'}
-          onRefresh={recarregar}
-          tintColor={cores.acento}
-        />
+        <RefreshControl refreshing={visivel.nome === 'carregando' && dia !== null} onRefresh={recarregar} tintColor={cores.destaque} />
       }
-      ListHeaderComponent={
-        <View style={estilos.cabecalho}>
-          <Text style={estilos.titulo}>Vendas</Text>
-          <Text style={estilos.fraco}>O que foi vendido?</Text>
-          <View style={estilos.pilulas}>
-            <Pilula rotulo="Hoje" ativa={dia === 'hoje'} aoTocar={() => escolherDia('hoje')} />
-            <Pilula rotulo="Ontem" ativa={dia === 'ontem'} aoTocar={() => escolherDia('ontem')} />
-          </View>
-          <Resumo metricas={metricas} dia={dia} />
-          <View style={estilos.pilulas}>
-            <Pilula rotulo="Todas" ativa={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
-            <Pilula
-              rotulo={`Canceladas${estadoVisivel.nome === 'pronto' ? ` (${canceladas})` : ''}`}
-              ativa={filtro === 'canceladas'}
-              aoTocar={() => setFiltro('canceladas')}
-            />
-          </View>
-          {estadoVisivel.nome === 'erro' ? (
-            <Cartao tom="perigo">
-              <Text style={estilos.erroTitulo}>Não deu para ler as vendas</Text>
-              <Text style={estilos.fraco}>{estadoVisivel.mensagem}</Text>
-            </Cartao>
-          ) : null}
-          {estadoVisivel.nome === 'pronto' && estadoVisivel.cortou ? (
-            <Text style={estilos.aviso}>
-              Mostrando as {LIMITE_POR_CONSULTA} mais recentes de cada tipo. O resumo acima
-              considera todas.
-            </Text>
-          ) : null}
-        </View>
-      }
-      ListEmptyComponent={
-        estadoVisivel.nome === 'pronto' ? (
-          <Cartao>
-            <Text style={estilos.subtitulo}>
-              {filtro === 'canceladas' ? 'Nenhuma venda cancelada' : 'Nenhuma venda espelhada'}
-            </Text>
-            <Text style={estilos.fraco}>
-              {filtro === 'canceladas'
-                ? 'Nada foi cancelado neste dia.'
-                : 'Não há vendas neste dia, ou o espelho ainda não subiu. O caixa da loja segue vendendo normalmente.'}
-            </Text>
-          </Cartao>
-        ) : undefined
-      }
-      renderItem={({ item }) => (
-        <CartaoDaVenda
-          venda={item}
-          aberta={aberta === item.id}
-          aoTocar={() => setAberta(aberta === item.id ? null : item.id)}
-        />
+    >
+      <TituloDaTela titulo="Vendas" apoio="Dia a dia: valor, mesas, ticket, cancelamentos e consumo" />
+      <EscolhaDePeriodo
+        modos={['mes']}
+        mes={mes}
+        aoMudarMes={mudarMes}
+        selecao={{ tipo: 'mes' }}
+        aoSelecionar={() => undefined}
+        hoje={hoje}
+        diasComDados={comDados}
+      />
+      {doMes.nome === 'carregando' ? <Carregando texto="Carregando o mês…" /> : null}
+      {doMes.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o mês" mensagem={doMes.mensagem} /> : null}
+      {doMes.nome === 'pronto' ? (
+        <TabelaDosDias dias={diasDoMesAteHoje} docs={doMes.docs} escolhido={dia} aoEscolher={escolherDia} />
+      ) : null}
+
+      {dia === null ? (
+        <Text style={textos.fraco}>Toque num dia para ver as vendas dele, uma a uma.</Text>
+      ) : (
+        <Text style={estilos.diaEscolhido}>{`Vendas de ${dia.slice(8, 10)}/${dia.slice(5, 7)}`}</Text>
       )}
-    />
+      {dia === null ? null : <View style={estilos.filtros}>
+        <Filtro rotulo="Todas" ativo={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
+        <Filtro
+          rotulo={`Canceladas${visivel.nome === 'pronto' ? ` (${canceladas})` : ''}`}
+          ativo={filtro === 'canceladas'}
+          aoTocar={() => setFiltro('canceladas')}
+        />
+      </View>}
+
+      {dia !== null && visivel.nome === 'carregando' ? <Carregando texto="Carregando as vendas…" /> : null}
+      {dia !== null && visivel.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler as vendas" mensagem={visivel.mensagem} /> : null}
+      {dia !== null && visivel.nome === 'pronto' && visivel.cortou ? (
+        <Text style={textos.aviso}>Mostrando as {LIMITE_POR_CONSULTA} mais recentes de cada tipo.</Text>
+      ) : null}
+
+      {dia !== null && visivel.nome === 'pronto' && lista.length === 0 ? (
+        <Vazio
+          titulo={filtro === 'canceladas' ? 'Nenhuma venda cancelada' : 'Nenhuma venda espelhada'}
+          texto={
+            filtro === 'canceladas'
+              ? 'Nada foi cancelado neste dia.'
+              : 'Não há vendas neste dia, ou o espelho ainda não subiu. O caixa da loja segue vendendo normalmente.'
+          }
+        />
+      ) : null}
+
+      {dia !== null && lista.length > 0 ? (
+        <CartaoBranco semRecheio>
+          {lista.map((v, i) => (
+            <LinhaDaVenda
+              key={v.id}
+              venda={v}
+              ultima={i === lista.length - 1}
+              aberta={aberta === v.id}
+              aoTocar={() => setAberta(aberta === v.id ? null : v.id)}
+            />
+          ))}
+        </CartaoBranco>
+      ) : null}
+    </ScrollView>
   );
 }
 
-/** Os números do dia, já somados pelo PDV. */
-function Resumo({ metricas, dia }: { metricas: EstadoDasMetricas; dia: Dia }) {
-  if (metricas.nome !== 'pronto') return null;
-  const m = metricasDoPeriodo(metricas, dia).metricas;
-  if (m === null) return <Text style={estilos.fraco}>Sem resumo deste dia ainda.</Text>;
-  return (
-    <View style={estilos.resumo}>
-      <Numero rotulo="FATURAMENTO" valor={formatarReais(m.faturamento)} destaque />
-      <Numero rotulo="VENDAS" valor={String(m.vendasFechadas)} />
-      <Numero rotulo="TICKET MÉDIO" valor={formatarReais(m.ticketMedio)} />
-    </View>
-  );
-}
-
-function Numero({ rotulo, valor, destaque = false }: { rotulo: string; valor: string; destaque?: boolean }) {
-  return (
-    <Cartao style={[estilos.numero, destaque && estilos.numeroDestaque]}>
-      <Text style={[estilos.numeroValor, destaque && { color: cores.acento }]}>{valor}</Text>
-      <Rotulo>{rotulo}</Rotulo>
-    </Cartao>
-  );
-}
-
-function CartaoDaVenda({
+function LinhaDaVenda({
   venda: v,
+  ultima,
   aberta,
   aoTocar,
 }: {
   venda: VendaDoEspelho;
+  ultima: boolean;
   aberta: boolean;
   aoTocar: () => void;
 }) {
-  const hora = horaDoInstante(v.quando);
+  const principal = itemPrincipal(v);
+  const unidades = unidadesDaVenda(v);
+  const forma = v.pagamentos.length > 0 ? v.pagamentos.map((p) => nomeDaForma(p.forma)).join(' + ') : null;
+  const apoio = [
+    principal,
+    horaDoInstante(v.quando),
+    `${unidades} ${unidades === 1 ? 'item' : 'itens'}`,
+    v.cancelada ? null : forma,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const titulo = `Venda #${numeroDaVenda(v.id)} · ${localDaVenda(v)}`;
   return (
-    <Toque
-      accessibilityRole="button"
-      accessibilityState={{ expanded: aberta }}
-      accessibilityLabel={`${localDaVenda(v)}, ${v.cancelada ? 'cancelada' : formatarReais(v.valorTotal)}`}
-      onPress={aoTocar}
-      vibrar={false}
-      style={[estilos.venda, v.cancelada && estilos.vendaCancelada]}
+    <LinhaDaLista
+      ultima={ultima}
+      aoTocar={aoTocar}
+      rotulo={`${titulo}, ${v.cancelada ? 'cancelada' : formatarReais(v.valorTotal)}`}
     >
-      <View style={estilos.linhaTopo}>
-        <Text style={estilos.local}>{localDaVenda(v)}</Text>
-        <Text style={[estilos.valor, v.cancelada && estilos.valorCancelada]}>
-          {formatarReais(v.valorTotal)}
-        </Text>
+      <View style={estilos.linha}>
+        <AvatarDeProduto nome={principal ?? 'Venda'} tamanho={44} />
+        <View style={estilos.meio}>
+          <Text style={textos.nome} numberOfLines={1}>
+            {titulo}
+          </Text>
+          <Text style={textos.fraquissimo} numberOfLines={1}>
+            {apoio}
+          </Text>
+        </View>
+        <View style={estilos.direita}>
+          <Text style={[textos.valor, v.cancelada && estilos.riscado]}>{formatarReais(v.valorTotal)}</Text>
+          {v.cancelada ? <Text style={estilos.cancelada}>Cancelada</Text> : null}
+        </View>
       </View>
-      <View style={estilos.linhaTopo}>
-        <Text style={estilos.fraco}>
-          {hora ?? '—'} · {v.atendente ?? v.operador ?? 'sem atendente'}
-        </Text>
-        {v.cancelada ? <Text style={estilos.seloCancelada}>Cancelada</Text> : null}
-      </View>
-      {!v.cancelada && v.pagamentos.length > 0 ? (
-        <Text style={estilos.fraco}>
-          {v.pagamentos.map((p) => nomeDaForma(p.forma)).join(' + ')}
-        </Text>
-      ) : null}
       {aberta ? <Detalhe venda={v} /> : null}
-    </Toque>
+    </LinhaDaLista>
   );
 }
 
 function Detalhe({ venda: v }: { venda: VendaDoEspelho }) {
   return (
     <View style={estilos.detalhe}>
-      {v.cancelada ? (
-        <Text style={estilos.motivo}>
-          Motivo: {v.motivoCancelamento ?? 'não informado'}
+      {v.atendente || v.operador ? (
+        <Text style={textos.fraco}>
+          {v.atendente ? `Atendente: ${v.atendente}` : ''}
+          {v.atendente && v.operador ? ' · ' : ''}
+          {v.operador ? `Caixa: ${v.operador}` : ''}
         </Text>
       ) : null}
+      {v.cancelada ? <Text style={textos.aviso}>Motivo: {v.motivoCancelamento ?? 'não informado'}</Text> : null}
 
-      <Rotulo>Itens</Rotulo>
-      {v.itens.length === 0 ? <Text style={estilos.fraco}>Sem itens registrados.</Text> : null}
+      <Text style={estilos.subtitulo}>Itens</Text>
+      {v.itens.length === 0 ? <Text style={textos.fraco}>Sem itens registrados.</Text> : null}
       {v.itens.map((i, n) => (
         <View key={`${n}-${i.produto}`} style={estilos.itemLinha}>
-          <View style={estilos.itemTexto}>
+          <View style={estilos.meio}>
             <Text style={[estilos.itemNome, i.cancelado && estilos.riscado]}>
               {i.quantidade}× {i.produto}
             </Text>
-            {i.observacao ? <Text style={estilos.fraco}>“{i.observacao}”</Text> : null}
-            {i.cancelado ? (
-              <Text style={estilos.motivo}>Item cancelado: {i.motivoCancelamento ?? 'sem motivo'}</Text>
-            ) : null}
+            {i.observacao ? <Text style={textos.fraco}>“{i.observacao}”</Text> : null}
+            {i.cancelado ? <Text style={textos.aviso}>Item cancelado: {i.motivoCancelamento ?? 'sem motivo'}</Text> : null}
           </View>
-          <Text style={[estilos.itemValor, i.cancelado && estilos.riscado]}>{formatarReais(i.total)}</Text>
+          <Text style={[estilos.itemNome, i.cancelado && estilos.riscado]}>{formatarReais(i.total)}</Text>
         </View>
       ))}
 
       {v.valorDesconto !== null && !/^0+(\.0+)?$/.test(v.valorDesconto) ? (
         <View style={estilos.itemLinha}>
-          <Text style={estilos.fraco}>Desconto</Text>
-          <Text style={estilos.fraco}>− {formatarReais(v.valorDesconto)}</Text>
+          <Text style={textos.fraco}>Desconto</Text>
+          <Text style={textos.fraco}>− {formatarReais(v.valorDesconto)}</Text>
         </View>
       ) : null}
 
       {v.pagamentos.length > 0 ? (
         <>
-          <Rotulo style={estilos.secao}>Pagamentos</Rotulo>
+          <Text style={estilos.subtitulo}>Pagamentos</Text>
           {v.pagamentos.map((p, n) => (
             <View key={`${n}-${p.forma}`} style={estilos.itemLinha}>
               <Text style={estilos.itemNome}>
                 {nomeDaForma(p.forma)}
                 {p.funcionarioConsumo ? ` · ${p.funcionarioConsumo}` : ''}
               </Text>
-              <Text style={estilos.itemValor}>{formatarReais(p.valor)}</Text>
+              <Text style={estilos.itemNome}>{formatarReais(p.valor)}</Text>
             </View>
           ))}
         </>
@@ -279,47 +294,16 @@ function Detalhe({ venda: v }: { venda: VendaDoEspelho }) {
 }
 
 const estilos = StyleSheet.create({
-  lista: { padding: 20, gap: 10 },
-  cabecalho: { gap: 10, marginBottom: 4 },
-  titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
-  subtitulo: { color: cores.texto, fontSize: 16, fontWeight: '800' },
-  fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
-  aviso: { color: cores.aviso, fontSize: 13, lineHeight: 19 },
-  erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '800' },
-  pilulas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  resumo: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  numero: { flexBasis: '47%', flexGrow: 1, padding: 14 },
-  numeroDestaque: { flexBasis: '100%' },
-  numeroValor: { color: cores.texto, fontSize: 20, fontWeight: '800' },
-  venda: {
-    backgroundColor: cores.superficie,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    borderRadius: 14,
-    padding: 14,
-    gap: 4,
-  },
-  vendaCancelada: { backgroundColor: cores.mesaOcupadaFundo, borderColor: cores.mesaOcupadaBorda },
-  linhaTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  local: { color: cores.texto, fontSize: 16, fontWeight: '800' },
-  valor: { color: cores.texto, fontSize: 16, fontWeight: '800' },
-  valorCancelada: { color: cores.textoFraco, textDecorationLine: 'line-through' },
-  seloCancelada: {
-    color: cores.mesaOcupadaTag,
-    borderColor: cores.mesaOcupadaTag,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  detalhe: { marginTop: 10, gap: 6, borderTopWidth: 1, borderTopColor: cores.borda, paddingTop: 10 },
-  secao: { marginTop: 8 },
-  itemLinha: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingVertical: 2 },
-  itemTexto: { flex: 1 },
-  itemNome: { color: cores.texto, fontSize: 14 },
-  itemValor: { color: cores.texto, fontSize: 14, fontWeight: '700' },
+  rolagem: { padding: 20, paddingBottom: 120, gap: 16 },
+  diaEscolhido: { color: cores.texto, fontSize: 16, fontWeight: '700' },
+  filtros: { flexDirection: 'row', gap: 8 },
+  linha: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  meio: { flex: 1, gap: 2 },
+  direita: { alignItems: 'flex-end', gap: 2 },
   riscado: { color: cores.textoFraco, textDecorationLine: 'line-through' },
-  motivo: { color: cores.aviso, fontSize: 13, lineHeight: 19 },
+  cancelada: { color: cores.perigo, fontSize: 11, fontWeight: '600' },
+  detalhe: { marginTop: 12, paddingTop: 12, gap: 6, borderTopWidth: 1, borderTopColor: cores.borda },
+  subtitulo: { color: cores.texto, fontSize: 13, fontWeight: '700', marginTop: 4 },
+  itemLinha: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  itemNome: { color: cores.texto, fontSize: 14 },
 });

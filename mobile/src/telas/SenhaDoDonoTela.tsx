@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
+import { cores } from '../dono/tema';
 import {
   TAMANHOS_VALIDOS,
   cadastrar,

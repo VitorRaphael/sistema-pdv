@@ -20,6 +20,7 @@
 
 import {
   Cardapio,
+  FotosDoCardapio,
   ErroDoNucleo,
   HEADER_DO_TOKEN,
   Mesas,
@@ -167,6 +168,11 @@ export async function saude(url: string): Promise<Saude> {
 
 export async function cardapio(conexao: Conexao): Promise<Cardapio> {
   return chamar<Cardapio>(`${conexao.url}/api/v1/cardapio`, { token: conexao.token });
+}
+
+/** As fotos que o dono já cadastrou no PDV. Enfeite: quem chama trata a falha como "sem foto". */
+export async function fotosDoCardapio(conexao: Conexao): Promise<FotosDoCardapio> {
+  return chamar<FotosDoCardapio>(`${conexao.url}/api/v1/cardapio/fotos`, { token: conexao.token, segundos: 30 });
 }
 
 export async function mesas(conexao: Conexao): Promise<Mesas> {

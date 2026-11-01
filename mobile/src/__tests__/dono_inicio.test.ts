@@ -150,6 +150,12 @@ describe('lerPainel', () => {
     expect(lerPainel(bruto(-5))?.series.itens.pontos[0].altura).toBe(0);
   });
 
+  it('o nome da loja vem do PDV, limpo; vazio ou ausente vira null', () => {
+    expect(lerPainel({ ...bruto(), loja: '  Scooby Lanches ' })?.loja).toBe('Scooby Lanches');
+    expect(lerPainel({ ...bruto(), loja: '   ' })?.loja).toBeNull();
+    expect(lerPainel(bruto())?.loja).toBeNull();
+  });
+
   it('série faltando recusa o painel inteiro', () => {
     const b = bruto() as { series: Record<string, unknown> };
     delete b.series.lucro;

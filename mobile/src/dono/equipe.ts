@@ -1,0 +1,207 @@
+/**
+ * A equipe e o histórico de consumo, como o PDV os publica
+ * (`nuvem/equipe.py` → `metricas/equipe`; `nuvem/consumo.py` → `consumo/mes-AAAA-MM`).
+ *
+ * O app só lê e mostra. Cadastrar, editar e demitir são PEDIDOS (`pedidos`), e o
+ * PDV decide; demitir é desligar, e nunca apaga o histórico de quem saiu.
+ */
+
+import { Firestore, doc, getDoc } from 'firebase/firestore';
+
+export const CARGOS = ['Gerente', 'Caixa', 'Garçom', 'Cozinha', 'Entregador'] as const;
+
+export type FuncionarioDaEquipe = {
+  id: number;
+  nome: string;
+  cargo: string | null;
+  telefone: string | null;
+  turnoHorario: string | null;
+  ativo: boolean;
+};
+
+const texto = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+export function lerEquipe(dados: unknown): FuncionarioDaEquipe[] | null {
+  const t = (dados ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(t.funcionarios)) return null;
+  const saida: FuncionarioDaEquipe[] = [];
+  for (const bruto of t.funcionarios) {
+    const f = (bruto ?? {}) as Record<string, unknown>;
+    const nome = texto(f.nome);
+    if (typeof f.id !== 'number' || nome === null) continue;
+    saida.push({
+      id: f.id,
+      nome,
+      cargo: texto(f.cargo),
+      telefone: texto(f.telefone),
+      turnoHorario: texto(f.turno_horario),
+      ativo: f.ativo !== false,
+    });
+  }
+  return saida;
+}
+
+export async function lerEquipeDaLoja(banco: Firestore, restauranteId: string): Promise<FuncionarioDaEquipe[] | null> {
+  const s = await getDoc(doc(banco, 'restaurantes', restauranteId, 'metricas', 'equipe'));
+  return s.exists() ? lerEquipe(s.data()) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Consumo mês a mês
+// ---------------------------------------------------------------------------
+
+export type SituacaoDaRetirada = 'ABERTO' | 'PARCIAL' | 'PAGO';
+
+export type RetiradaDoMes = {
+  id: number;
+  funcionarioId: number;
+  nome: string;
+  /** Hora da loja, ISO sem fuso. */
+  em: string;
+  valor: string;
+  quitado: string;
+  pendente: string;
+  situacao: SituacaoDaRetirada;
+  /** O JSON do traço da assinatura; `null` nos consumos de antes da assinatura existir. */
+  assinatura: string | null;
+};
+
+export type ConsumoDoMes = {
+  mes: string;
+  total: string;
+  emAberto: string;
+  retiradas: RetiradaDoMes[];
+};
+
+export function lerConsumoDoMes(dados: unknown): ConsumoDoMes | null {
+  const t = (dados ?? {}) as Record<string, unknown>;
+  const mes = texto(t.mes);
+  if (mes === null || !Array.isArray(t.retiradas)) return null;
+  const retiradas: RetiradaDoMes[] = [];
+  for (const bruto of t.retiradas) {
+    const r = (bruto ?? {}) as Record<string, unknown>;
+    const nome = texto(r.nome);
+    const em = texto(r.em);
+    const valor = texto(r.valor);
+    if (typeof r.id !== 'number' || typeof r.funcionario_id !== 'number' || nome === null || em === null || valor === null) continue;
+    const situacao: SituacaoDaRetirada = r.situacao === 'PAGO' || r.situacao === 'PARCIAL' ? r.situacao : 'ABERTO';
+    retiradas.push({
+      id: r.id,
+      funcionarioId: r.funcionario_id,
+      nome,
+      em,
+      valor,
+      quitado: texto(r.quitado) ?? '0.00',
+      pendente: texto(r.pendente) ?? valor,
+      situacao,
+      assinatura: texto(r.assinatura),
+    });
+  }
+  return { mes, total: texto(t.total) ?? '0.00', emAberto: texto(t.em_aberto) ?? '0.00', retiradas };
+}
+
+/** Um documento por mês; mês sem documento é `null` (sem consumo, ou ainda não espelhado). */
+export async function consumoDosMeses(
+  banco: Firestore,
+  restauranteId: string,
+  meses: string[],
+): Promise<Record<string, ConsumoDoMes | null>> {
+  const lidos = await Promise.all(
+    meses.map(async (mes) => {
+      const s = await getDoc(doc(banco, 'restaurantes', restauranteId, 'consumo', `mes-${mes}`));
+      return [mes, s.exists() ? lerConsumoDoMes(s.data()) : null] as const;
+    }),
+  );
+  return Object.fromEntries(lidos);
+}
+
+// ---------------------------------------------------------------------------
+// A assinatura (traço)
+// ---------------------------------------------------------------------------
+
+export type Traco = { largura: number; altura: number; tracos: [number, number][][] };
+
+/** Lê o JSON do traço; qualquer coisa fora do formato vira `null` (a tela mostra "sem assinatura"). */
+export function lerTraco(json: string | null): Traco | null {
+  if (json === null) return null;
+  try {
+    const t = JSON.parse(json) as Record<string, unknown>;
+    if (typeof t.w !== 'number' || typeof t.h !== 'number' || !Array.isArray(t.tracos)) return null;
+    const tracos = (t.tracos as unknown[])
+      .map((linha) =>
+        Array.isArray(linha)
+          ? (linha as unknown[]).filter(
+              (p): p is [number, number] => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number',
+            )
+          : [],
+      )
+      .filter((linha) => linha.length > 0);
+    return tracos.length === 0 ? null : { largura: t.w, altura: t.h, tracos };
+  } catch {
+    return null;
+  }
+}
+
+/** O atributo `d` de um `<Path>`: um `M x y L x y …` por traço. */
+export function caminhoDoTraco(linha: [number, number][]): string {
+  return linha.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
+}
+
+// ---------------------------------------------------------------------------
+// Os pedidos de funcionário
+// ---------------------------------------------------------------------------
+
+export type PedidoDeFuncionario = {
+  tipo: 'FUNCIONARIO_CRIAR' | 'FUNCIONARIO_EDITAR' | 'FUNCIONARIO_DEMITIR';
+  status: 'PENDENTE';
+  funcionario_id?: number;
+  nome?: string;
+  cargo?: string | null;
+  telefone?: string | null;
+  turno_horario?: string | null;
+  criado_em: string;
+  criado_por: string;
+};
+
+export type DadosDoCadastro = { nome: string; cargo: string | null; telefone: string; turno: string };
+
+export type MontagemDoPedido = { ok: true; pedido: PedidoDeFuncionario } | { ok: false; mensagem: string };
+
+function vazioParaNulo(v: string): string | null {
+  const t = v.trim();
+  return t === '' ? null : t;
+}
+
+export function pedidoDeCadastro(
+  dados: DadosDoCadastro,
+  email: string,
+  funcionarioId: number | null,
+  agora: Date = new Date(),
+): MontagemDoPedido {
+  const nome = dados.nome.trim();
+  if (nome === '') return { ok: false, mensagem: 'Informe o nome do funcionário.' };
+  return {
+    ok: true,
+    pedido: {
+      tipo: funcionarioId === null ? 'FUNCIONARIO_CRIAR' : 'FUNCIONARIO_EDITAR',
+      status: 'PENDENTE',
+      ...(funcionarioId === null ? {} : { funcionario_id: funcionarioId }),
+      nome,
+      cargo: dados.cargo,
+      telefone: vazioParaNulo(dados.telefone),
+      turno_horario: vazioParaNulo(dados.turno),
+      criado_em: agora.toISOString(),
+      criado_por: email,
+    },
+  };
+}
+
+export function pedidoDeDemissao(funcionarioId: number, email: string, agora: Date = new Date()): PedidoDeFuncionario {
+  return {
+    tipo: 'FUNCIONARIO_DEMITIR',
+    status: 'PENDENTE',
+    funcionario_id: funcionarioId,
+    criado_em: agora.toISOString(),
+    criado_por: email,
+  };
+}

@@ -7,8 +7,10 @@
 import {
   LIMITE_POR_CONSULTA,
   diaSeguinte,
+  itemPrincipal,
   lerVenda,
   localDaVenda,
+  unidadesDaVenda,
   vendasDoDia,
 } from '../dono/vendas';
 
@@ -147,5 +149,30 @@ describe('vendasDoDia', () => {
       expect(r.mensagem).toMatch(/segue vendendo/);
       expect(r.mensagem).not.toMatch(/parou/i);
     }
+  });
+});
+
+
+describe('a linha da venda na lista (layout de 2026-11-01)', () => {
+  const item = (produto: string, quantidade: number, cancelado = false) => ({
+    produto,
+    quantidade,
+    precoUnitario: null,
+    total: null,
+    cancelado,
+    observacao: null,
+    motivoCancelamento: null,
+  });
+
+  it('o rosto da venda é o primeiro item que não foi cancelado', () => {
+    expect(itemPrincipal({ itens: [item('Coca', 1, true), item('X-Bacon', 2)] })).toBe('X-Bacon');
+    expect(itemPrincipal({ itens: [item('Coca', 1, true)] })).toBe('Coca');
+    expect(itemPrincipal({ itens: [] })).toBeNull();
+  });
+
+  it('"N itens" conta as peças que ficaram; na venda cancelada, todas', () => {
+    const itens = [item('X-Bacon', 2), item('Coca', 1, true), item('Batata', 1)];
+    expect(unidadesDaVenda({ itens, cancelada: false })).toBe(3);
+    expect(unidadesDaVenda({ itens, cancelada: true })).toBe(4);
   });
 });

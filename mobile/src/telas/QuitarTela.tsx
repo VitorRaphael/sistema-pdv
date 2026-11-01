@@ -17,14 +17,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 
-import { cores } from '../cores';
+import { cores } from '../dono/tema';
 import { FuncionarioEmAberto } from '../dono/consumo';
 import { formatarReais } from '../dono/metricas';
 import {
   DesfechoDoPedido,
   MAXIMO_DE_DIGITOS,
   ModoDaQuitacao,
-  PedidoDeQuitacao,
+  PedidoDoApp,
   ResultadoDoEnvio,
   digitosParaTela,
   digitosParaValor,
@@ -36,7 +36,7 @@ import { TecladoNumerico } from './TecladoNumerico';
 
 /** As duas pontas da nuvem que esta tela usa; quem a monta amarra o banco e a loja. */
 export type CanalDaQuitacao = {
-  enviar: (pedido: PedidoDeQuitacao, id: string) => Promise<ResultadoDoEnvio>;
+  enviar: (pedido: PedidoDoApp, id: string) => Promise<ResultadoDoEnvio>;
   acompanhar: (id: string, cancelado: () => boolean) => Promise<DesfechoDoPedido>;
 };
 
@@ -135,7 +135,7 @@ export function QuitarTela({ funcionario, uid, email, canal, aoFechar }: Props) 
   if (etapa === 'enviando' || etapa === 'aguardando') {
     return (
       <View style={estilos.centro}>
-        <ActivityIndicator color={cores.acento} size="large" />
+        <ActivityIndicator color={cores.destaque} size="large" />
         <Text style={estilos.titulo}>
           {etapa === 'enviando' ? 'Enviando o pedido…' : 'Aguardando o PDV aplicar'}
         </Text>
@@ -304,14 +304,14 @@ function Desfecho({
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, gap: 12 },
+  rolagem: { padding: 20, paddingBottom: 120, gap: 12 },
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 28 },
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '900', textAlign: 'center' },
   fraco: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
   negrito: { color: cores.texto, fontWeight: '800' },
   erro: { color: cores.perigo, fontSize: 14 },
   bloco: { gap: 10, alignItems: 'center' },
-  valor: { color: cores.acento, fontSize: 36, fontWeight: '900' },
+  valor: { color: cores.texto, fontSize: 36, fontWeight: '800' },
   opcao: {
     flexDirection: 'row',
     alignItems: 'center',

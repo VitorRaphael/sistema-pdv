@@ -52,6 +52,12 @@ export type Cardapio = {
   produtos: ProdutoDoCardapio[];
 };
 
+/** `GET /api/v1/cardapio/fotos`: id do produto (texto) → JPEG 120x120 em base64. */
+export type FotosDoCardapio = {
+  versao_contrato: number;
+  fotos: Record<string, string>;
+};
+
 export type StatusDaMesa = 'LIVRE' | 'OCUPADA' | string;
 
 export type MesaDoSalao = {

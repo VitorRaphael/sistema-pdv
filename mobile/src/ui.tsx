@@ -9,10 +9,16 @@
  * pedido, duplica a comanda) e uma batida de vibração curta.
  *
  * Nada aqui conhece dinheiro, rede ou regra do contrato.
+ *
+ * **Tema.** Desde 2026-11-01 as peças seguem a paleta do `ProvedorDeTema` mais
+ * próximo. Sem provedor é o escuro de `cores.ts` — o atendente não muda nada;
+ * o fluxo do dono embrulha tudo no tema claro de `dono/tema.ts`. Os estilos de
+ * cada paleta são criados uma vez só e guardados (`estilosDa`), então trocar de
+ * tema não recria StyleSheet a cada renderização.
  */
 
 import * as Haptics from 'expo-haptics';
-import { ReactNode, useState } from 'react';
+import { ReactNode, createContext, useContext, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -27,7 +33,35 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { cores } from './cores';
+import { cores as coresEscuras } from './cores';
+
+/** Uma paleta é qualquer objeto com as chaves de `cores.ts`. */
+export type Paleta = { readonly [K in keyof typeof coresEscuras]: string };
+
+const TemaDaUi = createContext<Paleta>(coresEscuras);
+
+/** Embrulha um pedaço do app numa paleta (o fluxo do dono usa o tema claro). */
+export function ProvedorDeTema({ paleta, children }: { paleta: Paleta; children: ReactNode }) {
+  return <TemaDaUi.Provider value={paleta}>{children}</TemaDaUi.Provider>;
+}
+
+/** A paleta em uso. */
+export function usePaleta(): Paleta {
+  return useContext(TemaDaUi);
+}
+
+const cacheDeEstilos = new Map<Paleta, ReturnType<typeof criarEstilos>>();
+function estilosDa(paleta: Paleta) {
+  let achados = cacheDeEstilos.get(paleta);
+  if (achados === undefined) {
+    achados = criarEstilos(paleta);
+    cacheDeEstilos.set(paleta, achados);
+  }
+  return achados;
+}
+function useEstilos() {
+  return estilosDa(usePaleta());
+}
 
 /** A escala do PDV (cartões de 14px, pílulas redondas), uma só para o app. */
 export const medidas = {
@@ -36,18 +70,29 @@ export const medidas = {
   alvoMinimo: 48,
 } as const;
 
-/** Vibração curta. Falha em silêncio: aparelho sem motor não é erro de tela. */
+/**
+ * Vibração curta. Falha em silêncio: aparelho sem motor não é erro de tela.
+ *
+ * A falha pode chegar de dois jeitos, e os dois são engolidos: síncrona (o
+ * `catch`) ou como promise recusada (o `.catch` de cada chamada). Sem o segundo,
+ * o `try` não pega nada — a recusa chega depois — e cada toque deixava um
+ * "Uncaught (in promise)" no console; no Expo Go do SDK 58 o `impactAsync`
+ * recusa com "suspend export … no async context" (relato de 2026-11-01).
+ */
 export function batida(tipo: 'leve' | 'sucesso' | 'aviso' = 'leve') {
+  const ignorar = () => {
+    // sem motor de vibração, ou o runtime recusou: o toque segue valendo
+  };
   try {
-    if (tipo === 'leve') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (tipo === 'leve') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(ignorar);
     else
-      void Haptics.notificationAsync(
+      Haptics.notificationAsync(
         tipo === 'sucesso'
           ? Haptics.NotificationFeedbackType.Success
           : Haptics.NotificationFeedbackType.Warning,
-      );
+      ).catch(ignorar);
   } catch {
-    // sem motor de vibração
+    ignorar();
   }
 }
 
@@ -73,6 +118,7 @@ export function Toque({
   children,
   ...resto
 }: ToqueProps) {
+  const estilos = useEstilos();
   return (
     <Pressable
       {...resto}
@@ -110,6 +156,8 @@ export function Botao({
   style,
 }: BotaoProps) {
   const inerte = desligado || ocupado;
+  const estilos = useEstilos();
+  const cores = usePaleta();
   return (
     <Toque
       accessibilityRole="button"
@@ -153,17 +201,11 @@ type CartaoProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-const bordaDoTom = {
-  neutro: cores.borda,
-  aviso: cores.aviso,
-  perigo: cores.perigo,
-  marca: cores.acento,
-} as const;
-
 export function Cartao({ children, tom = 'neutro', style }: CartaoProps) {
-  return (
-    <View style={[estilos.cartao, { borderColor: bordaDoTom[tom] }, style]}>{children}</View>
-  );
+  const estilos = useEstilos();
+  const cores = usePaleta();
+  const borda = { neutro: cores.borda, aviso: cores.aviso, perigo: cores.perigo, marca: cores.acento }[tom];
+  return <View style={[estilos.cartao, { borderColor: borda }, style]}>{children}</View>;
 }
 
 type PilulaProps = {
@@ -174,6 +216,7 @@ type PilulaProps = {
 
 /** A pílula de filtro do PDV: âmbar quando escolhida, apagada quando não. */
 export function Pilula({ rotulo, ativa, aoTocar }: PilulaProps) {
+  const estilos = useEstilos();
   return (
     <Toque
       accessibilityRole="button"
@@ -188,16 +231,21 @@ export function Pilula({ rotulo, ativa, aoTocar }: PilulaProps) {
 
 /** A etiqueta miúda em caixa-alta que o PDV usa para dizer "o que é isto". */
 export function Rotulo({ children, style }: { children: ReactNode; style?: StyleProp<TextStyle> }) {
+  const estilos = useEstilos();
   return <Text style={[estilos.rotulo, style]}>{children}</Text>;
 }
 
 /** O ponto colorido das legendas (livre/ocupada, ok/falha). */
 export function Ponto({ cor }: { cor: string }) {
+  const estilos = useEstilos();
   return <View style={[estilos.ponto, { backgroundColor: cor }]} />;
 }
 
 /** O círculo com glifo que abre os cartões do PDV. */
-export function Insignia({ glifo, cor = cores.acento }: { glifo: string; cor?: string }) {
+export function Insignia({ glifo, cor }: { glifo: string; cor?: string }) {
+  const estilos = useEstilos();
+  const paleta = usePaleta();
+  cor = cor ?? paleta.destaque;
   return (
     <View style={[estilos.insignia, { borderColor: cor }]}>
       <Text style={[estilos.insigniaGlifo, { color: cor }]}>{glifo}</Text>
@@ -212,6 +260,8 @@ export function Insignia({ glifo, cor = cores.acento }: { glifo: string; cor?: s
 /** Campo com o anel âmbar no foco — o mesmo gesto da busca do PDV. */
 export function Campo(props: TextInputProps) {
   const [focado, setFocado] = useState(false);
+  const estilos = useEstilos();
+  const cores = usePaleta();
   return (
     <TextInput
       placeholderTextColor={cores.textoFraquissimo}
@@ -245,6 +295,7 @@ export function Cabecalho({
   aoVoltar?: () => void;
   rotuloVoltar?: string;
 }) {
+  const estilos = useEstilos();
   return (
     <View style={estilos.cabecalho}>
       {aoVoltar ? (
@@ -267,7 +318,8 @@ export function Cabecalho({
   );
 }
 
-const estilos = StyleSheet.create({
+function criarEstilos(cores: Paleta) {
+  return StyleSheet.create({
   pressionado: { opacity: 0.72, transform: [{ scale: 0.985 }] },
 
   botao: {
@@ -283,7 +335,7 @@ const estilos = StyleSheet.create({
   botaoDesligado: { opacity: 0.4 },
   botaoTexto: { fontSize: 17, fontWeight: '800' },
   botaoTextoPrimario: { color: cores.acentoTexto },
-  botaoTextoClaro: { color: cores.acento, fontSize: 16, fontWeight: '700' },
+  botaoTextoClaro: { color: cores.destaque, fontSize: 16, fontWeight: '700' },
 
   cartao: {
     backgroundColor: cores.superficie,
@@ -302,9 +354,9 @@ const estilos = StyleSheet.create({
     borderColor: cores.borda,
     backgroundColor: cores.superficie,
   },
-  pilulaAtiva: { backgroundColor: cores.acento, borderColor: cores.acento },
+  pilulaAtiva: { backgroundColor: cores.acentoSuave, borderColor: cores.acento },
   pilulaTexto: { color: cores.textoFraco, fontSize: 14, fontWeight: '700' },
-  pilulaTextoAtiva: { color: cores.acentoTexto },
+  pilulaTextoAtiva: { color: cores.textoSobreSuave },
 
   rotulo: {
     color: cores.textoFraquissimo,
@@ -341,8 +393,9 @@ const estilos = StyleSheet.create({
 
   cabecalho: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, gap: 2 },
   voltar: { alignSelf: 'flex-start', minHeight: medidas.alvoMinimo - 8, justifyContent: 'center' },
-  voltarTexto: { color: cores.acento, fontSize: 16, fontWeight: '700' },
-  sobretitulo: { color: cores.acento },
+  voltarTexto: { color: cores.destaque, fontSize: 16, fontWeight: '700' },
+  sobretitulo: { color: cores.destaque },
   cabecalhoTitulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
   cabecalhoApoio: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
 });
+}

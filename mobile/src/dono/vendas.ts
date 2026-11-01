@@ -181,3 +181,19 @@ export async function vendasDoDia(
 export function localDaVenda(venda: Pick<VendaDoEspelho, 'mesa'>): string {
   return venda.mesa === null ? 'Balcão' : `Mesa ${venda.mesa}`;
 }
+
+/**
+ * O produto que dá rosto à venda na lista (o avatar e a primeira palavra da
+ * linha de apoio): o primeiro item que não foi cancelado; numa venda toda
+ * cancelada, o primeiro item. `null` sem itens.
+ */
+export function itemPrincipal(venda: Pick<VendaDoEspelho, 'itens'>): string | null {
+  const vivo = venda.itens.find((i) => !i.cancelado) ?? venda.itens[0];
+  return vivo ? vivo.produto : null;
+}
+
+/** Quantas unidades a venda levou ("2 itens"). Conta peças, não dinheiro. */
+export function unidadesDaVenda(venda: Pick<VendaDoEspelho, 'itens' | 'cancelada'>): number {
+  const contados = venda.cancelada ? venda.itens : venda.itens.filter((i) => !i.cancelado);
+  return contados.reduce((total, i) => total + i.quantidade, 0);
+}

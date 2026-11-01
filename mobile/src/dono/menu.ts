@@ -9,20 +9,30 @@
  * celular viram alvo pequeno demais. Tudo o que não cabe na barra mora em
  * "Mais", e o hub do Início mostra TODAS as ferramentas, de modo que nada fica
  * escondido de quem não procura em "Mais".
+ *
+ * Layout de 2026-11-01: os glifos de texto viraram ícones de traço
+ * (`telas/Icone.tsx`) e cada ferramenta ganhou a `descricao`, a linha de apoio
+ * da lista "Ferramentas" do Início.
  */
+
+import type { NomeDoIcone } from '../telas/Icone';
 
 export type IdDaFerramenta =
   | 'inicio'
   | 'caixa'
   | 'vendas'
   | 'produtos'
+  | 'funcionarios'
+  | 'desempenho'
   | 'pessoas'
   | 'horarios';
 
 export type Ferramenta = {
   id: IdDaFerramenta;
   rotulo: string;
-  glifo: string;
+  icone: NomeDoIcone;
+  /** A linha de apoio na lista "Ferramentas" do Início. */
+  descricao: string;
   /** Uma frase: a pergunta que a ferramenta responde. */
   pergunta: string;
   /** O que a tela vai mostrar — aparece enquanto ela não está construída. */
@@ -35,7 +45,8 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'inicio',
     rotulo: 'Início',
-    glifo: '⌂',
+    icone: 'inicio',
+    descricao: 'Como foi o dia',
     pergunta: 'Como foi o dia?',
     vaiMostrar: ['Faturamento, lucro, vendas, ticket médio e cancelamentos', 'Formas de pagamento'],
     fonte: 'metricas',
@@ -43,7 +54,8 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'caixa',
     rotulo: 'Caixa',
-    glifo: '$',
+    icone: 'caixa',
+    descricao: 'Confira se o dinheiro bateu',
     pergunta: 'O dinheiro bateu?',
     vaiMostrar: ['Turnos: esperado × contado, quebra e sobra', 'Sangrias, reforços e despesas'],
     fonte: 'turnos, movimentos',
@@ -51,7 +63,8 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'vendas',
     rotulo: 'Vendas',
-    glifo: '≡',
+    icone: 'vendas',
+    descricao: 'Todas as vendas do dia',
     pergunta: 'O que foi vendido?',
     vaiMostrar: ['Lista de vendas', 'Itens, pagamentos e cancelamentos com motivo'],
     fonte: 'vendas',
@@ -59,15 +72,35 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'produtos',
     rotulo: 'Produtos',
-    glifo: '★',
+    icone: 'produtos',
+    descricao: 'O que vende e o que dá lucro',
     pergunta: 'O que vende e o que dá lucro?',
     vaiMostrar: ['Ranking por quantidade, faturamento e lucro', 'Margem e produtos sem custo'],
     fonte: 'metricas',
   },
   {
+    id: 'funcionarios',
+    rotulo: 'Funcionários',
+    icone: 'pessoas',
+    descricao: 'Consumo, equipe e quem vendeu quanto',
+    pergunta: 'Como está a equipe?',
+    vaiMostrar: ['Consumo com assinatura e quitação', 'Cadastro e demissão', 'Vendas por atendente e caixa'],
+    fonte: 'consumo, metricas',
+  },
+  {
+    id: 'desempenho',
+    rotulo: 'Desempenho',
+    icone: 'desempenho',
+    descricao: 'Previsões e o que os números dizem',
+    pergunta: 'O que fazer para vender mais?',
+    vaiMostrar: ['Item mais vendido × mais lucrativo', 'Previsão da semana e do mês'],
+    fonte: 'metricas',
+  },
+  {
     id: 'pessoas',
     rotulo: 'Pessoas',
-    glifo: '☺',
+    icone: 'pessoas',
+    descricao: 'Quem vendeu quanto e o consumo da equipe',
     pergunta: 'Quem vendeu quanto?',
     vaiMostrar: ['Vendas e ticket por atendente e operador', 'Consumo de funcionário'],
     fonte: 'metricas',
@@ -75,7 +108,8 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'horarios',
     rotulo: 'Horários',
-    glifo: '◔',
+    icone: 'horarios',
+    descricao: 'Quando a loja enche',
     pergunta: 'Quando a loja enche?',
     vaiMostrar: ['Pico por hora', 'Pico por dia da semana'],
     fonte: 'metricas',
@@ -83,14 +117,15 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
 ] as const;
 
 /** As abas da barra de baixo. "mais" não é ferramenta: é a gaveta do resto. */
-export type IdDaAba = 'inicio' | 'caixa' | 'vendas' | 'produtos' | 'mais';
+export type IdDaAba = 'inicio' | 'caixa' | 'vendas' | 'produtos' | 'funcionarios' | 'desempenho' | 'mais';
 
-export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; glifo: string }[] = [
-  { id: 'inicio', rotulo: 'Início', glifo: '⌂' },
-  { id: 'caixa', rotulo: 'Caixa', glifo: '$' },
-  { id: 'vendas', rotulo: 'Vendas', glifo: '≡' },
-  { id: 'produtos', rotulo: 'Produtos', glifo: '★' },
-  { id: 'mais', rotulo: 'Mais', glifo: '⋯' },
+export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeDoIcone }[] = [
+  { id: 'inicio', rotulo: 'Início', icone: 'inicio' },
+  { id: 'caixa', rotulo: 'Caixa', icone: 'caixa' },
+  { id: 'vendas', rotulo: 'Vendas', icone: 'vendas' },
+  { id: 'produtos', rotulo: 'Produtos', icone: 'produtos' },
+  { id: 'funcionarios', rotulo: 'Equipe', icone: 'pessoas' },
+  { id: 'desempenho', rotulo: 'Desempenho', icone: 'desempenho' },
 ];
 
 /** As ferramentas que a barra não mostra e que "Mais" lista. */
@@ -107,5 +142,7 @@ export function ferramentaPorId(id: IdDaFerramenta): Ferramenta {
 
 /** Qual aba da barra fica acesa quando a ferramenta `id` está aberta. */
 export function abaDaFerramenta(id: IdDaFerramenta): IdDaAba {
+  if (id === 'horarios') return 'desempenho'; // abre pelo Desempenho
+  if (id === 'pessoas') return 'funcionarios';
   return ABAS_DA_BARRA.some((aba) => aba.id === id) ? (id as IdDaAba) : 'mais';
 }

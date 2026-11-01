@@ -4,6 +4,7 @@
  */
 
 import {
+  lerComparativo,
   diaEmTexto,
   formatarReais,
   horaDoInstante,
@@ -128,5 +129,64 @@ describe('semana e mês', () => {
     });
     expect(m?.dia).toBe('2026-10-26');
     expect(m?.fim).toBe('2026-11-01');
+  });
+});
+
+describe('campos do layout de 2026-11-01', () => {
+  it('lê a perda por cancelamento como texto e as barras dos pagamentos como inteiro travado', () => {
+    const m = lerMetricasDoDia({
+      ...COMPLETO,
+      valor_cancelado: '42.00',
+      pagamentos_barra: { PIX: 46, DINHEIRO: 160, LIXO: 'x', NEG: -5 },
+    });
+    expect(m?.valorCancelado).toBe('42.00');
+    expect(m?.pagamentosBarra).toEqual({ PIX: 46, DINHEIRO: 100, LIXO: 0, NEG: 0 });
+  });
+
+  it('documento de antes do layout novo: perda ausente, barras vazias, nada de NaN', () => {
+    const m = lerMetricasDoDia(COMPLETO);
+    expect(m?.valorCancelado).toBeNull();
+    expect(m?.pagamentosBarra).toEqual({});
+  });
+
+  it('o anterior leva a perda por cancelamento quando o PDV mandou', () => {
+    const m = lerMetricasDoDia({
+      ...COMPLETO,
+      anterior: { inicio: '2026-10-23', fim: '2026-10-23', faturamento: '10.00', valor_cancelado: '3.50' },
+    });
+    expect(m?.anterior?.valorCancelado).toBe('3.50');
+    expect(lerMetricasDoDia({ ...COMPLETO, anterior: { inicio: '2026-10-23', fim: '2026-10-23' } })?.anterior?.valorCancelado).toBeNull();
+  });
+});
+
+describe('lerComparativo', () => {
+  const bruto = {
+    mes: '2026-11',
+    ate_dia: 15,
+    metricas: [
+      {
+        id: 'faturamento',
+        unidade: 'REAIS',
+        atual: '300.00',
+        anteriores: [
+          { mes: '2026-10', valor: '200.00', variacao_pct: '+50.0', situacao: 'MELHOROU' },
+          { mes: '2026-09', valor: null, variacao_pct: null, situacao: 'SEM_BASE' },
+        ],
+      },
+      { id: 'desconhecida', unidade: 'QTD', atual: 1, anteriores: [] },
+    ],
+  };
+
+  it('lê as métricas conhecidas e descarta as outras', () => {
+    const c = lerComparativo(bruto);
+    expect(c?.ateDia).toBe(15);
+    expect(c?.metricas).toHaveLength(1);
+    expect(c?.metricas[0].anteriores[0]).toMatchObject({ mes: '2026-10', variacaoPct: '+50.0', situacao: 'MELHOROU' });
+    expect(c?.metricas[0].anteriores[1].situacao).toBe('SEM_BASE');
+  });
+
+  it('sem mês ou sem lista de métricas é null', () => {
+    expect(lerComparativo({})).toBeNull();
+    expect(lerComparativo({ mes: '2026-11' })).toBeNull();
   });
 });

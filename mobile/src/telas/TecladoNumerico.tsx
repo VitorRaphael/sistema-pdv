@@ -9,7 +9,7 @@
 
 import { StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
+import { cores } from '../dono/tema';
 import { Toque } from '../ui';
 
 const LINHAS = [

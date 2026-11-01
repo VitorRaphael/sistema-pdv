@@ -1,11 +1,9 @@
-/** As pílulas Hoje / Ontem / Semana / Mês, iguais em toda tela de métricas. */
-
-import { StyleSheet, View } from 'react-native';
+/** As abas Hoje / Ontem / Semana / Mês, iguais em toda tela de métricas (layout de 2026-11-01). */
 
 import { Periodo } from '../dono/metricas';
-import { Pilula } from '../ui';
+import { Segmentado } from './PecasDoDono';
 
-const OPCOES: { id: Periodo; rotulo: string }[] = [
+export const OPCOES_DE_PERIODO: readonly { id: Periodo; rotulo: string }[] = [
   { id: 'hoje', rotulo: 'Hoje' },
   { id: 'ontem', rotulo: 'Ontem' },
   { id: 'semana', rotulo: 'Semana' },
@@ -19,15 +17,5 @@ export function SeletorDePeriodo({
   periodo: Periodo;
   aoEscolher: (p: Periodo) => void;
 }) {
-  return (
-    <View style={estilos.linha}>
-      {OPCOES.map((o) => (
-        <Pilula key={o.id} rotulo={o.rotulo} ativa={periodo === o.id} aoTocar={() => aoEscolher(o.id)} />
-      ))}
-    </View>
-  );
+  return <Segmentado opcoes={OPCOES_DE_PERIODO} valor={periodo} aoEscolher={aoEscolher} />;
 }
-
-const estilos = StyleSheet.create({
-  linha: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-});

@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -30,7 +31,7 @@ import {
 
 import { cores } from '../cores';
 import { Cardapio, MesaDoSalao, PedidoAceito, ProdutoDoCardapio } from '../contrato';
-import { Conexao, FalhaDoNucleo, cardapio as buscarCardapio, enviarPedido } from '../nucleo';
+import { Conexao, FalhaDoNucleo, cardapio as buscarCardapio, enviarPedido, fotosDoCardapio } from '../nucleo';
 import { Botao, Cabecalho, Campo, Cartao, Pilula, Rotulo, Toque } from '../ui';
 
 type Props = {
@@ -51,6 +52,8 @@ type LinhaDoCarrinho = {
 
 export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar }: Props) {
   const [menu, setMenu] = useState<Cardapio | null>(null);
+  /** id do produto → JPEG em base64. Chega depois do cardápio e, se falhar, ficam as iniciais. */
+  const [fotos, setFotos] = useState<Record<string, string>>({});
   const [categoriaAberta, setCategoriaAberta] = useState<number | null>(null);
   const [carrinho, setCarrinho] = useState<LinhaDoCarrinho[]>([]);
   const [enviando, setEnviando] = useState(false);
@@ -66,6 +69,9 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
         if (!vivo) return;
         setMenu(resposta);
         setCategoriaAberta(resposta.categorias[0]?.id ?? null);
+        fotosDoCardapio(conexao)
+          .then((r) => vivo && setFotos(r.fotos))
+          .catch(() => undefined);
       } catch (falha) {
         if (!vivo) return;
         if (falha instanceof FalhaDoNucleo && (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO')) {
@@ -236,6 +242,7 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
               style={[estilos.produto, qtd > 0 && estilos.produtoNoCarrinho]}
               onPress={() => acrescentar(item)}
             >
+              <FotoDoProduto nome={item.nome} base64={fotos[String(item.id)]} />
               <View style={estilos.produtoTexto}>
                 <Text style={estilos.produtoNome}>{item.nome}</Text>
                 {item.descricao ? (
@@ -331,7 +338,28 @@ export function PedidoTela({ conexao, senha, mesa, aoVoltar, aoEnviar, aoFalhar 
   );
 }
 
+/** A foto que o dono cadastrou no PDV; sem ela, a inicial do nome (a linha mantém a mesma altura). */
+function FotoDoProduto({ nome, base64 }: { nome: string; base64?: string }) {
+  if (base64) {
+    return (
+      <Image
+        source={{ uri: `data:image/jpeg;base64,${base64}` }}
+        accessibilityIgnoresInvertColors
+        style={estilos.foto}
+      />
+    );
+  }
+  return (
+    <View style={[estilos.foto, estilos.fotoVazia]}>
+      <Text style={estilos.fotoInicial}>{nome.trim().charAt(0).toUpperCase()}</Text>
+    </View>
+  );
+}
+
 const estilos = StyleSheet.create({
+  foto: { width: 44, height: 44, borderRadius: 10 },
+  fotoVazia: { backgroundColor: cores.superficie2, alignItems: 'center', justifyContent: 'center' },
+  fotoInicial: { color: cores.textoFraco, fontSize: 18, fontWeight: '800' },
   tela: { flex: 1, backgroundColor: cores.fundo },
   centro: { justifyContent: 'center', alignItems: 'center' },
   busca: { marginHorizontal: 16, marginTop: 4, marginBottom: 8 },

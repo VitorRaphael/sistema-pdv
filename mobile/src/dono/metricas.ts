@@ -8,6 +8,7 @@
  * Quando o dono precisar de semana e mês, o PDV publica esses documentos.
  */
 
+import type { FuncionarioDaEquipe } from './equipe';
 import { Firestore, doc, getDoc } from 'firebase/firestore';
 
 import type { ConsumoEmAberto } from './consumo';
@@ -78,6 +79,8 @@ export type PeriodoAnterior = {
   faturamento: string | null;
   vendasFechadas: number;
   vendasCanceladas: number;
+  /** Perda por cancelamento; `null` em documento anterior a 2026-11-01. */
+  valorCancelado: string | null;
   ticketMedio: string | null;
   lucroItens: string | null;
 };
@@ -94,6 +97,8 @@ export type NomeDaSerie = 'faturamento' | 'itens' | 'lucro';
 export type PainelDosDias = {
   geradoEm: string | null;
   series: Record<NomeDaSerie, SerieDoPainel>;
+  /** O nome da loja cadastrado no PDV (Configurações); `null` sem cadastro. */
+  loja: string | null;
 };
 
 export type ClasseDoProduto = 'ESTRELA' | 'PUXA_VENDA' | 'OPORTUNIDADE' | 'REVER' | 'SEM_CUSTO';
@@ -231,6 +236,63 @@ export type TendenciaDaPessoa = {
 
 export type TendenciasDoPeriodo = { geradoEm: string | null; ate: string | null; pessoas: TendenciaDaPessoa[] };
 
+export type ComparacaoComMes = {
+  /** `AAAA-MM` */
+  mes: string;
+  valor: string | number | null;
+  /** `"+12.5"` / `"-3.0"`; `null` sem base. Calculado pelo PDV. */
+  variacaoPct: string | null;
+  situacao: SituacaoDaMetrica;
+};
+
+export type MetricaDoComparativo = {
+  id: 'faturamento' | 'mesas' | 'ticket_medio';
+  unidade: 'REAIS' | 'QTD';
+  atual: string | number | null;
+  anteriores: ComparacaoComMes[];
+};
+
+export type ComparativoDoMes = {
+  geradoEm: string | null;
+  /** `AAAA-MM` do mês corrente e até que dia ele vai. */
+  mes: string;
+  ateDia: number;
+  metricas: MetricaDoComparativo[];
+};
+
+
+/** Lê o documento `comparativo`; sem mês ou sem a lista de métricas é `null`. */
+export function lerComparativo(dados: unknown): ComparativoDoMes | null {
+  const t = (dados ?? {}) as Record<string, unknown>;
+  const mes = texto(t.mes);
+  if (mes === null || !Array.isArray(t.metricas)) return null;
+  const metricas = lista(t.metricas, (m): MetricaDoComparativo | null => {
+    const b = m as Record<string, unknown>;
+    if (b.id !== 'faturamento' && b.id !== 'mesas' && b.id !== 'ticket_medio') return null;
+    return {
+      id: b.id,
+      unidade: b.unidade === 'QTD' ? 'QTD' : 'REAIS',
+      atual: valorDaMetrica(b.atual),
+      anteriores: lista(b.anteriores, (a): ComparacaoComMes | null => {
+        const c = a as Record<string, unknown>;
+        const anterior = texto(c.mes);
+        if (anterior === null) return null;
+        const situacao = (SITUACOES_DA_METRICA.includes(c.situacao as string) ? (c.situacao as SituacaoDaMetrica) : null) ?? 'SEM_BASE';
+        return { mes: anterior, valor: valorDaMetrica(c.valor), variacaoPct: texto(c.variacao_pct), situacao };
+      }),
+    };
+  });
+  return { geradoEm: texto(t.gerado_em), mes, ateDia: inteiro(t.ate_dia), metricas };
+}
+
+export async function lerComparativoDaLoja(
+  banco: Firestore,
+  restauranteId: string,
+): Promise<ComparativoDoMes | null> {
+  const instantaneo = await getDoc(doc(banco, 'restaurantes', restauranteId, 'metricas', 'comparativo'));
+  return instantaneo.exists() ? lerComparativo(instantaneo.data()) : null;
+}
+
 export type Periodo = 'hoje' | 'ontem' | 'semana' | 'mes';
 
 export type EstadoDasMetricas =
@@ -245,6 +307,10 @@ export type EstadoDasMetricas =
       mes: MetricasDoDia | null;
       /** Os pontos do gráfico dos 7 dias (`null` enquanto o PDV não publicou). */
       painel: PainelDosDias | null;
+      /** O mês até hoje contra os meses anteriores, no mesmo recorte (`null` enquanto o PDV não publicou). */
+      comparativo?: ComparativoDoMes | null;
+      /** A lista de funcionários, ativos e demitidos (`null` enquanto o PDV não publicou). */
+      equipe?: FuncionarioDaEquipe[] | null;
       /** A tendência de cada atendente (`null` enquanto o PDV não publicou). */
       tendencias: TendenciasDoPeriodo | null;
       /** O que cada funcionário deve do consumo (`null` enquanto o PDV não publicou). */
@@ -278,6 +344,8 @@ export type MetricasDoDia = {
   geradoEm: string | null;
   vendasFechadas: number;
   vendasCanceladas: number;
+  /** Vendas fechadas em mesa (balcão fora); 0 em documento anterior a 2026-11-01. */
+  mesasAtendidas: number;
   faturamento: string;
   ticketMedio: string | null;
   lucroItens: string;
@@ -285,6 +353,10 @@ export type MetricasDoDia = {
   itensSemCusto: number;
   /** forma → valor (texto). Ordem do PDV. */
   pagamentos: Record<string, string>;
+  /** forma → fatia do total recebido (0 a 100), calculada pelo PDV. */
+  pagamentosBarra: Record<string, number>;
+  /** Soma das vendas canceladas no período; `null` em documento antigo. */
+  valorCancelado: string | null;
   /** tipo (SANGRIA, REFORCO, DESPESA, CONSUMO_FUNCIONARIO) → valor (texto). */
   movimentos: Record<string, string>;
   caixa: ResumoDoCaixa;
@@ -339,12 +411,15 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     geradoEm: texto(t.gerado_em),
     vendasFechadas: inteiro(t.vendas_fechadas),
     vendasCanceladas: inteiro(t.vendas_canceladas),
+    mesasAtendidas: inteiro(t.mesas_atendidas),
     faturamento,
     ticketMedio: texto(t.ticket_medio),
     lucroItens: texto(t.lucro_itens) ?? '0.00',
     itensComCusto: inteiro(t.itens_com_custo),
     itensSemCusto: inteiro(t.itens_sem_custo),
     pagamentos,
+    pagamentosBarra: mapaDeBarras(t.pagamentos_barra),
+    valorCancelado: texto(t.valor_cancelado),
     movimentos,
     caixa: {
       turnos: inteiro(caixaBruto.turnos),
@@ -533,6 +608,7 @@ function lerAnterior(bruto: unknown): PeriodoAnterior | null {
     faturamento: texto(a.faturamento),
     vendasFechadas: inteiro(a.vendas_fechadas),
     vendasCanceladas: inteiro(a.vendas_canceladas),
+    valorCancelado: texto(a.valor_cancelado),
     ticketMedio: texto(a.ticket_medio),
     lucroItens: texto(a.lucro_itens),
   };
@@ -600,7 +676,8 @@ export function lerPainel(dados: unknown): PainelDosDias | null {
       anteriores: lerPontos(b.anteriores),
     };
   }
-  return { geradoEm: texto(t.gerado_em), series };
+  const loja = texto(t.loja);
+  return { geradoEm: texto(t.gerado_em), series, loja: loja && loja.trim() !== '' ? loja.trim() : null };
 }
 
 function lerJanela(bruto: unknown): JanelaDaTendencia | null {
@@ -669,6 +746,14 @@ export function mostrarMetrica(m: Pick<MetricaDoConsultor, 'unidade' | 'atual'>)
   if (m.unidade === 'REAIS') return formatarReais(String(m.atual));
   if (m.unidade === 'PCT') return `${String(m.atual).replace('.', ',')}%`;
   return String(m.atual);
+}
+
+function mapaDeBarras(bruto: unknown): Record<string, number> {
+  const mapa: Record<string, number> = {};
+  if (typeof bruto === 'object' && bruto !== null) {
+    for (const [chave, valor] of Object.entries(bruto)) mapa[chave] = barra(valor);
+  }
+  return mapa;
 }
 
 function mapaDeTextos(bruto: unknown): Record<string, string> {

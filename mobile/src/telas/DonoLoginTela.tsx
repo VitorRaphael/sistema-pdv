@@ -17,7 +17,7 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
+import { cores } from '../dono/tema';
 import { Botao, Campo, Cartao, Insignia } from '../ui';
 
 type Props = {
@@ -136,7 +136,7 @@ const estilos = StyleSheet.create({
   centro: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
   titulo: { color: cores.texto, fontSize: 26, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 15, lineHeight: 21 },
-  mono: { color: cores.acento, fontSize: 14, fontFamily: 'monospace' },
+  mono: { color: cores.destaque, fontSize: 14, fontFamily: 'monospace' },
   erro: { color: cores.perigo, fontSize: 15, lineHeight: 21 },
   rodape: { padding: 20, gap: 2 },
 });

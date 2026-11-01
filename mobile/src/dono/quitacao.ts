@@ -18,7 +18,11 @@
 
 import { Firestore, doc, getDoc, setDoc } from 'firebase/firestore';
 
+import type { PedidoDeFuncionario } from './equipe';
 import { formatarReais } from './metricas';
+
+/** Qualquer pedido que o app cria: o PDV decide pelo `tipo`. */
+export type PedidoDoApp = PedidoDeQuitacao | PedidoDeFuncionario;
 
 export const TIPO_DO_PEDIDO = 'QUITACAO_CONSUMO';
 /** R$ 999.999,99: o teto do teclado, para o campo nunca virar um número absurdo. */
@@ -127,7 +131,7 @@ export function mensagemDoErroDoPedido(erro: unknown): string {
 export async function enviarPedido(
   banco: Firestore,
   restauranteId: string,
-  pedido: PedidoDeQuitacao,
+  pedido: PedidoDoApp,
   id: string,
 ): Promise<ResultadoDoEnvio> {
   const referencia = doc(banco, 'restaurantes', restauranteId, 'pedidos', id);

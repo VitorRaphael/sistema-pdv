@@ -12,15 +12,14 @@ import {
 } from '../dono/menu';
 
 describe('menu do dono', () => {
-  test('as sete ferramentas do escopo existem, sem repetição', () => {
+  test('as ferramentas do escopo existem, sem repetição', () => {
     const ids = FERRAMENTAS.map((f) => f.id);
-    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'pessoas', 'horarios']);
+    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho', 'pessoas', 'horarios']);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('a barra cabe no polegar: cinco abas, a última é "mais"', () => {
-    expect(ABAS_DA_BARRA).toHaveLength(5);
-    expect(ABAS_DA_BARRA[ABAS_DA_BARRA.length - 1].id).toBe('mais');
+  test('a barra tem seis abas: Início, Caixa, Vendas, Produtos, Equipe e Desempenho', () => {
+    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho']);
   });
 
   test('toda ferramenta é alcançável: ou está na barra, ou está em "Mais"', () => {
@@ -35,8 +34,9 @@ describe('menu do dono', () => {
     expect(ferramentasDeMais().map((f) => f.id)).toEqual(['pessoas', 'horarios']);
   });
 
-  test('ferramenta fora da barra acende a aba "Mais"', () => {
-    expect(abaDaFerramenta('horarios')).toBe('mais');
+  test('Horários acende Desempenho (abre por lá) e Pessoas acende Equipe', () => {
+    expect(abaDaFerramenta('horarios')).toBe('desempenho');
+    expect(abaDaFerramenta('pessoas')).toBe('funcionarios');
     expect(abaDaFerramenta('caixa')).toBe('caixa');
   });
 

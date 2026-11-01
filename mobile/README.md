@@ -62,9 +62,16 @@ npx expo-doctor    # configuração e versões
 | Pedido | `src/telas/PedidoTela.tsx` | Cardápio, carrinho e envio |
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
 | Entrada | `src/telas/EntradaTela.tsx` | Atendente ou dono |
-| Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`) |
+| Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`). Seguem a paleta do `ProvedorDeTema` mais próximo: escuro por padrão, claro no fluxo do dono |
 | Login do dono | `src/telas/DonoLoginTela.tsx` | E-mail e senha, ou o que falta configurar |
-| Início do dono | `src/telas/DonoInicioTela.tsx` | **Provisória**: a prova de que a leitura da nuvem está de pé |
+| Casca do dono | `src/telas/DonoCasca.tsx` | Cabeçalho com a loja e a barra de abas flutuante (Início, Caixa, Vendas, Produtos, Mais) |
+| Visão geral | `src/telas/VisaoGeralTela.tsx` | Performance do período, gráfico de linha dos 7 dias, mais vendidos, serviço, consultor e ferramentas |
+| Caixa, Vendas, Produtos, Mais | `src/telas/CaixaTela.tsx` e vizinhas | As abas do layout de 2026-11-01 (`docs/V2.md` §"O layout novo do app do dono") |
+| Pessoas e Horários | `src/telas/PessoasTela.tsx`, `HorariosTela.tsx` | Abertas pelos "Ver mais" da aba Mais; a quitação do consumo mora em Pessoas |
+| Peças do dono | `src/telas/PecasDoDono.tsx`, `Icone.tsx`, `GraficoDeLinha.tsx` | Título, seletor segmentado, cartão branco, avatar com inicial, ícones e o gráfico (`react-native-svg`, só do lado do dono) |
+
+O dono usa um **tema claro** (`src/dono/tema.ts`), e o atendente continua no
+escuro de `src/cores.ts`: o celular do garçom fica aceso o turno inteiro à noite.
 
 A navegação é um estado em `App.tsx`, não uma biblioteca de rotas: o fluxo do
 atendente são quatro telas numa linha reta e ninguém digita URL num food truck.

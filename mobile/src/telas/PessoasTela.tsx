@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../cores';
+import { cores } from '../dono/tema';
 import {
   NOME_DA_DIRECAO,
   NOME_DO_SELO,
@@ -49,7 +49,7 @@ const VISOES: { id: Visao; rotulo: string }[] = [
 ];
 
 const COR_DO_SELO: Record<SeloDoAtendente, string> = {
-  DESTAQUE_VENDAS: cores.acento,
+  DESTAQUE_VENDAS: cores.destaque,
   MELHOR_TICKET: cores.sucesso,
   // Âmbar de "olha isso", não vermelho de erro: é um pedido de conferência.
   CANCELAMENTOS: cores.aviso,
@@ -63,11 +63,13 @@ type PropsDaTela = {
   canal: CanalDaQuitacao | null;
   /** Recarrega os números (depois de uma quitação aplicada). */
   aoAtualizar: () => void;
+  /** A visão em que a tela abre: o atalho "Consumo em aberto" da aba Mais abre direto no consumo. */
+  visaoInicial?: 'consumo';
 };
 
-export function PessoasTela({ metricas, uid, email, canal, aoAtualizar }: PropsDaTela) {
+export function PessoasTela({ metricas, uid, email, canal, aoAtualizar, visaoInicial }: PropsDaTela) {
   const [periodo, setPeriodo] = useState<Periodo>('hoje');
-  const [visao, setVisao] = useState<Visao>('atendentes');
+  const [visao, setVisao] = useState<Visao>(visaoInicial ?? 'atendentes');
   const [quitando, setQuitando] = useState<FuncionarioEmAberto | null>(null);
 
   // A tela de quitar toma o lugar da lista: é um fluxo de um passo de cada vez, e sair dele
@@ -441,23 +443,23 @@ function Barra({ largura }: { largura: number }) {
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, gap: 12 },
+  rolagem: { padding: 20, paddingBottom: 120, gap: 12 },
   bloco: { gap: 10 },
-  titulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
+  titulo: { color: cores.texto, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
   subtitulo: { color: cores.texto, fontSize: 16, fontWeight: '800' },
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
   secaoTitulo: { color: cores.texto, fontSize: 18, fontWeight: '800', marginTop: 6 },
   aviso: { color: cores.aviso, fontSize: 13, lineHeight: 19 },
-  valorGrande: { color: cores.acento, fontSize: 30, fontWeight: '900' },
+  valorGrande: { color: cores.texto, fontSize: 30, fontWeight: '900' },
   erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '800' },
-  leituraTitulo: { color: cores.acento, fontSize: 16, fontWeight: '800' },
+  leituraTitulo: { color: cores.destaque, fontSize: 16, fontWeight: '800' },
   pilulas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   linhaTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   posicao: { color: cores.textoFraquissimo, fontSize: 14, fontWeight: '800', minWidth: 30 },
   nomeBloco: { flex: 1 },
   nome: { color: cores.texto, fontSize: 15, fontWeight: '800' },
-  valor: { color: cores.acento, fontSize: 16, fontWeight: '900' },
-  trilho: { height: 6, borderRadius: 3, backgroundColor: cores.superficie2, marginVertical: 8, overflow: 'hidden' },
+  valor: { color: cores.texto, fontSize: 15, fontWeight: '700' },
+  trilho: { height: 6, borderRadius: 3, backgroundColor: cores.trilho, marginVertical: 8, overflow: 'hidden' },
   preenchimento: { height: 6, borderRadius: 3, backgroundColor: cores.acento },
   espaco: { marginTop: 8 },
   selos: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', flexShrink: 1 },

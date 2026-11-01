@@ -33,6 +33,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { cores } from './src/cores';
+// Só a paleta (objeto puro): o tema do dono não traz Firebase para o App.tsx.
+import { cores as coresDoDono } from './src/dono/tema';
 import { MesaDoSalao, PedidoAceito } from './src/contrato';
 import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
@@ -113,8 +115,10 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={estilos.raiz}>
-        <StatusBar style="light" />
+      {/* O dono usa o tema claro (2026-11-01): a faixa da barra de status
+          acompanha o cabeçalho branco dele, e os ícones do sistema ficam escuros. */}
+      <SafeAreaView style={[estilos.raiz, tela.nome === 'dono' && estilos.raizDoDono]}>
+        <StatusBar style={tela.nome === 'dono' ? 'dark' : 'light'} />
         {tela.nome === 'abrindo' ? (
           <View style={estilos.centro}>
             <ActivityIndicator color={cores.acento} size="large" />
@@ -228,6 +232,7 @@ export default function App() {
 
 const estilos = StyleSheet.create({
   raiz: { flex: 1, backgroundColor: cores.fundo },
+  raizDoDono: { backgroundColor: coresDoDono.superficie },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 12 },
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 16, textAlign: 'center', lineHeight: 22 },
