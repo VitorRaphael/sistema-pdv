@@ -58,3 +58,6 @@ mobile/node_modules/
 mobile/.expo/
 mobile/dist/
 mobile/*.log
+
+# Fotos do cardápio exportadas por tools/exportar_fotos_cardapio.py (geradas; o cardápio real é da loja)
+fotos cardapio/
