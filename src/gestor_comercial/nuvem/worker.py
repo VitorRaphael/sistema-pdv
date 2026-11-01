@@ -26,6 +26,8 @@ com a rede, e o envio fala com a rede com a transação do banco já fechada.
 
 from __future__ import annotations
 
+import os
+
 import json
 import threading
 import time
@@ -54,7 +56,7 @@ SEGUNDOS_ENTRE_PEDIDOS = 30.0
 
 # Quantos documentos por ciclo. Contém o pico da primeira conexão depois de
 # dias offline: as linhas sobem em lotes, ciclo a ciclo, e ninguém percebe.
-LOTE = 50
+LOTE = int(os.environ.get("GESTOR_LOTE_DO_ESPELHO", "50"))  # a variável é só do ambiente de teste
 
 # O recuo progressivo: 1min, 2min, 4min… até o teto. Sem teto, uma semana
 # offline empurraria a próxima tentativa para depois do Natal.

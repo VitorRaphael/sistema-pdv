@@ -40,6 +40,7 @@ novo, sem estado para reparar.
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -93,7 +94,9 @@ SITUACAO_NAO_CONFERIDO = "NAO_CONFERIDO"
 # Dias do passado (nunca os dois mais recentes) que um ciclo calcula. Contém o
 # custo da primeira conexão com histórico: um dia por vez de ~dezenas de vendas,
 # 10 por ciclo, e o dono não percebe.
-DIAS_ANTIGOS_POR_CICLO = 10
+# `GESTOR_DIAS_ANTIGOS_POR_CICLO` só existe para o ambiente de TESTE subir um ano de histórico
+# em minutos; a loja usa o padrão.
+DIAS_ANTIGOS_POR_CICLO = int(os.environ.get("GESTOR_DIAS_ANTIGOS_POR_CICLO", "10"))
 
 ZERO = Decimal("0")
 

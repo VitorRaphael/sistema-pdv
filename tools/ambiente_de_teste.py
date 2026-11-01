@@ -74,6 +74,69 @@ def _subir_o_banco() -> None:
     run_seed()
 
 
+def _importar_cardapio_real(pasta: Path) -> None:
+    """Troca o cardápio de exemplo (seed) pelo REAL do banco de trabalho, com as fotos.
+
+    O banco de trabalho é aberto em modo SOMENTE LEITURA. Entram só categorias e subcategorias
+    não arquivadas, os produtos não arquivados e as composições de combo cujas duas pontas
+    entraram — com os MESMOS ids, para fotos e nomes baterem com o PDV da loja. As vendas
+    geradas depois usam estes produtos, então rankings e fotos do app falam do cardápio real.
+    """
+    import shutil
+    import sqlite3
+
+    trabalho = Path.home() / ".gestor_comercial"
+    if pasta.resolve() == trabalho.resolve():
+        raise SystemExit("Recusado: o destino é o banco de trabalho.")
+    origem = sqlite3.connect(f"file:{trabalho / NOME_DO_BANCO}?mode=ro", uri=True)
+    banco = sqlite3.connect(pasta / NOME_DO_BANCO)
+    banco.execute("PRAGMA foreign_keys = OFF")
+    impressoras = {i for (i,) in banco.execute("select id from impressoras")}
+
+    def colunas(conexao, tabela):
+        return [c[1] for c in conexao.execute(f"pragma table_info({tabela})")]
+
+    def copiar(tabela, linhas_sql, ajuste=None):
+        cols = [c for c in colunas(origem, tabela) if c in colunas(banco, tabela)]
+        linhas = origem.execute(f"select {', '.join(cols)} from {tabela} where {linhas_sql}").fetchall()
+        if ajuste:
+            linhas = [ajuste(cols, list(l)) for l in linhas]
+        banco.executemany(
+            f"insert into {tabela} ({', '.join(cols)}) values ({', '.join('?' * len(cols))})", linhas
+        )
+        return len(linhas)
+
+    for tabela in ("combo_itens", "produtos", "subcategorias", "categorias"):
+        banco.execute(f"delete from {tabela}")
+
+    def sem_impressora_inexistente(cols, linha):
+        i = cols.index("impressora_id")
+        if linha[i] not in impressoras:
+            linha[i] = None
+        return linha
+
+    copiar("categorias", "arquivado = 0", sem_impressora_inexistente)
+    copiar("subcategorias", "categoria_id in (select id from categorias where arquivado = 0)")
+    n = copiar("produtos", "arquivado = 0 and categoria_id in (select id from categorias where arquivado = 0)")
+    copiar(
+        "combo_itens",
+        "combo_id in (select id from produtos where arquivado = 0) and produto_id in (select id from produtos where arquivado = 0)",
+    )
+    banco.commit()
+
+    fotos = pasta / "uploads" / "thumbnails"
+    fotos.mkdir(parents=True, exist_ok=True)
+    copiadas = 0
+    for (imagem,) in banco.execute("select imagem_path from produtos where imagem_path is not null and imagem_path != ''"):
+        arquivo = trabalho / "uploads" / "thumbnails" / imagem
+        if arquivo.is_file():
+            shutil.copy2(arquivo, fotos / imagem)
+            copiadas += 1
+    banco.close()
+    origem.close()
+    print(f"  cardápio real importado: {n} produtos, {copiadas} fotos copiadas.")
+
+
 def _ja_tem_vendas() -> bool:
     from sqlalchemy import func, select
 
@@ -139,6 +202,8 @@ def _popular(dias: int, semente: int) -> None:
         rng.shuffle(produtos)
         pesos = [1 / (i + 1) ** 0.8 for i in range(len(produtos))]
         for i, p in enumerate(produtos):
+            if p.custo is not None:  # custo real (cardápio importado): não se sobrescreve
+                continue
             p.custo = None if i % 9 == 8 else dinheiro(Decimal(p.preco) * Decimal(str(rng.uniform(0.25, 0.65))))
         uow.commit()
         mesas = uow.mesas.listar_todos()[:20]
@@ -212,7 +277,11 @@ def _popular(dias: int, semente: int) -> None:
                 return
             if consumidor is None and len(itens) > 1 and rng.random() < 0.05:  # item cancelado
                 comandas.cancelar_item(itens[-1].id, "Pedido errado", PIN)
-            desconto = Decimal("2.00") if consumidor is None and rng.random() < 0.05 else None
+            desconto = (
+                Decimal("2.00")
+                if consumidor is None and rng.random() < 0.05 and comandas.calcular_total(comanda.id) >= Decimal("10")
+                else None
+            )  # conta pequena não leva desconto: o cardápio real tem item de R$ 1
             comandas.fechar_para_conferencia(comanda.id, desconto)
             pagar(comanda, consumidor)
             datar(comanda, abertura, fechamento)
@@ -374,6 +443,7 @@ def main() -> int:
     p.add_argument("--dias", type=int, default=60, help="quantos dias de histórico (padrão 60)")
     p.add_argument("--semente", type=int, default=7, help="muda os números sorteados")
     p.add_argument("--recriar", action="store_true", help="apaga o banco de TESTE e refaz")
+    p.add_argument("--cardapio-real", action="store_true", help="usa o cardápio REAL do banco de trabalho (só leitura), com as fotos")
     p.add_argument("--nuvem", action="store_true", help="escreve o nuvem.json de teste (restaurante dev)")
     p.add_argument("--sem-ensaio", action="store_true", help="não ensaia o espelho com nuvem de memória")
     a = p.parse_args()
@@ -392,6 +462,10 @@ def main() -> int:
     print(f"Pasta de teste: {pasta}")
     print("1/4 Subindo o banco (provisionar, migrar, semear)…")
     _subir_o_banco()
+    if a.cardapio_real:
+        if _ja_tem_vendas():
+            raise SystemExit("--cardapio-real só vale num banco SEM vendas: use junto com --recriar.")
+        _importar_cardapio_real(pasta)
     if _ja_tem_vendas():
         print("O banco de teste já tem vendas. Use --recriar para refazer do zero.")
     else:

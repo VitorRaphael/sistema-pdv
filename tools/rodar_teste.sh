@@ -25,5 +25,8 @@ cd "$RAIZ"
 # shellcheck disable=SC1091
 source .venv/bin/activate
 export GESTOR_COMERCIAL_DB="$PASTA/gestor_comercial.db"
+# Só no teste: sobe o ano de histórico em minutos, e não em horas.
+export GESTOR_DIAS_ANTIGOS_POR_CICLO="${GESTOR_DIAS_ANTIGOS_POR_CICLO:-60}"
+export GESTOR_LOTE_DO_ESPELHO="${GESTOR_LOTE_DO_ESPELHO:-300}"
 echo "PDV de TESTE aberto em: $PASTA"
 exec gestor-comercial
