@@ -25,6 +25,7 @@ import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { dicaDaMetrica, leituraDoConsultor, rotuloDaMetrica, rotuloDoAnterior } from '../dono/consultor';
+import { rotuloDoMes } from '../dono/periodos';
 import { dataCurta, instanteCurto, mesCurto, variacaoEmTexto } from '../dono/formato';
 import { FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import {
@@ -176,27 +177,48 @@ const ROTULO_DO_COMPARATIVO: Record<string, string> = {
 };
 
 function MesAteHoje({ c }: { c: ComparativoDoMes }) {
+  const [ano, mesNumero] = c.mes.split('-').map(Number);
+  const diasDoMes = new Date(ano, mesNumero, 0).getDate();
+  const andamento = Math.max(0, Math.min(1, diasDoMes > 0 ? c.ateDia / diasDoMes : 0));
+  const nomeDoMes = rotuloDoMes(c.mes).split(' ')[0];
   return (
-    <View>
-      <Text style={estilos.mesTitulo}>{`${mesCurto(c.mes)} até o dia ${c.ateDia}`}</Text>
-      <Text style={estilos.mesApoio}>Comparado com os mesmos dias dos meses anteriores</Text>
+    <View style={estilos.mesCartao}>
+      <View style={estilos.mesTopo}>
+        <Text style={estilos.mesTitulo} accessibilityRole="header">
+          Visão Geral
+        </Text>
+        <View style={estilos.mesAndamento} accessible accessibilityLabel={`${nomeDoMes}, dia ${c.ateDia} de ${diasDoMes}`}>
+          <Text style={estilos.mesAndamentoTexto}>
+            {nomeDoMes} <Text style={estilos.mesAndamentoDias}>{`${c.ateDia}/${diasDoMes}`}</Text>
+          </Text>
+          <View style={estilos.mesBarraTrilho}>
+            <View style={[estilos.mesBarra, { width: `${Math.round(andamento * 100)}%` }]} />
+          </View>
+        </View>
+      </View>
       <View style={estilos.mesLinha}>
         {c.metricas.map((m) => {
           const valor = m.atual === null ? '—' : m.unidade === 'REAIS' ? formatarReais(String(m.atual)) : String(m.atual);
           const rotulo = ROTULO_DO_COMPARATIVO[m.id] ?? m.id;
           return (
             <View key={m.id} style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
-              <Text style={estilos.kpiRotulo}>{rotulo}</Text>
+              <Text style={estilos.mesRotulo} numberOfLines={1}>
+                {rotulo}
+              </Text>
               <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
                 {valor}
               </Text>
-              {m.anteriores.slice(0, 3).map((a) => {
+              {m.anteriores.slice(0, 3).map((a, posicao) => {
                 const v = variacaoEmTexto(a.variacaoPct);
                 const cor = a.situacao === 'MELHOROU' ? cores.sucesso : a.situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
+                // O mês mais recente já fechado fica "aceso" em branco; os mais antigos, apagados.
+                const aceso = posicao === 0;
                 return (
                   <View key={a.mes} style={estilos.mesComparacao}>
-                    <Text style={estilos.kpiAntes}>{mesCurto(a.mes)}</Text>
-                    <Text style={[estilos.variacao, { color: cor }]}>{v ? `${v.sinal}${v.numero}%` : '—'}</Text>
+                    <Text style={[estilos.mesMes, aceso ? estilos.mesMesAceso : estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
+                    <Text style={[estilos.variacao, { color: cor }, !aceso && estilos.mesVariacaoApagada]}>
+                      {v ? `${v.sinal}${v.numero}%` : '—'}
+                    </Text>
                   </View>
                 );
               })}
@@ -445,11 +467,22 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  mesTitulo: { color: cores.texto, fontSize: 18, fontWeight: '800' },
-  mesApoio: { color: cores.textoFraco, fontSize: 12, marginBottom: 10 },
+  mesCartao: { backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, borderRadius: 20, padding: 16, gap: 14 },
+  mesTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
+  mesTitulo: { color: cores.texto, fontSize: 24, fontWeight: '900', letterSpacing: -0.4 },
+  mesAndamento: { alignItems: 'flex-end', gap: 5, minWidth: 96 },
+  mesAndamentoTexto: { color: cores.texto, fontSize: 14, fontWeight: '800' },
+  mesAndamentoDias: { color: cores.textoFraco, fontWeight: '800' },
+  mesBarraTrilho: { alignSelf: 'stretch', height: 5, borderRadius: 3, backgroundColor: cores.trilho, overflow: 'hidden' },
+  mesBarra: { height: 5, borderRadius: 3, backgroundColor: cores.acento },
   mesLinha: { flexDirection: 'row', gap: 8 },
-  mesCaixa: { flex: 1, backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, borderRadius: 14, padding: 10, gap: 4 },
-  mesValor: { color: cores.texto, fontSize: 17, fontWeight: '800' },
+  mesCaixa: { flex: 1, backgroundColor: cores.superficie2, borderRadius: 14, padding: 10, gap: 4 },
+  mesRotulo: { color: cores.texto, fontSize: 15, fontWeight: '800' },
+  mesValor: { color: cores.texto, fontSize: 17, fontWeight: '800', marginBottom: 2 },
+  mesMes: { fontSize: 12, fontWeight: '800' },
+  mesMesAceso: { color: '#FFFFFF' },
+  mesMesApagado: { color: cores.textoFraquissimo },
+  mesVariacaoApagada: { opacity: 0.65 },
   mesComparacao: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 
   grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
