@@ -174,15 +174,30 @@ describe('lerComparativo', () => {
         ],
       },
       { id: 'desconhecida', unidade: 'QTD', atual: 1, anteriores: [] },
+      {
+        id: 'mais_vendido',
+        unidade: 'PRODUTO',
+        atual: { produto: 'X-Bacon', quantidade: 4 },
+        anteriores: [{ mes: '2026-10', valor: { produto: 'Pastel', quantidade: 7 } }, { mes: '2026-09', valor: null }],
+      },
     ],
   };
 
   it('lê as métricas conhecidas e descarta as outras', () => {
     const c = lerComparativo(bruto);
     expect(c?.ateDia).toBe(15);
-    expect(c?.metricas).toHaveLength(1);
-    expect(c?.metricas[0].anteriores[0]).toMatchObject({ mes: '2026-10', variacaoPct: '+50.0', situacao: 'MELHOROU' });
-    expect(c?.metricas[0].anteriores[1].situacao).toBe('SEM_BASE');
+    expect(c?.metricas).toHaveLength(2);
+    const fat = c?.metricas[0];
+    if (fat?.id !== 'faturamento') throw new Error('esperava Vendas');
+    expect(fat.anteriores[0]).toMatchObject({ mes: '2026-10', variacaoPct: '+50.0', situacao: 'MELHOROU' });
+    expect(fat.anteriores[1].situacao).toBe('SEM_BASE');
+  });
+
+  it('o produto mais vendido vem com nome e quantidade de cada mês, sem porcentagem', () => {
+    const lider = lerComparativo(bruto)?.metricas[1];
+    if (lider?.id !== 'mais_vendido') throw new Error('esperava o mais vendido');
+    expect(lider.atual).toEqual({ produto: 'X-Bacon', quantidade: 4 });
+    expect(lider.anteriores).toEqual([{ mes: '2026-10', valor: { produto: 'Pastel', quantidade: 7 } }, { mes: '2026-09', valor: null }]);
   });
 
   it('sem mês ou sem lista de métricas é null', () => {

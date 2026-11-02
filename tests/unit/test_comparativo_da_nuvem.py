@@ -5,33 +5,68 @@ from datetime import date, datetime
 from gestor_comercial.nuvem.comparativo import montar_comparativo
 
 
-def _dia(faturamento: str, vendas: int, mesas: int) -> dict:
-    return {"faturamento": faturamento, "vendas_fechadas": vendas, "mesas_atendidas": mesas}
-
-
-def test_compara_so_os_dias_ate_hoje_em_cada_mes():
-    docs = {
-        date(2026, 11, 1): _dia("200.00", 4, 3),
-        date(2026, 11, 2): _dia("100.00", 2, 2),
-        date(2026, 10, 1): _dia("100.00", 2, 1),
-        date(2026, 10, 2): _dia("100.00", 2, 1),
-        date(2026, 10, 3): _dia("900.00", 9, 9),  # depois do recorte: não conta
+def _dia(faturamento: str, vendas: int, produtos: list[tuple[str, int, str]] | None = None) -> dict:
+    return {
+        "faturamento": faturamento,
+        "vendas_fechadas": vendas,
+        "por_produto": [{"produto": n, "quantidade": q, "faturamento": f} for n, q, f in (produtos or [])],
     }
-    doc = montar_comparativo(docs, date(2026, 11, 2), datetime(2026, 11, 2, 12))
-    por_id = {m["id"]: m for m in doc["metricas"]}
+
+
+def _comparar(docs, hoje):
+    doc = montar_comparativo(docs, hoje, datetime.combine(hoje, datetime.min.time()))
+    return doc, {m["id"]: m for m in doc["metricas"]}
+
+
+def test_compara_so_os_dias_ate_hoje_em_cada_mes_e_so_3_meses():
+    docs = {
+        date(2026, 11, 1): _dia("120.00", 4),
+        date(2026, 10, 1): _dia("100.00", 2),
+        date(2026, 10, 2): _dia("80.00", 2),
+        date(2026, 10, 3): _dia("900.00", 9),  # depois do recorte: não conta
+    }
+    doc, m = _comparar(docs, date(2026, 11, 2))
     assert doc["ate_dia"] == 2 and doc["mes"] == "2026-11"
-    fat = por_id["faturamento"]
-    assert fat["atual"] == "300.00"
-    assert fat["anteriores"][0] == {"mes": "2026-10", "valor": "200.00", "variacao_pct": "+50.0", "situacao": "MELHOROU"}
-    assert por_id["mesas"]["atual"] == 5
-    assert por_id["ticket_medio"]["atual"] == "50.00"  # 300 / 6
+    assert [x["id"] for x in doc["metricas"]] == ["faturamento", "mais_vendido", "ticket_medio"]
+    fat = m["faturamento"]
+    assert fat["atual"] == "120.00"
+    assert fat["anteriores"][0] == {"mes": "2026-10", "valor": "180.00", "variacao_pct": "-33.3", "situacao": "PIOROU"}
+    assert [a["mes"] for a in fat["anteriores"]] == ["2026-10", "2026-09", "2026-08"]
+    assert m["ticket_medio"]["atual"] == "30.00"  # 120 / 4
 
 
-def test_mes_sem_base_nao_vira_porcentagem():
-    docs = {date(2026, 11, 1): _dia("100.00", 1, 1)}
-    doc = montar_comparativo(docs, date(2026, 11, 1), datetime(2026, 11, 1, 12))
-    anterior = doc["metricas"][0]["anteriores"][0]
-    assert anterior["variacao_pct"] is None and anterior["situacao"] == "SEM_BASE"
+def test_sem_faixa_de_tolerancia_qualquer_diferenca_tem_cor():
+    docs = {date(2026, 11, 1): _dia("100.10", 1), date(2026, 10, 1): _dia("100.00", 1), date(2026, 9, 1): _dia("100.20", 1),
+            date(2026, 8, 1): _dia("100.10", 1)}
+    _, m = _comparar(docs, date(2026, 11, 1))
+    situacoes = [a["situacao"] for a in m["faturamento"]["anteriores"]]
+    assert situacoes == ["MELHOROU", "PIOROU", "IGUAL"]  # +0,1%, -0,1% e exatamente zero
+
+
+def test_mes_sem_venda_no_recorte_nao_vira_porcentagem():
+    docs = {date(2026, 11, 1): _dia("100.00", 1)}
+    _, m = _comparar(docs, date(2026, 11, 1))
+    anterior = m["faturamento"]["anteriores"][0]
+    assert anterior["valor"] is None and anterior["variacao_pct"] is None and anterior["situacao"] == "SEM_BASE"
+    assert m["mais_vendido"]["anteriores"][0]["valor"] is None
+
+
+def test_mais_vendido_por_quantidade_somada_no_recorte_com_desempate_estavel():
+    docs = {
+        date(2026, 11, 1): _dia("100.00", 3, [("X-Bacon", 3, "60.00"), ("Suco", 2, "10.00")]),
+        date(2026, 11, 2): _dia("100.00", 3, [("Suco", 2, "10.00"), ("X-Bacon", 1, "20.00")]),
+        date(2026, 10, 1): _dia("50.00", 2, [("Pastel", 4, "40.00"), ("Coxinha", 4, "40.00")]),  # empate total: ordem alfabética
+        date(2026, 10, 5): _dia("999.00", 9, [("Fora do recorte", 99, "9.00")]),
+    }
+    _, m = _comparar(docs, date(2026, 11, 2))
+    assert m["mais_vendido"]["atual"] == {"produto": "X-Bacon", "quantidade": 4}
+    assert m["mais_vendido"]["anteriores"][0]["valor"] == {"produto": "Coxinha", "quantidade": 4}
+
+
+def test_empate_de_quantidade_vai_a_quem_faturou_mais():
+    docs = {date(2026, 11, 1): _dia("100.00", 2, [("Barato", 5, "10.00"), ("Caro", 5, "90.00")])}
+    _, m = _comparar(docs, date(2026, 11, 1))
+    assert m["mais_vendido"]["atual"]["produto"] == "Caro"
 
 
 def test_consumo_do_mes_traz_assinatura_e_situacao():
@@ -72,90 +107,3 @@ def test_nome_do_arquivo_e_o_nome_do_produto_sem_ambiguidade():
     assert nome_do_arquivo("Pão de Alho!", 2, usados) == "Pao_de_Alho.jpg"
     assert nome_do_arquivo("pão de alho", 3, usados) == "pao_de_alho-3.jpg"  # igual ao anterior, sem caixa: leva o id
     assert nome_do_arquivo("???", 4, usados) == "produto.jpg"
-
-
-# --- a base: média dos últimos 3 meses, alinhada pelo dia da semana (2026-11-02) ---
-
-from datetime import timedelta  # noqa: E402
-
-
-def _historico(meses, por_dia_da_semana):
-    """Um documento por dia dos `meses` (AAAA, M), valendo `por_dia_da_semana[weekday]` (0 = fecha)."""
-    docs = {}
-    for ano, mes in meses:
-        dia = date(ano, mes, 1)
-        while dia.month == mes:
-            valor = por_dia_da_semana[dia.weekday()]
-            if valor:
-                docs[dia] = _dia(f"{valor:.2f}", 2, 2)
-            dia += timedelta(days=1)
-    return docs
-
-
-SEMANA = [0, 100, 100, 100, 200, 300, 300]  # segunda fechada, sexta a domingo mais forte
-
-
-def test_base_alinhada_pelo_dia_da_semana_nao_pelo_numero_do_dia():
-    docs = _historico([(2026, 8), (2026, 9), (2026, 10)], SEMANA)
-    # Novembro/2026 começa num domingo: dia 1 vale 300, não a média crua dos "dias 1 do mês".
-    docs[date(2026, 11, 1)] = _dia("300.00", 2, 2)
-    doc = montar_comparativo(docs, date(2026, 11, 1), datetime(2026, 11, 1, 12))
-    fat = {m["id"]: m for m in doc["metricas"]}["faturamento"]
-    assert fat["base"]["meses"] == 3
-    assert fat["base"]["valor"] == "300.00"  # o domingo esperado
-
-
-def test_antes_do_dia_7_so_valor_sem_porcentagem():
-    docs = _historico([(2026, 8), (2026, 9), (2026, 10)], SEMANA)
-    docs[date(2026, 11, 2)] = _dia("0.01", 1, 1)
-    base = montar_comparativo(docs, date(2026, 11, 2), datetime(2026, 11, 2, 12))["metricas"][0]["base"]
-    assert base["motivo"] == "POUCOS_DIAS" and base["variacao_pct"] is None and base["valor"] is not None
-
-
-def test_dia_7_a_13_mostra_porcentagem_mas_sem_cor_e_do_dia_14_colore():
-    docs = _historico([(2026, 8), (2026, 9), (2026, 10)], SEMANA)
-    for dia in range(1, 15):
-        quando = date(2026, 11, dia)
-        docs[quando] = _dia("10.00", 1, 1)  # muito abaixo do esperado
-    fat = lambda d: montar_comparativo(docs, d, datetime(2026, 11, 14, 12))["metricas"][0]["base"]  # noqa: E731
-    sete = fat(date(2026, 11, 7))
-    assert sete["variacao_pct"] is not None and sete["situacao"] == "IGUAL"
-    catorze = fat(date(2026, 11, 14))
-    assert catorze["situacao"] == "PIOROU"
-
-
-def test_faixa_neutra_de_15_por_cento_nao_alarma():
-    docs = _historico([(2026, 8), (2026, 9), (2026, 10)], SEMANA)
-    for dia in range(1, 15):
-        quando = date(2026, 11, dia)
-        esperado = SEMANA[quando.weekday()]
-        if esperado:
-            docs[quando] = _dia(f"{esperado * 0.9:.2f}", 2, 2)  # 10% abaixo: dentro da faixa
-    base = montar_comparativo(docs, date(2026, 11, 14), datetime(2026, 11, 14, 12))["metricas"][0]["base"]
-    assert base["situacao"] == "IGUAL"
-
-
-def test_pouco_historico_e_sem_historico():
-    um_mes = _historico([(2026, 10)], SEMANA)
-    um_mes[date(2026, 11, 8)] = _dia("100.00", 1, 1)
-    base = montar_comparativo(um_mes, date(2026, 11, 8), datetime(2026, 11, 8, 12))["metricas"][0]["base"]
-    assert base["meses"] == 1 and base["motivo"] == "POUCO_HISTORICO" and base["variacao_pct"] is None
-    sozinho = {date(2026, 11, 8): _dia("100.00", 1, 1)}
-    base = montar_comparativo(sozinho, date(2026, 11, 8), datetime(2026, 11, 8, 12))["metricas"][0]["base"]
-    assert base["meses"] == 0 and base["motivo"] == "SEM_HISTORICO"
-
-
-def test_mes_em_que_a_loja_comecou_no_meio_nao_entra_na_media():
-    docs = _historico([(2026, 9), (2026, 10)], SEMANA)
-    for dia in [d for d in docs if d.month == 9 and d.day < 20]:
-        del docs[dia]  # a loja só abriu em 20/set: setembro é parcial
-    docs[date(2026, 11, 8)] = _dia("100.00", 1, 1)
-    base = montar_comparativo(docs, date(2026, 11, 8), datetime(2026, 11, 8, 12))["metricas"][0]["base"]
-    assert base["meses"] == 1
-
-
-def test_ticket_da_base_e_faturamento_sobre_vendas_do_esperado_nao_media_de_porcentagens():
-    docs = _historico([(2026, 8), (2026, 9), (2026, 10)], SEMANA)
-    docs[date(2026, 11, 10)] = _dia("100.00", 2, 2)
-    ticket = {m["id"]: m for m in montar_comparativo(docs, date(2026, 11, 10), datetime(2026, 11, 10, 12))["metricas"]}["ticket_medio"]
-    assert ticket["base"]["valor"] is not None

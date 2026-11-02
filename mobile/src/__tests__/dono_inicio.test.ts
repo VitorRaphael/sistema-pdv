@@ -9,7 +9,7 @@ import {
   rotuloDaMetrica,
   rotuloDoAnterior,
 } from '../dono/consultor';
-import { lerComparativo, lerMetricasDoDia, lerPainel, mostrarMetrica } from '../dono/metricas';
+import { lerMetricasDoDia, lerPainel, mostrarMetrica } from '../dono/metricas';
 
 const metrica = (id: string, situacao: string, extra = {}) => ({
   id,
@@ -161,45 +161,5 @@ describe('lerPainel', () => {
     delete b.series.lucro;
     expect(lerPainel(b)).toBeNull();
     expect(lerPainel(null)).toBeNull();
-  });
-});
-
-describe('a base do comparativo (média de 3 meses alinhada, 2026-11-02)', () => {
-  const metrica = (base: unknown) => ({
-    id: 'faturamento',
-    unidade: 'REAIS',
-    atual: '100.00',
-    base,
-    anteriores: [{ mes: '2026-10', valor: '90.00', variacao_pct: '+11.1', situacao: 'MELHOROU' }],
-  });
-
-  it('lê a média, a % e a situação prontas do PDV', () => {
-    const c = lerComparativo({
-      mes: '2026-11',
-      ate_dia: 15,
-      metricas: [metrica({ meses: 3, valor: '80.00', variacao_pct: '+25.0', situacao: 'MELHOROU', motivo: null })],
-    });
-    expect(c?.metricas[0].base).toEqual({ meses: 3, valor: '80.00', variacaoPct: '+25.0', situacao: 'MELHOROU', motivo: null });
-  });
-
-  it('antes do dia 7 vem o motivo e nenhuma %', () => {
-    const c = lerComparativo({
-      mes: '2026-11',
-      ate_dia: 2,
-      metricas: [metrica({ meses: 3, valor: '40.00', variacao_pct: null, situacao: 'SEM_BASE', motivo: 'POUCOS_DIAS' })],
-    });
-    expect(c?.metricas[0].base?.variacaoPct).toBeNull();
-    expect(c?.metricas[0].base?.motivo).toBe('POUCOS_DIAS');
-  });
-
-  it('documento antigo, sem base, continua legível', () => {
-    const c = lerComparativo({ mes: '2026-11', ate_dia: 2, metricas: [metrica(undefined)] });
-    expect(c?.metricas[0].base).toBeNull();
-    expect(c?.metricas[0].anteriores[0].valor).toBe('90.00');
-  });
-
-  it('motivo desconhecido não passa', () => {
-    const c = lerComparativo({ mes: '2026-11', ate_dia: 9, metricas: [metrica({ meses: 2, motivo: 'XYZ' })] });
-    expect(c?.metricas[0].base?.motivo).toBeNull();
   });
 });

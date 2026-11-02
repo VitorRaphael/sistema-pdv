@@ -236,41 +236,34 @@ export type TendenciaDaPessoa = {
 
 export type TendenciasDoPeriodo = { geradoEm: string | null; ate: string | null; pessoas: TendenciaDaPessoa[] };
 
+/** O produto líder de um recorte: nome e quantidade (o PDV desempata e já entrega pronto). */
+export type ProdutoLider = { produto: string; quantidade: number };
+
 export type ComparacaoComMes = {
   /** `AAAA-MM` */
   mes: string;
+  /** O valor do mês no mesmo recorte de dias; `null` sem venda. */
   valor: string | number | null;
   /** `"+12.5"` / `"-3.0"`; `null` sem base. Calculado pelo PDV. */
   variacaoPct: string | null;
   situacao: SituacaoDaMetrica;
 };
 
-/**
- * A média dos últimos 3 meses, alinhada pelo dia da semana, e a % do mês corrente contra ela
- * (decisão de 2026-11-02, `nuvem/comparativo.py`). Tudo calculado pelo PDV: o app só mostra.
- * Critério financeiro: ajuste de calendário (dia da semana) e janela móvel de 3 meses; a % só
- * aparece do dia 7 em diante e só ganha cor do dia 14 (ver o PDV).
- */
-export type BaseDaMedia = {
-  /** Quantos meses entraram na média (0 a 3). */
-  meses: number;
-  /** O que a média esperaria destes dias; `null` sem histórico. */
-  valor: string | number | null;
-  /** `"+12.5"` / `"-3.0"`; `null` enquanto não vale mostrar. */
-  variacaoPct: string | null;
-  situacao: SituacaoDaMetrica;
-  /** Por que não há %: `POUCOS_DIAS`, `POUCO_HISTORICO` ou `SEM_HISTORICO`. */
-  motivo: 'POUCOS_DIAS' | 'POUCO_HISTORICO' | 'SEM_HISTORICO' | null;
-};
-
-export type MetricaDoComparativo = {
-  id: 'faturamento' | 'mesas' | 'ticket_medio';
-  unidade: 'REAIS' | 'QTD';
+/** Vendas e ticket médio: valor em R$ do mês e variação do corrente contra cada mês anterior. */
+export type MetricaDeValor = {
+  id: 'faturamento' | 'ticket_medio';
   atual: string | number | null;
-  /** `null` num documento antigo, de antes da média. */
-  base: BaseDaMedia | null;
   anteriores: ComparacaoComMes[];
 };
+
+/** Produto mais vendido: só o líder de cada mês, sem %. */
+export type MetricaDoProdutoLider = {
+  id: 'mais_vendido';
+  atual: ProdutoLider | null;
+  anteriores: { mes: string; valor: ProdutoLider | null }[];
+};
+
+export type MetricaDoComparativo = MetricaDeValor | MetricaDoProdutoLider;
 
 export type ComparativoDoMes = {
   geradoEm: string | null;
@@ -281,19 +274,11 @@ export type ComparativoDoMes = {
 };
 
 
-const MOTIVOS_DA_BASE: readonly string[] = ['POUCOS_DIAS', 'POUCO_HISTORICO', 'SEM_HISTORICO'];
-
-function lerBase(dados: unknown): BaseDaMedia | null {
+function lerLider(dados: unknown): ProdutoLider | null {
   if (dados === null || typeof dados !== 'object') return null;
-  const b = dados as Record<string, unknown>;
-  const situacao = (SITUACOES_DA_METRICA.includes(b.situacao as string) ? (b.situacao as SituacaoDaMetrica) : null) ?? 'SEM_BASE';
-  return {
-    meses: inteiro(b.meses),
-    valor: valorDaMetrica(b.valor),
-    variacaoPct: texto(b.variacao_pct),
-    situacao,
-    motivo: MOTIVOS_DA_BASE.includes(b.motivo as string) ? (b.motivo as BaseDaMedia['motivo']) : null,
-  };
+  const l = dados as Record<string, unknown>;
+  const produto = texto(l.produto);
+  return produto === null ? null : { produto, quantidade: inteiro(l.quantidade) };
 }
 
 /** Lê o documento `comparativo`; sem mês ou sem a lista de métricas é `null`. */
@@ -303,12 +288,21 @@ export function lerComparativo(dados: unknown): ComparativoDoMes | null {
   if (mes === null || !Array.isArray(t.metricas)) return null;
   const metricas = lista(t.metricas, (m): MetricaDoComparativo | null => {
     const b = m as Record<string, unknown>;
-    if (b.id !== 'faturamento' && b.id !== 'mesas' && b.id !== 'ticket_medio') return null;
+    if (b.id === 'mais_vendido') {
+      return {
+        id: 'mais_vendido',
+        atual: lerLider(b.atual),
+        anteriores: lista(b.anteriores, (a) => {
+          const c = a as Record<string, unknown>;
+          const anterior = texto(c.mes);
+          return anterior === null ? null : { mes: anterior, valor: lerLider(c.valor) };
+        }),
+      };
+    }
+    if (b.id !== 'faturamento' && b.id !== 'ticket_medio') return null;
     return {
       id: b.id,
-      unidade: b.unidade === 'QTD' ? 'QTD' : 'REAIS',
       atual: valorDaMetrica(b.atual),
-      base: lerBase(b.base),
       anteriores: lista(b.anteriores, (a): ComparacaoComMes | null => {
         const c = a as Record<string, unknown>;
         const anterior = texto(c.mes);

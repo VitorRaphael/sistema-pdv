@@ -29,8 +29,9 @@ import { rotuloDoMes } from '../dono/periodos';
 import { dataCurta, instanteCurto, mesCurto, variacaoEmTexto } from '../dono/formato';
 import { FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import {
-  BaseDaMedia,
   ComparativoDoMes,
+  MetricaDoComparativo,
+  ProdutoLider,
   EstadoDasMetricas,
   MetricaDoConsultor,
   MetricasDoDia,
@@ -173,7 +174,7 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
 
 const ROTULO_DO_COMPARATIVO: Record<string, string> = {
   faturamento: 'Vendas',
-  mesas: 'Mesas',
+  mais_vendido: 'Mais vendido',
   ticket_medio: 'Ticket médio',
 };
 
@@ -198,59 +199,60 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
         </View>
       </View>
       <View style={estilos.mesLinha}>
-        {c.metricas.map((m) => {
-          const valor = m.atual === null ? '—' : m.unidade === 'REAIS' ? formatarReais(String(m.atual)) : String(m.atual);
-          const rotulo = ROTULO_DO_COMPARATIVO[m.id] ?? m.id;
-          return (
-            <View key={m.id} style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
-              <Text style={estilos.mesRotulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-                {rotulo}
-              </Text>
-              <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
-                {valor}
-              </Text>
-              <BaseDaMediaLinha base={m.base} />
-              {m.anteriores.slice(0, 3).map((a) => {
-                // Só o mês corrente está "aceso" (o título do card); os meses anteriores, todos apagados.
-                const antes = a.valor === null ? '—' : m.unidade === 'REAIS' ? formatarReais(String(a.valor)) : String(a.valor);
-                return (
-                  <View key={a.mes} style={estilos.mesComparacao}>
-                    <Text style={[estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
-                    <Text style={[estilos.mesValorAnterior, estilos.mesVariacaoApagada]} numberOfLines={1}>
-                      {antes}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          );
-        })}
+        {c.metricas.map((m) => (
+          <ColunaDoComparativo key={m.id} m={m} />
+        ))}
       </View>
     </View>
   );
 }
 
-/** A única porcentagem da métrica: o mês corrente contra a média dos últimos meses (decidido pelo PDV). */
-function BaseDaMediaLinha({ base }: { base: BaseDaMedia | null }) {
-  if (base === null) return null;
-  const v = variacaoEmTexto(base.variacaoPct);
-  if (v === null) {
-    const nota =
-      base.motivo === 'POUCOS_DIAS' ? 'poucos dias' : base.motivo === 'POUCO_HISTORICO' ? 'pouco histórico' : base.motivo === 'SEM_HISTORICO' ? 'sem histórico' : '—';
+const textoDoLider = (l: ProdutoLider | null) => (l === null ? '—' : `${l.produto} (${l.quantidade})`);
+
+/** Uma métrica do card: o valor do mês e, embaixo, o que cada mês anterior fez nos mesmos dias. */
+function ColunaDoComparativo({ m }: { m: MetricaDoComparativo }) {
+  const rotulo = ROTULO_DO_COMPARATIVO[m.id] ?? m.id;
+  if (m.id === 'mais_vendido') {
     return (
-      <Text style={estilos.baseNota} numberOfLines={1} accessibilityLabel={`Comparação com a média ainda indisponível: ${nota}`}>
-        {nota}
-      </Text>
+      <View style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${textoDoLider(m.atual)}`}>
+        <Text style={estilos.mesRotulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          {rotulo}
+        </Text>
+        <Text style={estilos.mesLider} numberOfLines={2}>
+          {m.atual === null ? '—' : m.atual.produto}
+        </Text>
+        {m.atual ? <Text style={estilos.mesLiderQtd}>{`${m.atual.quantidade} un.`}</Text> : null}
+        {m.anteriores.map((a) => (
+          <View key={a.mes} style={estilos.mesLiderAnterior}>
+            <Text style={[estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
+            <Text style={estilos.mesValorAnterior} numberOfLines={2}>
+              {a.valor === null ? '—' : `${a.valor.produto} · ${a.valor.quantidade} un.`}
+            </Text>
+          </View>
+        ))}
+      </View>
     );
   }
-  const cor = base.situacao === 'MELHOROU' ? cores.sucesso : base.situacao === 'PIOROU' ? cores.perigo : cores.texto;
-  const rotulo = `vs média ${base.meses} ${base.meses === 1 ? 'mês' : 'meses'}`;
+  const valor = m.atual === null ? '—' : formatarReais(String(m.atual));
   return (
-    <View accessible accessibilityLabel={`${v.sinal === '▲' ? 'Acima' : 'Abaixo'} ${v.numero} por cento da média dos últimos ${base.meses} meses`}>
-      <Text style={[estilos.basePct, { color: cor }]}>{`${v.sinal} ${v.numero}%`}</Text>
-      <Text style={estilos.baseNota} numberOfLines={1}>
+    <View style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
+      <Text style={estilos.mesRotulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
         {rotulo}
       </Text>
+      <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
+        {valor}
+      </Text>
+      {m.anteriores.map((a) => {
+        const v = variacaoEmTexto(a.variacaoPct);
+        // Sem faixa de tolerância (decisão do dono): acima de zero verde e seta para cima, abaixo vermelho e seta para baixo.
+        const cor = a.situacao === 'MELHOROU' ? cores.sucesso : a.situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
+        return (
+          <View key={a.mes} style={estilos.mesComparacao}>
+            <Text style={[estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
+            <Text style={[estilos.variacao, { color: cor }]}>{v ? `${v.sinal} ${v.numero}%` : '—'}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -506,10 +508,11 @@ const estilos = StyleSheet.create({
   mesValor: { color: cores.texto, fontSize: 17, fontWeight: '800', marginBottom: 2 },
   mesMes: { fontSize: 12, fontWeight: '800' },
   mesMesApagado: { color: cores.textoFraquissimo },
-  mesVariacaoApagada: { opacity: 0.65 },
-  mesValorAnterior: { color: cores.textoFraco, fontSize: 12, fontWeight: '800' },
-  basePct: { fontSize: 15, fontWeight: '900' },
-  baseNota: { color: cores.textoFraquissimo, fontSize: 10.5, fontWeight: '700', marginBottom: 4 },
+  mesValorAnterior: { color: cores.textoFraco, fontSize: 11, fontWeight: '700' },
+  mesLider: { color: cores.texto, fontSize: 15, fontWeight: '800', minHeight: 36 },
+  mesLiderQtd: { color: cores.textoFraco, fontSize: 12, fontWeight: '800', marginBottom: 2 },
+  mesLiderAnterior: { gap: 1 },
+
   mesComparacao: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 
   grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
