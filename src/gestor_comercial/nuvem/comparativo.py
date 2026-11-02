@@ -96,7 +96,7 @@ def montar_comparativo(docs: dict[date, dict], hoje: date, gerado_em: datetime) 
 
     projecao, ritmo = _projecao(docs, corrente, hoje)
 
-    def linha(m: date, antes, depois) -> dict:
+    def linha(m: date, antes: Decimal | None, depois: Decimal | None) -> dict:
         pct = variacao_percentual(depois, antes)
         return {"mes": f"{m.year}-{m.month:02d}", "valor": _formatar(antes, REAIS), "variacao_pct": pct, "situacao": _situacao(pct)}
 
