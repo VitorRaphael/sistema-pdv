@@ -1,5 +1,5 @@
 /**
- * O tema CLARO do app do dono (layout de 2026-11-01, as imagens em
+ * O tema ESCURO do app do dono (layout de 2026-11-02, migrado do claro de 2026-11-01, as imagens em
  * `fotos app dono mobile/`).
  *
  * Só o dono. O atendente continua no escuro de `cores.ts`, e pelo motivo
@@ -18,43 +18,43 @@ import type { cores as coresEscuras } from '../cores';
 type Paleta = { [K in keyof typeof coresEscuras]: string };
 
 const base = {
-  fundo: '#F4F5F7',
-  superficie: '#FFFFFF',
-  superficie2: '#F1F2F4',
-  borda: '#E5E7EB',
+  fundo: '#0F111A',
+  superficie: '#1C1F2E',
+  superficie2: '#252940',
+  borda: '#2A2E42',
 
-  texto: '#111827',
-  textoFraco: '#6B7280',
-  textoFraquissimo: '#9CA3AF',
+  texto: '#FFFFFF',
+  textoFraco: '#9AA0B4',
+  textoFraquissimo: '#6B7189',
 
   /** O amarelo da marca: preenchimento (aba acesa, barras, avatar). */
   acento: '#FACC15',
-  acentoTexto: '#111827',
-  destaque: '#A16207',
-  acentoSuave: '#FEF3C7',
-  textoSobreSuave: '#A16207',
+  acentoTexto: '#000000',
+  destaque: '#FACC15',
+  acentoSuave: '#3A3520',
+  textoSobreSuave: '#FACC15',
 
-  sucesso: '#16A34A',
-  perigo: '#DC2626',
+  sucesso: '#34D399',
+  perigo: '#F87171',
   /** Âmbar legível em fundo branco: a mesma regra de "deu, mas olha isso". */
-  aviso: '#B45309',
+  aviso: '#FACC15',
 
-  mesaOcupadaFundo: '#FEF2F2',
-  mesaOcupadaBorda: '#FECACA',
-  mesaOcupadaTag: '#DC2626',
-  mesaFundo: '#FFFFFF',
+  mesaOcupadaFundo: '#3A1F26',
+  mesaOcupadaBorda: '#DC2626',
+  mesaOcupadaTag: '#EF4444',
+  mesaFundo: '#1C1F2E',
 } satisfies Paleta;
 
 export const cores = {
   ...base,
-  /** Fundo dos cartões de cancelamento (rosa claro das imagens). */
-  perigoSuave: '#FDECEC',
+  /** Fundo dos cartões de cancelamento (vinho translúcido das imagens). */
+  perigoSuave: '#3A1F26',
   /** Fundo da pílula de margem. */
-  sucessoSuave: '#DCFCE7',
+  sucessoSuave: '#16382F',
   /** A linha do gráfico e as barras dos horários. */
-  azul: '#2F80ED',
-  azulSuave: '#93B8F0',
-  azulFundo: '#EAF2FE',
+  azul: '#38BDF8',
+  azulSuave: '#2B6A8F',
+  azulFundo: '#17283A',
   /** Trilho das barras de progresso. */
-  trilho: '#EEF0F3',
+  trilho: '#2A2E42',
 } as const;

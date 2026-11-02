@@ -53,3 +53,7 @@ Conferência e exportação: `tools/exportar_fotos_cardapio.py` (182/182 com fot
 - Clima (chuva e calor) e eventos locais na previsão (precisam de fonte externa).
 - Reativar funcionário demitido pelo app; PIN do PDV continua sendo o caminho.
 - Telas antigas `PessoasTela` e `HorariosTela` seguem no código (Horários abre pelo Desempenho).
+
+## 2026-11-02 — tema escuro e barra flutuante
+
+O tema claro de 2026-11-01 foi trocado pelo escuro das novas referências, só em `dono/tema.ts` (fundo #0F111A, cartões #1C1F2E, acento #FACC15). Barra de abas em pílula flutuante: aba ativa amarela com ícone e rótulo, inativas só ícone. As 6 abas foram mantidas (o desenho mostra 5; decisão de produto pendente). Sem mudança de contrato nem de regra. Pendente: conferência visual no Expo Go.

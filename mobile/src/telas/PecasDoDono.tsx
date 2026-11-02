@@ -17,6 +17,43 @@ import { Icone } from './Icone';
 
 export const RAIO = 18;
 
+/** O nome da loja, publicado pelo PDV; a casca entrega, o título lê. */
+export const LojaContexto = createContext<string>('');
+
+/** Camadas atrás da face dourada: cada uma, um pixel mais fundo, formam a espessura do 3D. */
+const PROFUNDIDADE = [1, 2, 3, 4];
+
+/**
+ * O título da loja no topo de cada tela principal: centralizado, sem caixa, em dourado com
+ * volume (extrusão feita de cópias deslocadas do mesmo texto, porque o React Native só tem UMA
+ * sombra de texto). Fica DENTRO da rolagem de cada tela: ao descer, sobe junto e libera o espaço.
+ */
+export function TituloDaLoja() {
+  const loja = useContext(LojaContexto);
+  if (loja === '') return null;
+  return (
+    <View style={estilos.lojaBloco}>
+      <View style={estilos.lojaPilha}>
+        {PROFUNDIDADE.map((p) => (
+          <Text
+            key={p}
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            numberOfLines={1}
+            style={[estilos.lojaTexto, estilos.lojaCamada, { top: p, left: p, color: p < 3 ? '#B8860B' : '#6B4E00' }]}
+          >
+            {loja}
+          </Text>
+        ))}
+        <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[estilos.lojaTexto, estilos.lojaFace]}>
+          {loja}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export function TituloDaTela({ titulo, apoio }: { titulo: string; apoio?: string | null }) {
   return (
     <View style={estilos.tituloBloco}>
@@ -286,24 +323,35 @@ export const textos = StyleSheet.create({
 });
 
 const estilos = StyleSheet.create({
+  lojaBloco: { alignItems: 'center', paddingTop: 4, paddingBottom: 2 },
+  lojaPilha: { maxWidth: '100%' },
+  lojaTexto: {
+    fontSize: 32,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+  },
+  lojaCamada: { position: 'absolute' },
+  lojaFace: {
+    color: '#FDE047',
+    textShadowColor: 'rgba(250, 204, 21, 0.45)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
   tituloBloco: { gap: 2 },
   titulo: { color: cores.texto, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
   apoio: { color: cores.textoFraco, fontSize: 14 },
 
   segmentado: {
     flexDirection: 'row',
-    backgroundColor: '#ECEDF0',
+    backgroundColor: cores.fundo,
     borderRadius: 22,
     padding: 4,
   },
   segmento: { flex: 1, minHeight: 38, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   segmentoAtivo: {
-    backgroundColor: cores.superficie,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    backgroundColor: cores.superficie2,
   },
   segmentoTexto: { color: cores.textoFraco, fontSize: 14, fontWeight: '500' },
   segmentoTextoAtivo: { color: cores.texto, fontWeight: '600' },
@@ -365,7 +413,7 @@ const estilos = StyleSheet.create({
   vazioTitulo: { color: cores.texto, fontSize: 16, fontWeight: '700' },
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 18 },
   carregando: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  erro: { borderColor: '#FECACA' },
+  erro: { borderColor: cores.perigo },
   erroTopo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '700' },
 

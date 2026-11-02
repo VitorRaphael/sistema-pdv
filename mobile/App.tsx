@@ -118,7 +118,7 @@ export default function App() {
       {/* O dono usa o tema claro (2026-11-01): a faixa da barra de status
           acompanha o cabeçalho branco dele, e os ícones do sistema ficam escuros. */}
       <SafeAreaView style={[estilos.raiz, tela.nome === 'dono' && estilos.raizDoDono]}>
-        <StatusBar style={tela.nome === 'dono' ? 'dark' : 'light'} />
+        <StatusBar style="light" />
         {tela.nome === 'abrindo' ? (
           <View style={estilos.centro}>
             <ActivityIndicator color={cores.acento} size="large" />

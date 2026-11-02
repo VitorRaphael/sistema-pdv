@@ -1,8 +1,8 @@
 /**
- * A casca do app do dono (layout de 2026-11-01, imagem `grid.png`): o
- * cabeçalho branco com a loja, o conteúdo, e a barra de abas flutuante
- * embaixo — Início, Caixa, Vendas, Produtos e Mais, com a aba acesa numa
- * pílula amarela.
+ * A casca do app do dono (layout de 2026-11-01, imagem `grid.png`): o conteúdo e a barra de abas
+ * flutuante embaixo — Início, Caixa, Vendas, Produtos, Equipe, Desempenho e a engrenagem (Ajustes,
+ * conta e configurações), com a aba acesa numa pílula amarela. O nome da loja NÃO é mais um
+ * cabeçalho fixo: é o `TituloDaLoja`, o primeiro item da rolagem de cada tela (2026-11-02).
  *
  * A navegação é um estado aqui, no mesmo espírito do `App.tsx` (sem Expo
  * Router; ver `mobile/AGENTS.md`). Pessoas e Horários não estão na barra: são
@@ -18,11 +18,10 @@
 import { ReactNode, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { iniciais } from '../dono/formato';
 import { ABAS_DA_BARRA, IdDaAba, IdDaFerramenta, abaDaFerramenta } from '../dono/menu';
 import { FotosDoCardapio } from '../dono/fotos';
 import { EstadoDasMetricas } from '../dono/metricas';
-import { FotosContexto } from './PecasDoDono';
+import { FotosContexto, LojaContexto } from './PecasDoDono';
 import { cores } from '../dono/tema';
 import { ResultadoDasVendas } from '../dono/vendas';
 import { Toque } from '../ui';
@@ -94,22 +93,8 @@ export function DonoCasca({
 
   return (
     <FotosContexto.Provider value={fotos}>
+    <LojaContexto.Provider value={loja}>
     <View style={estilos.tela}>
-      <View style={estilos.cabecalho}>
-        <Toque
-          accessibilityRole="button"
-          accessibilityLabel="Conta e configurações"
-          onPress={() => abrir('mais')}
-          hitSlop={8}
-          style={estilos.marca}
-        >
-          <Text style={estilos.marcaTexto}>{iniciais(loja)}</Text>
-        </Toque>
-        <Text style={estilos.loja} numberOfLines={1} accessibilityRole="header">
-          {loja}
-        </Text>
-      </View>
-
       <View style={estilos.conteudo}>
         {aberta.tela === 'inicio' ? (
           <VisaoGeralTela estado={estado} metricas={metricas} aoRecarregar={aoRecarregar} aoAbrir={abrir} />
@@ -171,17 +156,16 @@ export function DonoCasca({
               accessibilityLabel={aba.rotulo}
               accessibilityState={{ selected: acesa }}
               onPress={() => abrir(aba.id)}
-              style={estilos.aba}
+              style={[estilos.aba, acesa && estilos.abaAcesa]}
             >
-              <View style={[estilos.abaIcone, acesa && estilos.abaIconeAceso]}>
-                <Icone nome={aba.icone} cor={acesa ? cores.acentoTexto : cores.textoFraco} tamanho={21} espessura={acesa ? 2.1 : 1.8} />
-              </View>
-              <Text style={[estilos.abaRotulo, acesa && estilos.abaRotuloAceso]}>{aba.rotulo}</Text>
+              <Icone nome={aba.icone} cor={acesa ? cores.acentoTexto : cores.textoFraco} tamanho={21} espessura={acesa ? 2.1 : 1.8} />
+              {acesa ? <Text style={estilos.abaRotuloAceso}>{aba.rotulo}</Text> : null}
             </Toque>
           );
         })}
       </View>
     </View>
+    </LojaContexto.Provider>
     </FotosContexto.Provider>
   );
 }
@@ -201,26 +185,6 @@ function ComVoltar({ aoVoltar, children, rotulo = 'Mais' }: { aoVoltar: () => vo
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
-  cabecalho: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 20,
-    minHeight: 60,
-    backgroundColor: cores.superficie,
-    borderBottomWidth: 1,
-    borderBottomColor: cores.borda,
-  },
-  marca: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: cores.acento,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  marcaTexto: { color: cores.acentoTexto, fontSize: 12, fontWeight: '800' },
-  loja: { flex: 1, color: cores.texto, fontSize: 16, fontWeight: '600' },
   conteudo: { flex: 1 },
   voltar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingTop: 12, minHeight: 40 },
   voltarTexto: { color: cores.texto, fontSize: 15, fontWeight: '500' },
@@ -231,20 +195,15 @@ const estilos = StyleSheet.create({
     right: 16,
     bottom: 12,
     flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: cores.superficie,
-    borderRadius: 24,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: cores.borda,
-    paddingVertical: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    padding: 6,
+    gap: 4,
   },
-  aba: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 4 },
-  abaIcone: { width: 48, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  abaIconeAceso: { backgroundColor: cores.acento },
-  abaRotulo: { color: cores.textoFraco, fontSize: 11 },
-  abaRotuloAceso: { color: cores.texto, fontWeight: '700' },
+  aba: { flex: 1, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, minHeight: 48, borderRadius: 999 },
+  abaAcesa: { flex: 2.4, backgroundColor: cores.acento },
+  abaRotuloAceso: { color: cores.acentoTexto, fontSize: 14, fontWeight: '700' },
 });
