@@ -53,7 +53,7 @@ import {
   ErroDeLeitura,
   LinhaDaLista,
   Secao,
-  TituloDaLoja, TituloDaTela,
+  TituloDaLoja,
   TopoDoCartao,
   VerMais,
   textos,
@@ -92,11 +92,10 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
       contentContainerStyle={estilos.rolagem}
       refreshControl={<RefreshControl refreshing={carregando} onRefresh={aoRecarregar} tintColor={cores.destaque} />}
     >
+      <Text style={estilos.atualizacao} accessibilityLiveRegion="polite">
+        {ultima ? `Última atualização: ${ultima}` : carregando ? 'Atualizando…' : 'Ainda sem atualização da loja'}
+      </Text>
       <TituloDaLoja />
-      <TituloDaTela
-        titulo="Visão geral"
-        apoio={ultima ? `Última atualização: ${ultima}` : carregando ? 'Atualizando…' : 'Ainda sem atualização da loja'}
-      />
 
       {estado.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler a loja" mensagem={estado.mensagem} /> : null}
       {metricas.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o resumo" mensagem={metricas.mensagem} /> : null}
@@ -433,6 +432,8 @@ function Consultor({ m }: { m: MetricasDoDia }) {
 
 const estilos = StyleSheet.create({
   rolagem: { padding: 20, paddingBottom: 120, gap: 18 },
+  /** Discreta, no canto superior direito: informa sem disputar atenção com o título. */
+  atualizacao: { alignSelf: 'flex-end', marginTop: -12, marginBottom: -14, fontSize: 10.5, color: cores.textoFraco, opacity: 0.55 },
   flex: { flex: 1 },
   cheio: { flexBasis: '100%' },
   botaoRedondo: {
