@@ -29,6 +29,7 @@ import { rotuloDoMes } from '../dono/periodos';
 import { dataCurta, instanteCurto, mesCurto, variacaoEmTexto } from '../dono/formato';
 import { FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import {
+  BaseDaMedia,
   ComparativoDoMes,
   EstadoDasMetricas,
   MetricaDoConsultor,
@@ -208,16 +209,16 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
               <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
                 {valor}
               </Text>
+              <BaseDaMediaLinha base={m.base} />
               {m.anteriores.slice(0, 3).map((a, posicao) => {
-                const v = variacaoEmTexto(a.variacaoPct);
-                const cor = a.situacao === 'MELHOROU' ? cores.sucesso : a.situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
                 // O mês mais recente já fechado fica "aceso" em branco; os mais antigos, apagados.
                 const aceso = posicao === 0;
+                const antes = a.valor === null ? '—' : m.unidade === 'REAIS' ? formatarReais(String(a.valor)) : String(a.valor);
                 return (
                   <View key={a.mes} style={estilos.mesComparacao}>
                     <Text style={[estilos.mesMes, aceso ? estilos.mesMesAceso : estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
-                    <Text style={[estilos.variacao, { color: cor }, !aceso && estilos.mesVariacaoApagada]}>
-                      {v ? `${v.sinal}${v.numero}%` : '—'}
+                    <Text style={[estilos.mesValorAnterior, !aceso && estilos.mesVariacaoApagada]} numberOfLines={1}>
+                      {antes}
                     </Text>
                   </View>
                 );
@@ -226,6 +227,31 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
           );
         })}
       </View>
+    </View>
+  );
+}
+
+/** A única porcentagem da métrica: o mês corrente contra a média dos últimos meses (decidido pelo PDV). */
+function BaseDaMediaLinha({ base }: { base: BaseDaMedia | null }) {
+  if (base === null) return null;
+  const v = variacaoEmTexto(base.variacaoPct);
+  if (v === null) {
+    const nota =
+      base.motivo === 'POUCOS_DIAS' ? 'poucos dias' : base.motivo === 'POUCO_HISTORICO' ? 'pouco histórico' : base.motivo === 'SEM_HISTORICO' ? 'sem histórico' : '—';
+    return (
+      <Text style={estilos.baseNota} numberOfLines={1} accessibilityLabel={`Comparação com a média ainda indisponível: ${nota}`}>
+        {nota}
+      </Text>
+    );
+  }
+  const cor = base.situacao === 'MELHOROU' ? cores.sucesso : base.situacao === 'PIOROU' ? cores.perigo : cores.texto;
+  const rotulo = `vs média ${base.meses} ${base.meses === 1 ? 'mês' : 'meses'}`;
+  return (
+    <View accessible accessibilityLabel={`${v.sinal === '▲' ? 'Acima' : 'Abaixo'} ${v.numero} por cento da média dos últimos ${base.meses} meses`}>
+      <Text style={[estilos.basePct, { color: cor }]}>{`${v.sinal} ${v.numero}%`}</Text>
+      <Text style={estilos.baseNota} numberOfLines={1}>
+        {rotulo}
+      </Text>
     </View>
   );
 }
@@ -483,6 +509,9 @@ const estilos = StyleSheet.create({
   mesMesAceso: { color: '#FFFFFF' },
   mesMesApagado: { color: cores.textoFraquissimo },
   mesVariacaoApagada: { opacity: 0.65 },
+  mesValorAnterior: { color: cores.textoFraco, fontSize: 12, fontWeight: '800' },
+  basePct: { fontSize: 15, fontWeight: '900' },
+  baseNota: { color: cores.textoFraquissimo, fontSize: 10.5, fontWeight: '700', marginBottom: 4 },
   mesComparacao: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 
   grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

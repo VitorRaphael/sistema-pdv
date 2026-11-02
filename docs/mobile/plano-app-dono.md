@@ -62,3 +62,8 @@ O tema claro de 2026-11-01 foi trocado pelo escuro das novas referências, só e
 - A pílula fixa com o nome da loja (e o círculo de iniciais) saiu. O nome virou o `TituloDaLoja` (dourado, com volume), centralizado, primeiro item da rolagem do **Início** e só dele.
 - A conta e as configurações abrem pela **engrenagem**, última aba da barra (rótulo "Ajustes"); a antiga tela "Mais" passou a se chamar "Ajustes".
 - `tools/ambiente_de_teste.py` grava o nome "Scooby Lanches" na loja de teste quando está vazio, para o app não cair no código `dev`. Só um PDV por vez: o de teste (restaurante `dev`) é o que espelha para a nuvem.
+
+## Visão Geral: base de comparação (2026-11-02, Diretor Financeiro)
+- Card único "Visão Geral" com o andamento do mês (`Novembro 2/30` + barra). Cada métrica (Vendas, Mesas, Ticket médio) mostra o valor do mês, UMA % contra a **média dos últimos 3 meses alinhada pelo dia da semana** e, abaixo, o VALOR de cada mês anterior no mesmo recorte (o mais recente "aceso" em branco).
+- Calculado no PDV (`nuvem/comparativo.py`, bloco `base`); o app só mostra. Regras: sem % antes do dia 7 ("poucos dias"); dos dias 7 a 13 a % aparece sem cor; faixa neutra de ±15%; cor só do dia 14 em diante; com 1 mês "pouco histórico", com 0 "sem histórico"; o mês em que a loja começou no meio não entra na média.
+- Critério e medição: `tools/backtest_comparativo.py` (dados de teste gerados; repetir com o histórico real) e `.claude/agents/diretor-financeiro.md`.
