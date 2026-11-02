@@ -198,61 +198,78 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
           </View>
         </View>
       </View>
-      <View style={estilos.mesLinha}>
-        {c.metricas.map((m) => (
-          <ColunaDoComparativo key={m.id} m={m} />
-        ))}
-      </View>
+      <TabelaDoComparativo c={c} />
     </View>
   );
 }
 
 const textoDoLider = (l: ProdutoLider | null) => (l === null ? '—' : `${l.produto} (${l.quantidade})`);
 
-/** Uma métrica do card: o valor do mês e, embaixo, o que cada mês anterior fez nos mesmos dias. */
-function ColunaDoComparativo({ m }: { m: MetricaDoComparativo }) {
-  const rotulo = ROTULO_DO_COMPARATIVO[m.id] ?? m.id;
-  if (m.id === 'mais_vendido') {
-    return (
-      <View style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${textoDoLider(m.atual)}`}>
-        <Text style={estilos.mesRotulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-          {rotulo}
-        </Text>
-        <Text style={estilos.mesLider} numberOfLines={2}>
-          {m.atual === null ? '—' : m.atual.produto}
-        </Text>
-        {m.atual ? <Text style={estilos.mesLiderQtd}>{`${m.atual.quantidade} un.`}</Text> : null}
-        {m.anteriores.map((a) => (
-          <View key={a.mes} style={estilos.mesLiderAnterior}>
-            <Text style={[estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
-            <Text style={estilos.mesValorAnterior} numberOfLines={2}>
-              {a.valor === null ? '—' : `${a.valor.produto} · ${a.valor.quantidade} un.`}
-            </Text>
+/**
+ * As três métricas numa GRADE: uma coluna fixa com os meses à esquerda e uma coluna por métrica.
+ * Cada linha é um mês, então tudo alinha por construção (antes, cada métrica era uma caixa
+ * própria, e o produto de duas linhas desalinhava as porcentagens ao lado).
+ */
+function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
+  const [vendas, lider, ticket] = ['faturamento', 'mais_vendido', 'ticket_medio'].map((id) => c.metricas.find((m) => m.id === id));
+  const colunas = [vendas, lider, ticket].filter((m): m is MetricaDoComparativo => m !== undefined);
+  const meses = (colunas[0]?.anteriores ?? []).map((a) => a.mes);
+  return (
+    <View style={estilos.grade3}>
+      <View style={estilos.celulaLinha}>
+        <View style={estilos.colunaDoMes} />
+        {colunas.map((m) => (
+          <Text key={m.id} style={[estilos.celula, estilos.mesRotulo]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+            {ROTULO_DO_COMPARATIVO[m.id] ?? m.id}
+          </Text>
+        ))}
+      </View>
+      <View style={[estilos.celulaLinha, estilos.linhaAtual]}>
+        <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesAceso]}>{mesCurto(c.mes)}</Text>
+        {colunas.map((m) => (
+          <View key={m.id} style={estilos.celula}>
+            {m.id === 'mais_vendido' ? (
+              <>
+                <Text style={estilos.mesLider} numberOfLines={2}>
+                  {m.atual === null ? '—' : m.atual.produto}
+                </Text>
+                {m.atual ? <Text style={estilos.mesLiderQtd}>{`${m.atual.quantidade} un.`}</Text> : null}
+              </>
+            ) : (
+              <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
+                {m.atual === null ? '—' : formatarReais(String(m.atual))}
+              </Text>
+            )}
           </View>
         ))}
       </View>
-    );
-  }
-  const valor = m.atual === null ? '—' : formatarReais(String(m.atual));
-  return (
-    <View style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
-      <Text style={estilos.mesRotulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-        {rotulo}
-      </Text>
-      <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
-        {valor}
-      </Text>
-      {m.anteriores.map((a) => {
-        const v = variacaoEmTexto(a.variacaoPct);
-        // Sem faixa de tolerância (decisão do dono): acima de zero verde e seta para cima, abaixo vermelho e seta para baixo.
-        const cor = a.situacao === 'MELHOROU' ? cores.sucesso : a.situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
-        return (
-          <View key={a.mes} style={estilos.mesComparacao}>
-            <Text style={[estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
-            <Text style={[estilos.variacao, { color: cor }]}>{v ? `${v.sinal} ${v.numero}%` : '—'}</Text>
-          </View>
-        );
-      })}
+      {meses.map((mes, linha) => (
+        <View key={mes} style={[estilos.celulaLinha, estilos.linhaDoMes]}>
+          <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(mes)}</Text>
+          {colunas.map((m) => {
+            const a = m.anteriores[linha];
+            if (m.id === 'mais_vendido') {
+              const l = (a as { valor: ProdutoLider | null }).valor;
+              return (
+                <View key={m.id} style={estilos.celula}>
+                  <Text style={estilos.mesValorAnterior} numberOfLines={2} accessibilityLabel={`${mesCurto(mes)}: ${textoDoLider(l)}`}>
+                    {l === null ? '—' : `${l.produto} · ${l.quantidade} un.`}
+                  </Text>
+                </View>
+              );
+            }
+            const v = variacaoEmTexto((a as { variacaoPct: string | null }).variacaoPct);
+            const situacao = (a as { situacao: string }).situacao;
+            // Sem faixa de tolerância (decisão do dono): acima de zero verde e seta para cima, abaixo vermelho e seta para baixo.
+            const cor = situacao === 'MELHOROU' ? cores.sucesso : situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
+            return (
+              <View key={m.id} style={estilos.celula}>
+                <Text style={[estilos.variacao, { color: cor }]}>{v ? `${v.sinal} ${v.numero}%` : '—'}</Text>
+              </View>
+            );
+          })}
+        </View>
+      ))}
     </View>
   );
 }
@@ -502,18 +519,21 @@ const estilos = StyleSheet.create({
   mesAndamentoDias: { color: cores.textoFraco, fontWeight: '800' },
   mesBarraTrilho: { alignSelf: 'stretch', height: 5, borderRadius: 3, backgroundColor: cores.trilho, overflow: 'hidden' },
   mesBarra: { height: 5, borderRadius: 3, backgroundColor: cores.acento },
-  mesLinha: { flexDirection: 'row', gap: 8 },
-  mesCaixa: { flex: 1, backgroundColor: cores.superficie2, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 4 },
+  grade3: { backgroundColor: cores.superficie2, borderRadius: 14, paddingVertical: 6, paddingHorizontal: 10 },
+  celulaLinha: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  colunaDoMes: { width: 34 },
+  celula: { flex: 1, justifyContent: 'center', minWidth: 0 },
+  linhaAtual: { minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: cores.borda, paddingBottom: 4, marginBottom: 2 },
+  linhaDoMes: { minHeight: 34 },
   mesRotulo: { color: cores.texto, fontSize: 14, fontWeight: '800' },
   mesValor: { color: cores.texto, fontSize: 17, fontWeight: '800', marginBottom: 2 },
   mesMes: { fontSize: 12, fontWeight: '800' },
   mesMesApagado: { color: cores.textoFraquissimo },
+  mesMesAceso: { color: '#FFFFFF' },
   mesValorAnterior: { color: cores.textoFraco, fontSize: 11, fontWeight: '700' },
-  mesLider: { color: cores.texto, fontSize: 15, fontWeight: '800', minHeight: 36 },
+  mesLider: { color: cores.texto, fontSize: 14, fontWeight: '800' },
   mesLiderQtd: { color: cores.textoFraco, fontSize: 12, fontWeight: '800', marginBottom: 2 },
-  mesLiderAnterior: { gap: 1 },
 
-  mesComparacao: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 
   grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpi: { flexBasis: '47%', flexGrow: 1, backgroundColor: cores.superficie2, borderRadius: 14, padding: 12, gap: 6 },

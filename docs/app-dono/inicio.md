@@ -17,11 +17,11 @@ Dizer, de relance, **como o mês atual está indo** comparado com os 3 meses ant
 
 ### O que aparece
 - No topo: o título **Visão Geral** e, à direita, **o mês e o dia em que estamos** ("Novembro 2/30") com uma barrinha que mostra quanto do mês já passou.
-- Embaixo, três colunas:
+- Embaixo, uma pequena tabela. À esquerda ficam os meses (o mês atual em branco, os anteriores apagados) e, à direita, uma coluna para cada métrica. Cada linha é um mês, então tudo fica alinhado:
   - **Vendas**: quanto a loja vendeu no mês até hoje.
   - **Mais vendido**: o produto que mais saiu no mês até hoje, com a quantidade.
   - **Ticket médio**: quanto cada venda rendeu, em média, no mês até hoje.
-- Em cada coluna, uma linha para cada um dos 3 meses anteriores (por exemplo Out, Set, Ago):
+- Abaixo da linha do mês atual, uma linha para cada um dos 3 meses anteriores (por exemplo Out, Set, Ago):
   - Em **Vendas** e **Ticket médio**, a linha mostra **a porcentagem** de quanto o mês atual está acima ou abaixo daquele mês, com uma seta: **seta para cima verde** se está acima, **seta para baixo vermelha** se está abaixo. Sem margem: qualquer diferença, por pequena que seja, ganha cor.
   - Em **Mais vendido**, a linha mostra o produto líder daquele mês e a quantidade, sem porcentagem.
 
