@@ -89,7 +89,7 @@ def test_projecao_conta_dia_sem_venda_dos_dois_lados():
         return out
 
     docs = {**mes_com_segunda_fechada(2026, 11, 14), **mes_com_segunda_fechada(2026, 10, 31)}
-    _, m = _comparar(docs, date(2026, 11, 15))
+    _, m = _comparar(docs, date(2026, 11, 14))
     pct = Decimal(m["projecao"]["anteriores"][0]["variacao_pct"])
     assert abs(pct) < 10
 
