@@ -1,6 +1,7 @@
 """O comparativo do Início: mesmo recorte de dias, % e situação prontos."""
 
 from datetime import date, datetime
+from decimal import Decimal
 
 from gestor_comercial.nuvem.comparativo import montar_comparativo
 
@@ -27,7 +28,7 @@ def test_compara_so_os_dias_ate_hoje_em_cada_mes_e_so_3_meses():
     }
     doc, m = _comparar(docs, date(2026, 11, 2))
     assert doc["ate_dia"] == 2 and doc["mes"] == "2026-11"
-    assert [x["id"] for x in doc["metricas"]] == ["faturamento", "mais_vendido", "ticket_medio"]
+    assert [x["id"] for x in doc["metricas"]] == ["faturamento", "projecao", "ticket_medio"]
     fat = m["faturamento"]
     assert fat["atual"] == "120.00"
     assert fat["anteriores"][0] == {"mes": "2026-10", "valor": "180.00", "variacao_pct": "-33.3", "situacao": "PIOROU"}
@@ -48,25 +49,43 @@ def test_mes_sem_venda_no_recorte_nao_vira_porcentagem():
     _, m = _comparar(docs, date(2026, 11, 1))
     anterior = m["faturamento"]["anteriores"][0]
     assert anterior["valor"] is None and anterior["variacao_pct"] is None and anterior["situacao"] == "SEM_BASE"
-    assert m["mais_vendido"]["anteriores"][0]["valor"] is None
 
 
-def test_mais_vendido_por_quantidade_somada_no_recorte_com_desempate_estavel():
-    docs = {
-        date(2026, 11, 1): _dia("100.00", 3, [("X-Bacon", 3, "60.00"), ("Suco", 2, "10.00")]),
-        date(2026, 11, 2): _dia("100.00", 3, [("Suco", 2, "10.00"), ("X-Bacon", 1, "20.00")]),
-        date(2026, 10, 1): _dia("50.00", 2, [("Pastel", 4, "40.00"), ("Coxinha", 4, "40.00")]),  # empate total: ordem alfabética
-        date(2026, 10, 5): _dia("999.00", 9, [("Fora do recorte", 99, "9.00")]),
-    }
-    _, m = _comparar(docs, date(2026, 11, 2))
-    assert m["mais_vendido"]["atual"] == {"produto": "X-Bacon", "quantidade": 4}
-    assert m["mais_vendido"]["anteriores"][0]["valor"] == {"produto": "Coxinha", "quantidade": 4}
+def test_projecao_estica_o_ritmo_dos_dias_completos_e_compara_com_o_mes_anterior_inteiro():
+    # Hoje é dia 11: 10 dias completos, R$ 1.000 vendidos => ritmo R$ 100/dia => novembro (30 dias) projeta R$ 3.000.
+    docs = {date(2026, 11, d): _dia("100.00", 2) for d in range(1, 11)}
+    docs[date(2026, 11, 11)] = _dia("5.00", 1)  # hoje, incompleto: fica fora do ritmo
+    docs.update({date(2026, 10, d): _dia("100.00", 2) for d in range(1, 32)})  # outubro inteiro: R$ 3.100
+    _, m = _comparar(docs, date(2026, 11, 11))
+    proj = m["projecao"]
+    assert proj["atual"] == "3000.00" and proj["por_dia"] == "100.00"
+    assert proj["anteriores"][0] == {"mes": "2026-10", "valor": "3100.00", "variacao_pct": "-3.2", "situacao": "PIOROU"}
 
 
-def test_empate_de_quantidade_vai_a_quem_faturou_mais():
-    docs = {date(2026, 11, 1): _dia("100.00", 2, [("Barato", 5, "10.00"), ("Caro", 5, "90.00")])}
+def test_projecao_no_dia_1_nao_existe():
+    docs = {date(2026, 11, 1): _dia("100.00", 1), date(2026, 10, 1): _dia("100.00", 1)}
     _, m = _comparar(docs, date(2026, 11, 1))
-    assert m["mais_vendido"]["atual"]["produto"] == "Caro"
+    assert m["projecao"]["atual"] is None
+    assert m["projecao"]["anteriores"][0]["variacao_pct"] is None
+
+
+def test_projecao_conta_dia_sem_venda_dos_dois_lados():
+    # Loja fecha às segundas: novembro vendeu 100 em cada dia de funcionamento (6 dos 7 primeiros dias),
+    # e o mês anterior seguiu o mesmo ritmo; a projeção tem de cair perto do total anterior, não acima.
+    from datetime import timedelta as td
+
+    def mes_com_segunda_fechada(ano, mes, ate):
+        d, out = date(ano, mes, 1), {}
+        while d.month == mes and d.day <= ate:
+            if d.weekday() != 0:
+                out[d] = _dia("100.00", 2)
+            d += td(days=1)
+        return out
+
+    docs = {**mes_com_segunda_fechada(2026, 11, 14), **mes_com_segunda_fechada(2026, 10, 31)}
+    _, m = _comparar(docs, date(2026, 11, 15))
+    pct = Decimal(m["projecao"]["anteriores"][0]["variacao_pct"])
+    assert abs(pct) < 10
 
 
 def test_consumo_do_mes_traz_assinatura_e_situacao():

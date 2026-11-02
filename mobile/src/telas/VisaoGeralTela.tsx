@@ -31,7 +31,6 @@ import { FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import {
   ComparativoDoMes,
   MetricaDoComparativo,
-  ProdutoLider,
   EstadoDasMetricas,
   MetricaDoConsultor,
   MetricasDoDia,
@@ -174,7 +173,7 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
 
 const ROTULO_DO_COMPARATIVO: Record<string, string> = {
   faturamento: 'Vendas',
-  mais_vendido: 'Mais vendido',
+  projecao: 'Projeção',
   ticket_medio: 'Ticket médio',
 };
 
@@ -203,15 +202,13 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
   );
 }
 
-const textoDoLider = (l: ProdutoLider | null) => (l === null ? '—' : `${l.produto} (${l.quantidade})`);
-
 /**
  * As três métricas numa GRADE: uma coluna fixa com os meses à esquerda e uma coluna por métrica.
  * Cada linha é um mês, então tudo alinha por construção (antes, cada métrica era uma caixa
  * própria, e o produto de duas linhas desalinhava as porcentagens ao lado).
  */
 function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
-  const [vendas, lider, ticket] = ['faturamento', 'mais_vendido', 'ticket_medio'].map((id) => c.metricas.find((m) => m.id === id));
+  const [vendas, lider, ticket] = ['faturamento', 'projecao', 'ticket_medio'].map((id) => c.metricas.find((m) => m.id === id));
   const colunas = [vendas, lider, ticket].filter((m): m is MetricaDoComparativo => m !== undefined);
   const meses = (colunas[0]?.anteriores ?? []).map((a) => a.mes);
   return (
@@ -228,18 +225,10 @@ function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
         <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesAceso]}>{mesCurto(c.mes)}</Text>
         {colunas.map((m) => (
           <View key={m.id} style={estilos.celula}>
-            {m.id === 'mais_vendido' ? (
-              <>
-                <Text style={estilos.mesLider} numberOfLines={2}>
-                  {m.atual === null ? '—' : m.atual.produto}
-                </Text>
-                {m.atual ? <Text style={estilos.mesLiderQtd}>{`${m.atual.quantidade} un.`}</Text> : null}
-              </>
-            ) : (
-              <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
-                {m.atual === null ? '—' : formatarReais(String(m.atual))}
-              </Text>
-            )}
+            <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
+              {m.atual === null ? '—' : formatarReais(String(m.atual))}
+            </Text>
+            {m.id === 'projecao' && m.porDia != null ? <Text style={estilos.mesLiderQtd}>{`${formatarReais(String(m.porDia))}/dia`}</Text> : null}
           </View>
         ))}
       </View>
@@ -248,18 +237,8 @@ function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
           <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(mes)}</Text>
           {colunas.map((m) => {
             const a = m.anteriores[linha];
-            if (m.id === 'mais_vendido') {
-              const l = (a as { valor: ProdutoLider | null }).valor;
-              return (
-                <View key={m.id} style={estilos.celula}>
-                  <Text style={estilos.mesValorAnterior} numberOfLines={2} accessibilityLabel={`${mesCurto(mes)}: ${textoDoLider(l)}`}>
-                    {l === null ? '—' : `${l.produto} · ${l.quantidade} un.`}
-                  </Text>
-                </View>
-              );
-            }
-            const v = variacaoEmTexto((a as { variacaoPct: string | null }).variacaoPct);
-            const situacao = (a as { situacao: string }).situacao;
+            const v = variacaoEmTexto(a.variacaoPct);
+            const situacao = a.situacao;
             // Sem faixa de tolerância (decisão do dono): acima de zero verde e seta para cima, abaixo vermelho e seta para baixo.
             const cor = situacao === 'MELHOROU' ? cores.sucesso : situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
             return (
@@ -531,7 +510,6 @@ const estilos = StyleSheet.create({
   mesMesApagado: { color: cores.textoFraquissimo },
   mesMesAceso: { color: '#FFFFFF' },
   mesValorAnterior: { color: cores.textoFraco, fontSize: 11, fontWeight: '700' },
-  mesLider: { color: cores.texto, fontSize: 14, fontWeight: '800' },
   mesLiderQtd: { color: cores.textoFraco, fontSize: 12, fontWeight: '800', marginBottom: 2 },
 
 

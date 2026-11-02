@@ -8,8 +8,14 @@ dias 1 a 15 de cada um dos 3 meses anteriores, mês a mês (sem média). Mês in
 mês pela metade pareceria queda todo dia 1. O recorte pode ter 1 dia, 3, 7, 15: quem
 decide é o calendário.
 
-Três métricas (decisão do Vitor, 2026-11-02): **Vendas** (valor vendido), **Produto mais
-vendido** (só o nome e a quantidade de cada mês, sem %) e **Ticket médio**.
+Três métricas (decisão do Vitor, 2026-11-02): **Vendas** (valor vendido), **Projeção** e
+**Ticket médio**.
+
+**A projeção** responde "no ritmo de agora, este mês termina melhor ou pior que o anterior?".
+Ritmo = valor vendido nos dias JÁ COMPLETOS do mês (hoje fica de fora: de manhã o dia de hoje
+está vazio e puxaria o ritmo para baixo) dividido por esses dias; projeção = ritmo x dias do
+mês. Compara-se com o TOTAL do mês anterior inteiro. Dias sem venda (a loja fecha às
+segundas) contam no ritmo e nos meses anteriores igualmente, então a comparação é justa.
 
 **A variação** é (mês corrente - mês anterior) / mês anterior, em %. Sem faixa de
 tolerância, por decisão do dono: acima de zero melhorou, abaixo piorou, exatamente zero é
@@ -44,36 +50,33 @@ def _meses_atras(mes: date, n: int) -> date:
 
 
 def _somar(docs: dict[date, dict], mes: date, ate_dia: int) -> dict:
-    """Os dias 1..`ate_dia` do mês: valor vendido, vendas, ticket médio e o produto líder."""
+    """Os dias 1..`ate_dia` do mês: valor vendido, vendas e ticket médio."""
     ultimo = min(ate_dia, calendar.monthrange(mes.year, mes.month)[1])
     faturamento, vendas = ZERO, 0
-    produtos: dict[str, tuple[int, Decimal]] = {}
     for dia in range(1, ultimo + 1):
         doc = docs.get(date(mes.year, mes.month, dia))
         if doc is None:
             continue
         faturamento += Decimal(str(doc["faturamento"]))
         vendas += doc["vendas_fechadas"]
-        for linha in doc.get("por_produto") or []:
-            quantidade, valor = produtos.get(linha["produto"], (0, ZERO))
-            produtos[linha["produto"]] = (quantidade + int(linha["quantidade"]), valor + Decimal(str(linha["faturamento"])))
     if vendas == 0:
         # Mês sem venda no recorte: sem base, e não "R$ 0,00" para comparar.
-        return {"faturamento": None, "ticket_medio": None, "mais_vendido": None}
-    return {
-        "faturamento": faturamento,
-        "ticket_medio": faturamento / vendas,
-        "mais_vendido": _lider(produtos),
-    }
+        return {"faturamento": None, "ticket_medio": None}
+    return {"faturamento": faturamento, "ticket_medio": faturamento / vendas}
 
 
-def _lider(produtos: dict[str, tuple[int, Decimal]]) -> dict | None:
-    """O produto mais vendido por QUANTIDADE; empate vai a quem faturou mais, depois à ordem alfabética
-    (determinístico: o card não pode trocar de nome entre duas atualizações)."""
-    if not produtos:
-        return None
-    nome, (quantidade, _) = min(produtos.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0]))
-    return {"produto": nome, "quantidade": quantidade}
+def _projecao(docs: dict[date, dict], corrente: date, hoje: date) -> tuple[Decimal | None, Decimal | None]:
+    """(projeção do mês, ritmo por dia): o ritmo dos dias completos, esticado até o fim do mês.
+
+    Dia 1 não tem dia completo, então não há projeção (`None`)."""
+    completos = hoje.day - 1
+    if completos < 1:
+        return None, None
+    vendido = _somar(docs, corrente, completos)["faturamento"]
+    if vendido is None:
+        return None, None
+    ritmo = vendido / completos
+    return ritmo * calendar.monthrange(corrente.year, corrente.month)[1], ritmo
 
 
 def _situacao(pct: str | None) -> str:
@@ -91,26 +94,34 @@ def montar_comparativo(docs: dict[date, dict], hoje: date, gerado_em: datetime) 
     somas = {m: _somar(docs, m, hoje.day) for m in meses}
     atual = somas[corrente]
 
-    metricas = []
-    for id_ in ("faturamento", "mais_vendido", "ticket_medio"):
-        if id_ == "mais_vendido":
-            metricas.append(
-                {
-                    "id": id_,
-                    "unidade": "PRODUTO",
-                    "atual": atual[id_],
-                    "anteriores": [{"mes": f"{m.year}-{m.month:02d}", "valor": somas[m][id_]} for m in meses[1:]],
-                }
-            )
-            continue
-        anteriores = []
-        for m in meses[1:]:
-            antes = somas[m][id_]
-            pct = variacao_percentual(atual[id_], antes)
-            anteriores.append(
-                {"mes": f"{m.year}-{m.month:02d}", "valor": _formatar(antes, REAIS), "variacao_pct": pct, "situacao": _situacao(pct)}
-            )
-        metricas.append({"id": id_, "unidade": REAIS, "atual": _formatar(atual[id_], REAIS), "anteriores": anteriores})
+    projecao, ritmo = _projecao(docs, corrente, hoje)
+
+    def linha(m: date, antes, depois) -> dict:
+        pct = variacao_percentual(depois, antes)
+        return {"mes": f"{m.year}-{m.month:02d}", "valor": _formatar(antes, REAIS), "variacao_pct": pct, "situacao": _situacao(pct)}
+
+    metricas = [
+        {
+            "id": "faturamento",
+            "unidade": REAIS,
+            "atual": _formatar(atual["faturamento"], REAIS),
+            "anteriores": [linha(m, somas[m]["faturamento"], atual["faturamento"]) for m in meses[1:]],
+        },
+        {
+            "id": "projecao",
+            "unidade": REAIS,
+            "atual": _formatar(projecao, REAIS),
+            "por_dia": _formatar(ritmo, REAIS),
+            # Contra o TOTAL do mês anterior inteiro (31 como teto: `_somar` limita ao tamanho do mês).
+            "anteriores": [linha(m, _somar(docs, m, 31)["faturamento"], projecao) for m in meses[1:]],
+        },
+        {
+            "id": "ticket_medio",
+            "unidade": REAIS,
+            "atual": _formatar(atual["ticket_medio"], REAIS),
+            "anteriores": [linha(m, somas[m]["ticket_medio"], atual["ticket_medio"]) for m in meses[1:]],
+        },
+    ]
 
     return {
         "tipo": "COMPARATIVO",

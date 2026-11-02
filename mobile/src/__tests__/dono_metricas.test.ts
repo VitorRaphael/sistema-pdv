@@ -175,10 +175,11 @@ describe('lerComparativo', () => {
       },
       { id: 'desconhecida', unidade: 'QTD', atual: 1, anteriores: [] },
       {
-        id: 'mais_vendido',
-        unidade: 'PRODUTO',
-        atual: { produto: 'X-Bacon', quantidade: 4 },
-        anteriores: [{ mes: '2026-10', valor: { produto: 'Pastel', quantidade: 7 } }, { mes: '2026-09', valor: null }],
+        id: 'projecao',
+        unidade: 'REAIS',
+        atual: '3000.00',
+        por_dia: '100.00',
+        anteriores: [{ mes: '2026-10', valor: '3100.00', variacao_pct: '-3.2', situacao: 'PIOROU' }],
       },
     ],
   };
@@ -188,16 +189,15 @@ describe('lerComparativo', () => {
     expect(c?.ateDia).toBe(15);
     expect(c?.metricas).toHaveLength(2);
     const fat = c?.metricas[0];
-    if (fat?.id !== 'faturamento') throw new Error('esperava Vendas');
+    if (!fat) throw new Error('esperava Vendas');
     expect(fat.anteriores[0]).toMatchObject({ mes: '2026-10', variacaoPct: '+50.0', situacao: 'MELHOROU' });
     expect(fat.anteriores[1].situacao).toBe('SEM_BASE');
   });
 
-  it('o produto mais vendido vem com nome e quantidade de cada mês, sem porcentagem', () => {
-    const lider = lerComparativo(bruto)?.metricas[1];
-    if (lider?.id !== 'mais_vendido') throw new Error('esperava o mais vendido');
-    expect(lider.atual).toEqual({ produto: 'X-Bacon', quantidade: 4 });
-    expect(lider.anteriores).toEqual([{ mes: '2026-10', valor: { produto: 'Pastel', quantidade: 7 } }, { mes: '2026-09', valor: null }]);
+  it('a projeção traz o total projetado, o ritmo por dia e o total de cada mês fechado', () => {
+    const proj = lerComparativo(bruto)?.metricas[1];
+    expect(proj).toMatchObject({ id: 'projecao', atual: '3000.00', porDia: '100.00' });
+    expect(proj?.anteriores[0]).toMatchObject({ mes: '2026-10', valor: '3100.00', variacaoPct: '-3.2', situacao: 'PIOROU' });
   });
 
   it('sem mês ou sem lista de métricas é null', () => {

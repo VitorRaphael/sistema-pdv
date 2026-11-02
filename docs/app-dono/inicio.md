@@ -13,30 +13,38 @@ A **engrenagem** (última aba da barra de baixo, "Ajustes") abre a conta e as co
 ## O card "Visão Geral"
 
 ### Para que serve
-Dizer, de relance, **como o mês atual está indo** comparado com os 3 meses anteriores, no mesmo ponto do mês.
+Dizer, de relance, **como o mês atual está indo** e **como ele deve terminar** comparado com os 3 meses anteriores.
 
 ### O que aparece
 - No topo: o título **Visão Geral** e, à direita, **o mês e o dia em que estamos** ("Novembro 2/30") com uma barrinha que mostra quanto do mês já passou.
 - Embaixo, uma pequena tabela. À esquerda ficam os meses (o mês atual em branco, os anteriores apagados) e, à direita, uma coluna para cada métrica. Cada linha é um mês, então tudo fica alinhado:
   - **Vendas**: quanto a loja vendeu no mês até hoje.
-  - **Mais vendido**: o produto que mais saiu no mês até hoje, com a quantidade.
+  - **Projeção**: quanto o mês deve fechar se o ritmo de agora continuar (com o ritmo por dia embaixo, por exemplo "R$ 100,00/dia").
   - **Ticket médio**: quanto cada venda rendeu, em média, no mês até hoje.
-- Abaixo da linha do mês atual, uma linha para cada um dos 3 meses anteriores (por exemplo Out, Set, Ago):
-  - Em **Vendas** e **Ticket médio**, a linha mostra **a porcentagem** de quanto o mês atual está acima ou abaixo daquele mês, com uma seta: **seta para cima verde** se está acima, **seta para baixo vermelha** se está abaixo. Sem margem: qualquer diferença, por pequena que seja, ganha cor.
-  - Em **Mais vendido**, a linha mostra o produto líder daquele mês e a quantidade, sem porcentagem.
+- Abaixo da linha do mês atual, uma linha para cada um dos 3 meses anteriores (por exemplo Out, Set, Ago), com **a porcentagem** de quanto o mês atual está acima ou abaixo daquele mês: **seta para cima verde** se está acima, **seta para baixo vermelha** se está abaixo. Sem margem: qualquer diferença, por pequena que seja, ganha cor.
 
 ### Como é calculado (com um exemplo)
-O mês atual é comparado com os **mesmos dias** de cada mês anterior. Se hoje é dia 2 de novembro, o app olha só os dias 1 e 2 de novembro, e os dias 1 e 2 de outubro, de setembro e de agosto. Nunca mês inteiro contra mês pela metade.
+**Vendas e Ticket médio** comparam o mês atual com os **mesmos dias** de cada mês anterior. Se hoje é dia 2 de novembro, o app olha só os dias 1 e 2 de novembro, e os dias 1 e 2 de outubro, de setembro e de agosto. Nunca mês inteiro contra mês pela metade.
 
 Exemplo: nos dias 1 e 2 de novembro a loja vendeu R$ 120. Nos dias 1 e 2 de outubro tinha vendido R$ 180.
 - Variação = (120 − 180) ÷ 180 = −33,3%. Aparece **▼ 33,3%** em vermelho na linha de Out.
 - Se tivesse vendido R$ 90 em outubro, seria (120 − 90) ÷ 90 = +33,3%: **▲ 33,3%** em verde.
 
-O **ticket médio** é o valor vendido dividido pelo número de vendas do mesmo período. As vendas canceladas não entram em nenhuma das contas. O **mais vendido** é o produto com mais unidades vendidas no período; em empate, vence quem faturou mais; persistindo o empate, a ordem alfabética (para o nome não ficar trocando).
+O **ticket médio** é o valor vendido dividido pelo número de vendas do mesmo período. As vendas canceladas não entram em nenhuma das contas.
+
+**A Projeção** estima como o mês termina e compara com o **total do mês anterior inteiro**:
+1. Pega o que foi vendido nos **dias já completos** do mês (o dia de hoje fica de fora, porque de manhã ele ainda está vazio e puxaria o ritmo para baixo).
+2. Divide pelo número desses dias: é o **ritmo por dia**.
+3. Multiplica pelos dias do mês: é a **projeção**.
+4. Compara a projeção com o que cada mês anterior vendeu no total.
+
+Exemplo: dia 11 de novembro, 10 dias completos e R$ 1.000 vendidos → ritmo de R$ 100/dia → projeção de R$ 3.000 (novembro tem 30 dias). Outubro fechou em R$ 3.100 → (3.000 − 3.100) ÷ 3.100 = **▼ 3,2%** em vermelho: nesse ritmo, novembro termina um pouco abaixo de outubro.
+Os dias em que a loja fecha (segunda-feira) entram na conta dos dois lados, então a comparação é justa.
 
 ### Regras e casos especiais
 - **Mês sem venda naquele período**: aparece "—" no lugar da porcentagem (não existe "0%" nem "infinito").
-- **Poucos dias de mês** (1, 2, 3 dias): a porcentagem aparece mesmo assim, como o dono pediu, mas oscila bastante. Num fim de semana forte contra um mês que começou numa segunda-feira (a loja fecha às segundas), a diferença pode ser grande sem que nada tenha mudado de verdade. Esse é o custo de manter o card simples.
+- **Dia 1 do mês**: ainda não há dia completo, então a Projeção mostra "—".
+- **Poucos dias de mês**: a porcentagem aparece mesmo assim, como o dono pediu, mas oscila bastante. A projeção de poucos dias é especialmente instável: um fim de semana forte no começo do mês estica o ritmo para o mês todo.
 - Se a diferença é exatamente zero, a linha fica cinza.
 
 ### De onde vêm os números
