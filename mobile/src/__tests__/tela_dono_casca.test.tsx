@@ -159,7 +159,9 @@ describe('Visão geral', () => {
   it('o topo diz o nome da loja que o PDV publicou', async () => {
     await montar();
     expect(screen.getByText('Scooby Lanches')).toBeTruthy();
-    expect(screen.getByText('SL')).toBeTruthy();
+    expect(screen.queryByText('SL')).toBeNull(); // o círculo de iniciais saiu: a engrenagem é a última aba
+    const abas = screen.getAllByRole('tab').map((a) => a.props.accessibilityLabel);
+    expect(abas[abas.length - 1]).toBe('Ajustes');
   });
 
   it('sem nome cadastrado no PDV, o topo mostra o código da loja', async () => {
@@ -229,7 +231,7 @@ describe('a barra de abas', () => {
 
   it('Mais mostra quem vendeu quanto na ordem do PDV, o pico e a conta', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('button', { name: 'Conta e configurações' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Ajustes' }));
     const nomes = screen.getAllByText(/^(Ana|Bruno)$/).map((n) => n.props.children);
     expect(nomes).toEqual(['Ana', 'Bruno']);
     expect(screen.getByText('loja@exemplo.com')).toBeTruthy();
@@ -241,7 +243,7 @@ describe('a barra de abas', () => {
 describe('o que não está nas imagens continua alcançável', () => {
   it('Conta → Consumo em aberto leva à aba Funcionários, com a aba Equipe acesa', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('button', { name: 'Conta e configurações' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Ajustes' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Consumo da equipe em aberto' }));
     expect(screen.getByText('Consumo, equipe e quem vendeu quanto')).toBeTruthy();
     const equipe = screen.getByRole('tab', { name: 'Equipe' });

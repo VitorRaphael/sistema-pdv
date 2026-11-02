@@ -137,6 +137,24 @@ def _importar_cardapio_real(pasta: Path) -> None:
     print(f"  cardápio real importado: {n} produtos, {copiadas} fotos copiadas.")
 
 
+NOME_DA_LOJA_DE_TESTE = "Scooby Lanches"
+
+
+def _nomear_a_loja() -> None:
+    """Dá nome à loja de teste, SE ainda não tem: o app do dono mostra esse nome no topo.
+
+    Sem isto o espelho publica `loja: null` e o app cai no código do restaurante ("dev").
+    Nunca sobrescreve um nome já cadastrado pela tela.
+    """
+    from gestor_comercial.repository.unit_of_work import UnitOfWork
+
+    with UnitOfWork() as uow:
+        config = uow.loja_config.obter()
+        if config is not None and not (config.nome_loja or "").strip():
+            config.nome_loja = NOME_DA_LOJA_DE_TESTE
+            uow.commit()
+
+
 def _ja_tem_vendas() -> bool:
     from sqlalchemy import func, select
 
@@ -462,6 +480,7 @@ def main() -> int:
     print(f"Pasta de teste: {pasta}")
     print("1/4 Subindo o banco (provisionar, migrar, semear)…")
     _subir_o_banco()
+    _nomear_a_loja()
     if a.cardapio_real:
         if _ja_tem_vendas():
             raise SystemExit("--cardapio-real só vale num banco SEM vendas: use junto com --recriar.")

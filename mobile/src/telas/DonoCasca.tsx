@@ -2,7 +2,7 @@
  * A casca do app do dono (layout de 2026-11-01, imagem `grid.png`): o conteúdo e a barra de abas
  * flutuante embaixo — Início, Caixa, Vendas, Produtos, Equipe, Desempenho e a engrenagem (Ajustes,
  * conta e configurações), com a aba acesa numa pílula amarela. O nome da loja NÃO é mais um
- * cabeçalho fixo: é o `TituloDaLoja`, o primeiro item da rolagem de cada tela (2026-11-02).
+ * cabeçalho fixo: é o `TituloDaLoja`, o primeiro item da rolagem do Início, e só dele (2026-11-02).
  *
  * A navegação é um estado aqui, no mesmo espírito do `App.tsx` (sem Expo
  * Router; ver `mobile/AGENTS.md`). Pessoas e Horários não estão na barra: são

@@ -24,9 +24,9 @@ export const LojaContexto = createContext<string>('');
 const PROFUNDIDADE = [1, 2, 3, 4];
 
 /**
- * O título da loja no topo de cada tela principal: centralizado, sem caixa, em dourado com
+ * O título da loja, só no topo do Início: centralizado, sem caixa, em dourado com
  * volume (extrusão feita de cópias deslocadas do mesmo texto, porque o React Native só tem UMA
- * sombra de texto). Fica DENTRO da rolagem de cada tela: ao descer, sobe junto e libera o espaço.
+ * sombra de texto). Fica DENTRO da rolagem da tela: ao descer, sobe junto e libera o espaço.
  */
 export function TituloDaLoja() {
   const loja = useContext(LojaContexto);

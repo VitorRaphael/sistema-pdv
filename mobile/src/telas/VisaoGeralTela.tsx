@@ -53,7 +53,7 @@ import {
   ErroDeLeitura,
   LinhaDaLista,
   Secao,
-  TituloDaTela,
+  TituloDaLoja, TituloDaTela,
   TopoDoCartao,
   VerMais,
   textos,
@@ -92,6 +92,7 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
       contentContainerStyle={estilos.rolagem}
       refreshControl={<RefreshControl refreshing={carregando} onRefresh={aoRecarregar} tintColor={cores.destaque} />}
     >
+      <TituloDaLoja />
       <TituloDaTela
         titulo="Visão geral"
         apoio={ultima ? `Última atualização: ${ultima}` : carregando ? 'Atualizando…' : 'Ainda sem atualização da loja'}

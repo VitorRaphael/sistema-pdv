@@ -116,7 +116,7 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   },
 ] as const;
 
-/** As abas da barra de baixo. "mais" não é ferramenta: é a gaveta do resto. */
+/** As abas da barra de baixo. "mais" não é ferramenta: é a gaveta do resto (conta e configurações), a engrenagem no fim da barra. */
 export type IdDaAba = 'inicio' | 'caixa' | 'vendas' | 'produtos' | 'funcionarios' | 'desempenho' | 'mais';
 
 export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeDoIcone }[] = [
@@ -126,6 +126,7 @@ export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeD
   { id: 'produtos', rotulo: 'Produtos', icone: 'produtos' },
   { id: 'funcionarios', rotulo: 'Equipe', icone: 'pessoas' },
   { id: 'desempenho', rotulo: 'Desempenho', icone: 'desempenho' },
+  { id: 'mais', rotulo: 'Ajustes', icone: 'engrenagem' },
 ];
 
 /** As ferramentas que a barra não mostra e que "Mais" lista. */

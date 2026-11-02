@@ -18,8 +18,8 @@ describe('menu do dono', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('a barra tem seis abas: Início, Caixa, Vendas, Produtos, Equipe e Desempenho', () => {
-    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho']);
+  test('a barra tem sete abas: as seis ferramentas e a engrenagem (Ajustes) por último', () => {
+    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho', 'mais']);
   });
 
   test('toda ferramenta é alcançável: ou está na barra, ou está em "Mais"', () => {

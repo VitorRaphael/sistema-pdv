@@ -57,3 +57,8 @@ Conferência e exportação: `tools/exportar_fotos_cardapio.py` (182/182 com fot
 ## 2026-11-02 — tema escuro e barra flutuante
 
 O tema claro de 2026-11-01 foi trocado pelo escuro das novas referências, só em `dono/tema.ts` (fundo #0F111A, cartões #1C1F2E, acento #FACC15). Barra de abas em pílula flutuante: aba ativa amarela com ícone e rótulo, inativas só ícone. As 6 abas foram mantidas (o desenho mostra 5; decisão de produto pendente). Sem mudança de contrato nem de regra. Pendente: conferência visual no Expo Go.
+
+## Ajuste de 2026-11-02: título da loja e engrenagem
+- A pílula fixa com o nome da loja (e o círculo de iniciais) saiu. O nome virou o `TituloDaLoja` (dourado, com volume), centralizado, primeiro item da rolagem do **Início** e só dele.
+- A conta e as configurações abrem pela **engrenagem**, última aba da barra (rótulo "Ajustes"); a antiga tela "Mais" passou a se chamar "Ajustes".
+- `tools/ambiente_de_teste.py` grava o nome "Scooby Lanches" na loja de teste quando está vazio, para o app não cair no código `dev`. Só um PDV por vez: o de teste (restaurante `dev`) é o que espelha para a nuvem.

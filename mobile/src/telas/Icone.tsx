@@ -18,6 +18,7 @@ export type NomeDoIcone =
   | 'vendas'
   | 'produtos'
   | 'mais'
+  | 'engrenagem'
   | 'pessoas'
   | 'horarios'
   | 'atualizar'
@@ -97,6 +98,16 @@ function desenho(nome: NomeDoIcone, t: Traco) {
           <Rect {...t} x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
           <Rect {...t} x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
           <Rect {...t} x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+        </>
+      );
+    case 'engrenagem':
+      return (
+        <>
+          <Circle {...t} cx="12" cy="12" r="3" />
+          <Path
+            {...t}
+            d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.9-1.5-1.9-3.3-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.2 2.6h-3.8l-.3 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-1.9 3.3 1.9 1.5a7.6 7.6 0 0 0 0 3l-1.9 1.5 1.9 3.3 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.3 2.5h3.8l.3-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 1.9-3.3z"
+          />
         </>
       );
     case 'pessoas':

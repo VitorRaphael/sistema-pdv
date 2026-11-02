@@ -51,7 +51,7 @@ export function MaisTela({ metricas, email, aoAbrirPessoas, aoAbrirHorarios, aoS
 
   return (
     <ScrollView contentContainerStyle={estilos.rolagem}>
-      <TituloDaTela titulo="Mais" apoio="Equipe, horários e conta" />
+      <TituloDaTela titulo="Ajustes" apoio="Equipe, horários e conta" />
       {metricas.nome === 'carregando' ? <Carregando /> : null}
       {metricas.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o resumo" mensagem={metricas.mensagem} /> : null}
 
