@@ -207,6 +207,14 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
  * Cada linha é um mês, então tudo alinha por construção (antes, cada métrica era uma caixa
  * própria, e o produto de duas linhas desalinhava as porcentagens ao lado).
  */
+/** R$ do card: a partir de dez mil vira "R$ 43,4 mil", senão o valor não cabe na coluna e o card fica apertado. */
+function reaisDoCard(valor: string | number | null): string {
+  if (valor === null) return '—';
+  const numero = Number(valor);
+  if (!Number.isFinite(numero) || Math.abs(numero) < 10000) return formatarReais(String(valor));
+  return `R$ ${(numero / 1000).toFixed(1).replace('.', ',')} mil`;
+}
+
 function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
   const [vendas, lider, ticket] = ['faturamento', 'projecao', 'ticket_medio'].map((id) => c.metricas.find((m) => m.id === id));
   const colunas = [vendas, lider, ticket].filter((m): m is MetricaDoComparativo => m !== undefined);
@@ -216,7 +224,7 @@ function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
       <View style={estilos.celulaLinha}>
         <View style={estilos.colunaDoMes} />
         {colunas.map((m) => (
-          <Text key={m.id} style={[estilos.celula, estilos.mesRotulo]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          <Text key={m.id} style={[estilos.celula, estilos.mesRotulo, estilos.centro]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {ROTULO_DO_COMPARATIVO[m.id] ?? m.id}
           </Text>
         ))}
@@ -224,11 +232,11 @@ function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
       <View style={[estilos.celulaLinha, estilos.linhaAtual]}>
         <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesAceso]}>{mesCurto(c.mes)}</Text>
         {colunas.map((m) => (
-          <View key={m.id} style={estilos.celula}>
-            <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
-              {m.atual === null ? '—' : formatarReais(String(m.atual))}
+          <View key={m.id} style={[estilos.celula, estilos.centro]}>
+            <Text style={[estilos.mesValor, estilos.centro]} numberOfLines={1} adjustsFontSizeToFit>
+              {reaisDoCard(m.atual)}
             </Text>
-            {m.id === 'projecao' && m.porDia != null ? <Text style={estilos.mesLiderQtd}>{`${formatarReais(String(m.porDia))}/dia`}</Text> : null}
+            {m.id === 'projecao' && m.porDia != null ? <Text style={[estilos.mesLiderQtd, estilos.centro]}>{`${formatarReais(String(m.porDia))}/dia`}</Text> : <Text style={[estilos.mesLiderQtd, estilos.centro]}> </Text>}
           </View>
         ))}
       </View>
@@ -242,8 +250,8 @@ function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
             // Sem faixa de tolerância (decisão do dono): acima de zero verde e seta para cima, abaixo vermelho e seta para baixo.
             const cor = situacao === 'MELHOROU' ? cores.sucesso : situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
             return (
-              <View key={m.id} style={estilos.celula}>
-                <Text style={[estilos.variacao, { color: cor }]}>{v ? `${v.sinal} ${v.numero}%` : '—'}</Text>
+              <View key={m.id} style={[estilos.celula, estilos.centro]}>
+                <Text style={[estilos.mesVariacao, { color: cor }]}>{v ? `${v.sinal} ${v.numero}%` : '—'}</Text>
               </View>
             );
           })}
@@ -490,7 +498,7 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  mesCartao: { backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, borderRadius: 20, padding: 16, gap: 14 },
+  mesCartao: { backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, borderRadius: 20, paddingVertical: 20, paddingHorizontal: 16, gap: 18 },
   mesTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
   mesTitulo: { color: cores.texto, fontSize: 24, fontWeight: '900', letterSpacing: -0.4 },
   mesAndamento: { alignItems: 'flex-end', gap: 5, minWidth: 96 },
@@ -498,15 +506,16 @@ const estilos = StyleSheet.create({
   mesAndamentoDias: { color: cores.textoFraco, fontWeight: '800' },
   mesBarraTrilho: { alignSelf: 'stretch', height: 5, borderRadius: 3, backgroundColor: cores.trilho, overflow: 'hidden' },
   mesBarra: { height: 5, borderRadius: 3, backgroundColor: cores.acento },
-  grade3: { backgroundColor: cores.superficie2, borderRadius: 14, paddingVertical: 6, paddingHorizontal: 10 },
-  celulaLinha: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  colunaDoMes: { width: 34 },
+  grade3: { gap: 2 },
+  centro: { textAlign: 'center', alignItems: 'center' },
+  celulaLinha: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  colunaDoMes: { width: 30 },
   celula: { flex: 1, justifyContent: 'center', minWidth: 0 },
-  linhaAtual: { minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: cores.borda, paddingBottom: 4, marginBottom: 2 },
-  linhaDoMes: { minHeight: 34 },
-  mesRotulo: { color: cores.texto, fontSize: 14, fontWeight: '800' },
-  mesValor: { color: cores.texto, fontSize: 17, fontWeight: '800', marginBottom: 2 },
-  mesMes: { fontSize: 12, fontWeight: '800' },
+  linhaAtual: { minHeight: 64, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: cores.borda, marginTop: 8, marginBottom: 4, paddingVertical: 8 },
+  linhaDoMes: { minHeight: 40 },
+  mesRotulo: { color: cores.textoFraco, fontSize: 12, fontWeight: '800', letterSpacing: 0.3, textTransform: 'uppercase' },
+  mesValor: { color: cores.texto, fontSize: 16, fontWeight: '800', marginBottom: 2 },
+  mesMes: { fontSize: 13, fontWeight: '800' },
   mesMesApagado: { color: cores.textoFraquissimo },
   mesMesAceso: { color: '#FFFFFF' },
   mesValorAnterior: { color: cores.textoFraco, fontSize: 11, fontWeight: '700' },
@@ -522,6 +531,7 @@ const estilos = StyleSheet.create({
   kpiAntes: { color: cores.textoFraco, fontSize: 11 },
   kpiAntesValor: { color: cores.texto, fontWeight: '600' },
   variacao: { fontSize: 11, fontWeight: '700' },
+  mesVariacao: { fontSize: 13, fontWeight: '800' },
 
   intervalo: {
     flexDirection: 'row',
