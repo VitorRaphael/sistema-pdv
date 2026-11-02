@@ -203,21 +203,20 @@ function MesAteHoje({ c }: { c: ComparativoDoMes }) {
           const rotulo = ROTULO_DO_COMPARATIVO[m.id] ?? m.id;
           return (
             <View key={m.id} style={estilos.mesCaixa} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
-              <Text style={estilos.mesRotulo} numberOfLines={1}>
+              <Text style={estilos.mesRotulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {rotulo}
               </Text>
               <Text style={estilos.mesValor} numberOfLines={1} adjustsFontSizeToFit>
                 {valor}
               </Text>
               <BaseDaMediaLinha base={m.base} />
-              {m.anteriores.slice(0, 3).map((a, posicao) => {
-                // O mês mais recente já fechado fica "aceso" em branco; os mais antigos, apagados.
-                const aceso = posicao === 0;
+              {m.anteriores.slice(0, 3).map((a) => {
+                // Só o mês corrente está "aceso" (o título do card); os meses anteriores, todos apagados.
                 const antes = a.valor === null ? '—' : m.unidade === 'REAIS' ? formatarReais(String(a.valor)) : String(a.valor);
                 return (
                   <View key={a.mes} style={estilos.mesComparacao}>
-                    <Text style={[estilos.mesMes, aceso ? estilos.mesMesAceso : estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
-                    <Text style={[estilos.mesValorAnterior, !aceso && estilos.mesVariacaoApagada]} numberOfLines={1}>
+                    <Text style={[estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(a.mes)}</Text>
+                    <Text style={[estilos.mesValorAnterior, estilos.mesVariacaoApagada]} numberOfLines={1}>
                       {antes}
                     </Text>
                   </View>
@@ -502,11 +501,10 @@ const estilos = StyleSheet.create({
   mesBarraTrilho: { alignSelf: 'stretch', height: 5, borderRadius: 3, backgroundColor: cores.trilho, overflow: 'hidden' },
   mesBarra: { height: 5, borderRadius: 3, backgroundColor: cores.acento },
   mesLinha: { flexDirection: 'row', gap: 8 },
-  mesCaixa: { flex: 1, backgroundColor: cores.superficie2, borderRadius: 14, padding: 10, gap: 4 },
-  mesRotulo: { color: cores.texto, fontSize: 15, fontWeight: '800' },
+  mesCaixa: { flex: 1, backgroundColor: cores.superficie2, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 4 },
+  mesRotulo: { color: cores.texto, fontSize: 14, fontWeight: '800' },
   mesValor: { color: cores.texto, fontSize: 17, fontWeight: '800', marginBottom: 2 },
   mesMes: { fontSize: 12, fontWeight: '800' },
-  mesMesAceso: { color: '#FFFFFF' },
   mesMesApagado: { color: cores.textoFraquissimo },
   mesVariacaoApagada: { opacity: 0.65 },
   mesValorAnterior: { color: cores.textoFraco, fontSize: 12, fontWeight: '800' },
