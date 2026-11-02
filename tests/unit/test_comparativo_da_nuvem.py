@@ -51,19 +51,25 @@ def test_mes_sem_venda_no_recorte_nao_vira_porcentagem():
     assert anterior["valor"] is None and anterior["variacao_pct"] is None and anterior["situacao"] == "SEM_BASE"
 
 
-def test_projecao_estica_o_ritmo_dos_dias_completos_e_compara_com_o_mes_anterior_inteiro():
-    # Hoje é dia 11: 10 dias completos, R$ 1.000 vendidos => ritmo R$ 100/dia => novembro (30 dias) projeta R$ 3.000.
+def test_projecao_estica_o_ritmo_do_dia_1_ate_hoje_e_compara_com_o_mes_anterior_inteiro():
+    # Hoje é dia 10 e conta: 10 dias, R$ 1.000 vendidos => ritmo R$ 100/dia => novembro (30 dias) projeta R$ 3.000.
     docs = {date(2026, 11, d): _dia("100.00", 2) for d in range(1, 11)}
-    docs[date(2026, 11, 11)] = _dia("5.00", 1)  # hoje, incompleto: fica fora do ritmo
     docs.update({date(2026, 10, d): _dia("100.00", 2) for d in range(1, 32)})  # outubro inteiro: R$ 3.100
-    _, m = _comparar(docs, date(2026, 11, 11))
+    _, m = _comparar(docs, date(2026, 11, 10))
     proj = m["projecao"]
     assert proj["atual"] == "3000.00" and proj["por_dia"] == "100.00"
     assert proj["anteriores"][0] == {"mes": "2026-10", "valor": "3100.00", "variacao_pct": "-3.2", "situacao": "PIOROU"}
 
 
-def test_projecao_no_dia_1_nao_existe():
-    docs = {date(2026, 11, 1): _dia("100.00", 1), date(2026, 10, 1): _dia("100.00", 1)}
+def test_projecao_conta_o_dia_de_hoje():
+    docs = {date(2026, 11, 1): _dia("100.00", 1), date(2026, 11, 2): _dia("300.00", 1)}
+    _, m = _comparar(docs, date(2026, 11, 2))
+    assert m["projecao"]["por_dia"] == "200.00"  # (100 + 300) / 2 dias, hoje incluído
+    assert m["projecao"]["atual"] == "6000.00"
+
+
+def test_projecao_sem_venda_no_mes_nao_existe():
+    docs = {date(2026, 10, 1): _dia("100.00", 1)}
     _, m = _comparar(docs, date(2026, 11, 1))
     assert m["projecao"]["atual"] is None
     assert m["projecao"]["anteriores"][0]["variacao_pct"] is None

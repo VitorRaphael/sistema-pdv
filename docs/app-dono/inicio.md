@@ -33,17 +33,18 @@ Exemplo: nos dias 1 e 2 de novembro a loja vendeu R$ 120. Nos dias 1 e 2 de outu
 O **ticket médio** é o valor vendido dividido pelo número de vendas do mesmo período. As vendas canceladas não entram em nenhuma das contas.
 
 **A Projeção** estima como o mês termina e compara com o **total do mês anterior inteiro**:
-1. Pega o que foi vendido nos **dias já completos** do mês (o dia de hoje fica de fora, porque de manhã ele ainda está vazio e puxaria o ritmo para baixo).
-2. Divide pelo número desses dias: é o **ritmo por dia**.
+1. Pega tudo o que foi vendido do **dia 1 até hoje** (o dia de hoje conta).
+2. Divide pelo número de dias decorridos (contando hoje): é o **ritmo por dia**.
 3. Multiplica pelos dias do mês: é a **projeção**.
 4. Compara a projeção com o que cada mês anterior vendeu no total.
 
-Exemplo: dia 11 de novembro, 10 dias completos e R$ 1.000 vendidos → ritmo de R$ 100/dia → projeção de R$ 3.000 (novembro tem 30 dias). Outubro fechou em R$ 3.100 → (3.000 − 3.100) ÷ 3.100 = **▼ 3,2%** em vermelho: nesse ritmo, novembro termina um pouco abaixo de outubro.
+Exemplo: dia 10 de novembro, 10 dias decorridos e R$ 1.000 vendidos → ritmo de R$ 100/dia → projeção de R$ 3.000 (novembro tem 30 dias). Outubro fechou em R$ 3.100 → (3.000 − 3.100) ÷ 3.100 = **▼ 3,2%** em vermelho: nesse ritmo, novembro termina um pouco abaixo de outubro.
 Os dias em que a loja fecha (segunda-feira) entram na conta dos dois lados, então a comparação é justa.
 
 ### Regras e casos especiais
 - **Mês sem venda naquele período**: aparece "—" no lugar da porcentagem (não existe "0%" nem "infinito").
-- **Dia 1 do mês**: ainda não há dia completo, então a Projeção mostra "—".
+- **Sem venda no mês ainda**: a Projeção mostra "—".
+- **Hoje conta**: se você olha de manhã, antes das primeiras vendas do dia, o ritmo fica um pouco para baixo, porque o dia de hoje entra inteiro na divisão.
 - **Poucos dias de mês**: a porcentagem aparece mesmo assim, como o dono pediu, mas oscila bastante. A projeção de poucos dias é especialmente instável: um fim de semana forte no começo do mês estica o ritmo para o mês todo.
 - Se a diferença é exatamente zero, a linha fica cinza.
 

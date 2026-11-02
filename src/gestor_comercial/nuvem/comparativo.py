@@ -12,9 +12,8 @@ Três métricas (decisão do Vitor, 2026-11-02): **Vendas** (valor vendido), **P
 **Ticket médio**.
 
 **A projeção** responde "no ritmo de agora, este mês termina melhor ou pior que o anterior?".
-Ritmo = valor vendido nos dias JÁ COMPLETOS do mês (hoje fica de fora: de manhã o dia de hoje
-está vazio e puxaria o ritmo para baixo) dividido por esses dias; projeção = ritmo x dias do
-mês. Compara-se com o TOTAL do mês anterior inteiro. Dias sem venda (a loja fecha às
+Ritmo = valor vendido do dia 1 até HOJE (hoje conta, por decisão do Vitor) dividido pelo
+número de dias decorridos; projeção = ritmo x dias do mês. Compara-se com o TOTAL do mês anterior inteiro. Dias sem venda (a loja fecha às
 segundas) contam no ritmo e nos meses anteriores igualmente, então a comparação é justa.
 
 **A variação** é (mês corrente - mês anterior) / mês anterior, em %. Sem faixa de
@@ -66,16 +65,12 @@ def _somar(docs: dict[date, dict], mes: date, ate_dia: int) -> dict:
 
 
 def _projecao(docs: dict[date, dict], corrente: date, hoje: date) -> tuple[Decimal | None, Decimal | None]:
-    """(projeção do mês, ritmo por dia): o ritmo dos dias completos, esticado até o fim do mês.
-
-    Dia 1 não tem dia completo, então não há projeção (`None`)."""
-    completos = hoje.day - 1
-    if completos < 1:
-        return None, None
-    vendido = _somar(docs, corrente, completos)["faturamento"]
+    """(projeção do mês, ritmo por dia): o ritmo do dia 1 até hoje, esticado até o fim do mês."""
+    decorridos = hoje.day
+    vendido = _somar(docs, corrente, decorridos)["faturamento"]
     if vendido is None:
         return None, None
-    ritmo = vendido / completos
+    ritmo = vendido / decorridos
     return ritmo * calendar.monthrange(corrente.year, corrente.month)[1], ritmo
 
 
