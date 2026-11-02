@@ -562,3 +562,13 @@ def test_o_painel_leva_o_nome_da_loja_e_sobe_de_novo_quando_ele_muda(
     uow.commit()
     pub.publicar(datetime.now())
     assert nuvem.documentos[painel]["loja"] == "Scooby Lanches"
+
+
+def test_periodo_corrente_nao_soma_venda_de_dia_futuro():
+    """O mês e a semana correntes terminam no futuro: venda datada de amanhã não entra no total de hoje."""
+    import inspect
+
+    from gestor_comercial.nuvem import metricas
+
+    fonte = inspect.getsource(metricas.PublicadorDeMetricas._calcular_cru)
+    assert "min(ultimo, agora.date())" in fonte

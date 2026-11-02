@@ -751,7 +751,9 @@ class PublicadorDeMetricas:
 
     def _calcular_cru(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:
         inicio = datetime.combine(primeiro, time.min)
-        fim = datetime.combine(ultimo + timedelta(days=1), time.min)
+        # Nunca além de HOJE: a semana e o mês correntes terminam no futuro, e venda com data de amanhã
+        # (só existe no ambiente de teste, que simula dias à frente) não pode entrar no total de hoje.
+        fim = datetime.combine(min(ultimo, agora.date()) + timedelta(days=1), time.min)
         comandas = self._uow.session.scalars(
             select(Comanda).where(
                 Comanda.status.in_((StatusComanda.FECHADA, StatusComanda.CANCELADA)),

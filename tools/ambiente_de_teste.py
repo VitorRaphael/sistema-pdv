@@ -179,10 +179,14 @@ _FATOR_SEMANAL = {0: 1.0, 1: 0.7, 2: 0.8, 3: 0.9, 4: 1.3, 5: 1.6, 6: 1.4}
 _FERIADOS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (12, 25)}
 
 
-def _popular(dias: int, semente: int) -> None:
+def _popular(dias: int, semente: int, a_frente: int = 0) -> None:
+    """Gera o histórico. Com `a_frente` > 0 NÃO recria nada: ESTENDE um banco que já existe —
+    completa o último dia e simula `a_frente` dias futuros, com timestamps futuros (ver `--a-frente`)."""
     from sqlalchemy import select
 
     from gestor_comercial.domain.enums import FormaPagamento, PerfilUsuario, TipoMovimento
+    from gestor_comercial.domain.caixa import Caixa
+    from gestor_comercial.domain.comanda import Comanda
     from gestor_comercial.domain.quitacao_consumo import QuitacaoConsumo
     from gestor_comercial.repository.unit_of_work import UnitOfWork
     from gestor_comercial.services.auth_service import AuthService
@@ -211,16 +215,20 @@ def _popular(dias: int, semente: int) -> None:
             "Carla Dias": {"entrou_ha": 20, "presenca": 0.80, "ritmo": "estavel"},  # sem tempo de casa ainda
         }
         garcons = {}
-        for nome in equipe:
-            garcons[nome] = funcionarios.criar(nome, "Garçom")
-        consumidores = [funcionarios.criar("Davi Rocha", "Cozinha"), funcionarios.criar("Elisa Prado", "Cozinha")]
+        if a_frente:  # estender: a equipe já existe
+            garcons = {f.nome: f for f in uow.funcionarios.listar_todos() if f.nome in equipe}
+            consumidores = []
+        else:
+            for nome in equipe:
+                garcons[nome] = funcionarios.criar(nome, "Garçom")
+            consumidores = [funcionarios.criar("Davi Rocha", "Cozinha"), funcionarios.criar("Elisa Prado", "Cozinha")]
 
         # --- cardápio com popularidade e custo: alguns produtos sem custo, de propósito
         produtos = [p for p in uow.produtos.listar_para_lancamento() if not p.is_combo and p.preco > 0]
         rng.shuffle(produtos)
         pesos = [1 / (i + 1) ** 0.8 for i in range(len(produtos))]
         for i, p in enumerate(produtos):
-            if p.custo is not None:  # custo real (cardápio importado): não se sobrescreve
+            if a_frente or p.custo is not None:  # custo real (cardápio importado) ou banco já povoado: não se sobrescreve
                 continue
             p.custo = None if i % 9 == 8 else dinheiro(Decimal(p.preco) * Decimal(str(rng.uniform(0.25, 0.65))))
         uow.commit()
@@ -280,7 +288,7 @@ def _popular(dias: int, semente: int) -> None:
             comanda.atendente_id = None if atendente is None else atendente.id
             uow.commit()
 
-            progresso = (dias - (hoje - dia).days) / dias
+            progresso = min(1.0, (dias - (hoje - dia).days) / dias)
             ritmo = equipe[atendente.nome]["ritmo"] if atendente is not None else "estavel"
             extra = {"sobe": 0.15 + 0.45 * progresso, "cai": 0.50 * (1 - progresso), "estavel": 0.25}[ritmo]
             quantos = rng.randint(1, 2 if consumidor else 3) + (1 if rng.random() < extra else 0)
@@ -341,17 +349,16 @@ def _popular(dias: int, semente: int) -> None:
 
         # ------------------------------------------------------------------
         # os dias fechados
-        for atras in range(dias, 0, -1):
-            dia = hoje - timedelta(days=atras)
-            if dia.weekday() == 0:  # segunda: a loja fecha
-                continue
+        def dia_cheio(dia, atras, caixa=None, ja_vendeu=0, com_consumo=True) -> None:
+            """Um dia inteiro: abre o caixa (ou usa o que já está aberto), vende, movimenta e fecha às 23:55."""
             presentes = [
                 garcons[n] for n, e in equipe.items() if atras <= e["entrou_ha"] and rng.random() < e["presenca"]
             ] or [garcons["Ana Souza"]]
-            caixa = abrir_caixa(datetime.combine(dia, time(17, 30)))
+            if caixa is None:
+                caixa = abrir_caixa(datetime.combine(dia, time(17, 30)))
             # Quem atende acompanha o ritmo de cada um (a Ana vai pegando mais mesas, o Bruno
             # menos), senão o sorteio sozinho esconde a tendência que o teste quer mostrar.
-            progresso = (dias - atras) / dias
+            progresso = min(1.0, (dias - atras) / dias)
             peso = {"sobe": 0.6 + 1.6 * progresso, "cai": 1.8 - 1.4 * progresso, "estavel": 1.0}
             pesos_do_dia = [peso[equipe[g.nome]["ritmo"]] for g in presentes]
             # o movimento tem forma: sexta/sábado/domingo vendem mais, feriado dispara,
@@ -360,13 +367,38 @@ def _popular(dias: int, semente: int) -> None:
             if (dia.month, dia.day) in _FERIADOS:
                 fator *= 1.6
             base = rng.randint(8, 18)
-            for _ in range(max(3, round(base * fator))):
+            for _ in range(max(3, round(base * fator)) - ja_vendeu):
                 vender(dia, rng.choices(presentes, pesos_do_dia)[0])
-            for _ in range(rng.choice([0, 0, 1, 1, 2])):
-                vender(dia, None, consumidor=rng.choice(consumidores))
+            if com_consumo:
+                for _ in range(rng.choice([0, 0, 1, 1, 2])):
+                    vender(dia, None, consumidor=rng.choice(consumidores))
             movimentos(caixa, dia)
             fechar_caixa(caixa, dia, datetime.combine(dia, time(23, 55)))
             uow.commit()
+
+        if a_frente:
+            # ESTENDER. O último dia do banco está incompleto (o gerador parou "agora"): completa e fecha.
+            aberto = uow.caixas.buscar_aberto()
+            ultimo = max(c.aberto_em.date() for c in uow.session.scalars(select(Caixa)))
+            if aberto is not None:
+                vendidas = len([c for c in uow.session.scalars(select(Comanda)) if c.fechada_em and c.fechada_em.date() == ultimo])
+                dia_cheio(ultimo, (hoje - ultimo).days, caixa=aberto, ja_vendeu=vendidas, com_consumo=False)
+            # Os dias FUTUROS, sem consumo de funcionário: o consumo em aberto soma tudo, e vazaria o futuro.
+            # Nenhum caixa fica aberto: cada dia nasce e fecha com timestamp do próprio dia, e ENTRA nas
+            # métricas quando a data chega (as métricas só olham até hoje).
+            alvo = hoje + timedelta(days=a_frente)
+            dia = max(ultimo, hoje - timedelta(days=1)) + timedelta(days=1)
+            while dia <= alvo:
+                if dia.weekday() != 0:  # segunda: a loja fecha
+                    dia_cheio(dia, (hoje - dia).days, com_consumo=False)
+                dia += timedelta(days=1)
+            return
+
+        for atras in range(dias, 0, -1):
+            dia = hoje - timedelta(days=atras)
+            if dia.weekday() == 0:  # segunda: a loja fecha
+                continue
+            dia_cheio(dia, atras)
 
         # o dia de hoje: um caixa ABERTO, com algumas vendas até agora
         abrir_caixa(agora - timedelta(hours=4))
@@ -462,6 +494,7 @@ def main() -> int:
     p.add_argument("--semente", type=int, default=7, help="muda os números sorteados")
     p.add_argument("--recriar", action="store_true", help="apaga o banco de TESTE e refaz")
     p.add_argument("--cardapio-real", action="store_true", help="usa o cardápio REAL do banco de trabalho (só leitura), com as fotos")
+    p.add_argument("--a-frente", type=int, default=0, metavar="N", help="ESTENDE o banco que já existe: completa o último dia e simula N dias futuros (entram nas métricas quando a data chega)")
     p.add_argument("--nuvem", action="store_true", help="escreve o nuvem.json de teste (restaurante dev)")
     p.add_argument("--sem-ensaio", action="store_true", help="não ensaia o espelho com nuvem de memória")
     a = p.parse_args()
@@ -485,7 +518,10 @@ def main() -> int:
         if _ja_tem_vendas():
             raise SystemExit("--cardapio-real só vale num banco SEM vendas: use junto com --recriar.")
         _importar_cardapio_real(pasta)
-    if _ja_tem_vendas():
+    if a.a_frente:
+        print(f"2/4 Estendendo o banco: completando o último dia e simulando {a.a_frente} dias à frente…")
+        _popular(a.dias, a.semente, a_frente=a.a_frente)
+    elif _ja_tem_vendas():
         print("O banco de teste já tem vendas. Use --recriar para refazer do zero.")
     else:
         print(f"2/4 Gerando {a.dias} dias de histórico (pode levar alguns minutos)…")
