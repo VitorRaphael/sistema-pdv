@@ -251,6 +251,21 @@ function CartaoDoTurno({ turno: t }: { turno: TurnoConferido }) {
         <Linha nome="Sangrias" valor={formatarReais(t.sangrias)} />
         <Linha nome="Despesas" valor={formatarReais(t.despesas)} />
       </Bloco>
+      <Bloco titulo="Itens vendidos no turno">
+        {t.itens.length === 0 ? (
+          <Text style={textos.fraco}>O PDV ainda não enviou os itens deste turno.</Text>
+        ) : (
+          t.itens.map((item, i) => (
+            <View key={`${item.produto}-${item.valorUnitario}-${i}`} style={estilos.itemVendido}>
+              <View style={estilos.flex}>
+                <Text style={textos.nome}>{`${item.quantidade}× ${item.produto}`}</Text>
+                <Text style={textos.fraquissimo}>{`${formatarReais(item.valorUnitario)} cada`}</Text>
+              </View>
+              <Text style={textos.valor}>{formatarReais(item.valor)}</Text>
+            </View>
+          ))
+        )}
+      </Bloco>
       {t.observacao ? <Text style={estilos.observacao}>“{t.observacao}”</Text> : null}
     </CartaoBranco>
   );
@@ -275,6 +290,7 @@ function Linha({ nome, valor, cor }: { nome: string; valor: string; cor?: string
 }
 
 const estilos = StyleSheet.create({
+  itemVendido: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   rolagem: { padding: 20, paddingBottom: 120, gap: 18 },
   flex: { flex: 1 },
   resultado: { gap: 12, paddingVertical: 20 },

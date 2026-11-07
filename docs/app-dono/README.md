@@ -17,3 +17,5 @@ Existe para virar, mais tarde, o site ou o vídeo explicativo do app (o texto é
 
 ## Índice
 - [Início](inicio.md): título da loja, barra de abas, card "Visão Geral"
+- [Caixa](caixa.md): fechamento de cada turno, com os itens vendidos como na notinha do PDV
+- [Funcionários → Consumo](consumo.md): retiradas com assinatura e os itens levados

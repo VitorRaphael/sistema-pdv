@@ -43,6 +43,7 @@ import hashlib
 import os
 import json
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -55,6 +56,7 @@ from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import FormaPagamento, StatusCaixa, StatusComanda
 from gestor_comercial.domain.pagamento import Pagamento
 from gestor_comercial.domain.funcionario import Funcionario
+from gestor_comercial.domain.item_comanda import ItemComanda
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.consumo import (
     MESES_DE_HISTORICO,
@@ -74,7 +76,11 @@ from gestor_comercial.nuvem.produtos import montar_categorias, montar_ranking
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
-from gestor_comercial.services.caixa_service import CaixaService, ResumoCaixa
+from gestor_comercial.services.caixa_service import (
+    CaixaService,
+    ItemVendidoPorProduto,
+    ResumoCaixa,
+)
 from gestor_comercial.services.pagamento_service import PagamentoService
 from gestor_comercial.services.dinheiro import dinheiro
 
@@ -340,12 +346,20 @@ def _resumo_do_caixa(turnos: list[dict]) -> dict:
     }
 
 
-def documento_do_turno_conferido(caixa: Caixa, resumo: ResumoCaixa) -> dict:
+def documento_do_turno_conferido(
+    caixa: Caixa,
+    resumo: ResumoCaixa,
+    itens_vendidos: Sequence[ItemVendidoPorProduto] = (),
+) -> dict:
     """Um turno fechado, com a conferência que o `CaixaService` já calculou.
 
     Nada é recalculado aqui (`documento_do_turno` diz por quê): esperado,
     contado e diferença vêm do `ResumoCaixa`, a regra única. Este módulo só
     decide a PALAVRA — `situacao` — para o app não precisar comparar dinheiro.
+
+    `itens_vendidos` é a seção "ITENS VENDIDOS NO TURNO" do cupom de fechamento,
+    tal qual `CaixaService.resumo_vendas` a monta (por produto e preço praticado):
+    o dono vê no celular exatamente o que sai na bobina.
     """
     diferenca = resumo.diferenca_total
     if diferenca is None:
@@ -380,6 +394,15 @@ def documento_do_turno_conferido(caixa: Caixa, resumo: ResumoCaixa) -> dict:
         "situacao": situacao,
         "comandas": resumo.quantidade_comandas,
         "observacao_fechamento": caixa.observacao_fechamento,
+        "itens": [
+            {
+                "produto": i.produto_nome,
+                "quantidade": i.quantidade,
+                "valor_unitario": reais(i.valor_unitario),
+                "valor": reais(i.valor_total),
+            }
+            for i in itens_vendidos
+        ],
     }
 
 
@@ -539,6 +562,19 @@ class PublicadorDeMetricas:
                 Pagamento.registrado_em >= corte,
             )
         ).all()
+        # Os itens de todas as comandas das retiradas, numa consulta só (e não uma
+        # por retirada): é o que o funcionário levou, como no modal do PDV.
+        itens_por_comanda: dict[int, list[ItemComanda]] = {}
+        for item in self._uow.session.scalars(
+            select(ItemComanda)
+            .options(selectinload(ItemComanda.produto))
+            .where(
+                ItemComanda.comanda_id.in_({c.comanda_id for c in consumos}),
+                ItemComanda.cancelado.is_(False),
+            )
+            .order_by(ItemComanda.id)
+        ):
+            itens_por_comanda.setdefault(item.comanda_id, []).append(item)
         retiradas = [
             {
                 "id": c.id,
@@ -549,6 +585,16 @@ class PublicadorDeMetricas:
                 "quitado": dinheiro(c.valor_quitado),
                 "pendente": PagamentoService.pendente_do_consumo(c),
                 "assinatura": None if c.assinatura is None else c.assinatura.traco_json,
+                "itens": [
+                    {
+                        "produto": i.produto.nome,
+                        "quantidade": i.quantidade,
+                        "valor_unitario": dinheiro(i.preco_unit_congelado),
+                        "valor": dinheiro(dinheiro(i.preco_unit_congelado) * i.quantidade),
+                        "em": i.lancado_em or c.registrado_em,
+                    }
+                    for i in itens_por_comanda.get(c.comanda_id, [])
+                ],
             }
             for c in consumos
         ]
@@ -776,7 +822,10 @@ class PublicadorDeMetricas:
             )
         )
         servico = CaixaService(self._uow, AuthService(self._uow))
-        turnos = [documento_do_turno_conferido(c, servico.resumo(c.id)) for c in caixas]
+        turnos = [
+            documento_do_turno_conferido(c, servico.resumo(c.id), servico.resumo_vendas(c.id))
+            for c in caixas
+        ]
 
         vendas = [documento_da_venda(c) for c in comandas]
         movs = [documento_do_movimento(m) for m in movimentos]

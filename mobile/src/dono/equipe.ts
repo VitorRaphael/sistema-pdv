@@ -52,6 +52,17 @@ export async function lerEquipeDaLoja(banco: Firestore, restauranteId: string): 
 
 export type SituacaoDaRetirada = 'ABERTO' | 'PARCIAL' | 'PAGO';
 
+/** Uma linha do que o funcionário levou na retirada. Tudo vem pronto do PDV. */
+export type ItemDaRetirada = {
+  produto: string;
+  quantidade: number;
+  valorUnitario: string;
+  /** Preço × quantidade, calculado no PDV. */
+  valor: string;
+  /** Quando o item foi lançado (a data da retirada, nos itens antigos). ISO sem fuso. */
+  em: string;
+};
+
 export type RetiradaDoMes = {
   id: number;
   funcionarioId: number;
@@ -64,6 +75,8 @@ export type RetiradaDoMes = {
   situacao: SituacaoDaRetirada;
   /** O JSON do traço da assinatura; `null` nos consumos de antes da assinatura existir. */
   assinatura: string | null;
+  /** O que foi levado. Vazio nos documentos que o PDV ainda não republicou. */
+  itens: ItemDaRetirada[];
 };
 
 export type ConsumoDoMes = {
@@ -72,6 +85,21 @@ export type ConsumoDoMes = {
   emAberto: string;
   retiradas: RetiradaDoMes[];
 };
+
+/** Item malformado é descartado; nunca derruba a leitura do mês inteiro. */
+function lerItensDaRetirada(bruto: unknown): ItemDaRetirada[] {
+  if (!Array.isArray(bruto)) return [];
+  const itens: ItemDaRetirada[] = [];
+  for (const b of bruto) {
+    const i = (b ?? {}) as Record<string, unknown>;
+    const produto = texto(i.produto);
+    const valor = texto(i.valor);
+    const em = texto(i.em);
+    if (produto === null || valor === null || em === null || typeof i.quantidade !== 'number') continue;
+    itens.push({ produto, quantidade: i.quantidade, valorUnitario: texto(i.valor_unitario) ?? valor, valor, em });
+  }
+  return itens;
+}
 
 export function lerConsumoDoMes(dados: unknown): ConsumoDoMes | null {
   const t = (dados ?? {}) as Record<string, unknown>;
@@ -95,6 +123,7 @@ export function lerConsumoDoMes(dados: unknown): ConsumoDoMes | null {
       pendente: texto(r.pendente) ?? valor,
       situacao,
       assinatura: texto(r.assinatura),
+      itens: lerItensDaRetirada(r.itens),
     });
   }
   return { mes, total: texto(t.total) ?? '0.00', emAberto: texto(t.em_aberto) ?? '0.00', retiradas };

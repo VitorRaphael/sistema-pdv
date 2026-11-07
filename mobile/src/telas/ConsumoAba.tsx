@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ConsumoDoMes, RetiradaDoMes, SituacaoDaRetirada } from '../dono/equipe';
+import { ConsumoDoMes, ItemDaRetirada, RetiradaDoMes, SituacaoDaRetirada } from '../dono/equipe';
 import { ConsumoEmAberto, FuncionarioEmAberto } from '../dono/consumo';
 import { formatarReais } from '../dono/metricas';
 import { Selecao, centavos, diasDaSelecao, emDecimal, mesDeHoje } from '../dono/periodos';
@@ -167,6 +167,7 @@ export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoj
                   <View style={estilos.detalhe}>
                     {r.situacao !== 'ABERTO' ? <Text style={textos.fraco}>{`Quitado ${formatarReais(r.quitado)} · falta ${formatarReais(r.pendente)}`}</Text> : null}
                     <Assinatura json={r.assinatura} />
+                    <ItensDaRetirada itens={r.itens} />
                   </View>
                 ) : null}
               </LinhaDaLista>
@@ -178,8 +179,37 @@ export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoj
   );
 }
 
+/** "02/11 às 20:15" a partir do ISO sem fuso do PDV. */
+const dataEHora = (em: string) => `${em.slice(8, 10)}/${em.slice(5, 7)} às ${em.slice(11, 16)}`;
+
+/** O que o funcionário levou: produto, quando e quanto. Valores como vieram do PDV. */
+function ItensDaRetirada({ itens }: { itens: ItemDaRetirada[] }) {
+  return (
+    <View style={estilos.itens} accessibilityLabel="Itens retirados">
+      <Text style={estilos.itensTitulo}>ITENS RETIRADOS</Text>
+      {itens.length === 0 ? (
+        <Text style={textos.fraco}>O PDV ainda não enviou os itens desta retirada.</Text>
+      ) : (
+        itens.map((item, i) => (
+          <View key={`${item.produto}-${item.em}-${i}`} style={[estilos.item, i > 0 && estilos.itemComDivisor]}>
+            <View style={estilos.flex}>
+              <Text style={textos.nome}>{`${item.quantidade}× ${item.produto}`}</Text>
+              <Text style={textos.fraquissimo}>{dataEHora(item.em)}</Text>
+            </View>
+            <Text style={textos.valor}>{formatarReais(item.valor)}</Text>
+          </View>
+        ))
+      )}
+    </View>
+  );
+}
+
 const estilos = StyleSheet.create({
   flex: { flex: 1 },
+  itens: { marginTop: 4, gap: 2 },
+  itensTitulo: { color: cores.textoFraco, fontSize: 11, fontWeight: '700', letterSpacing: 0.8, marginBottom: 4 },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  itemComDivisor: { borderTopWidth: 1, borderTopColor: cores.borda },
   resumo: { flexDirection: 'row', gap: 10 },
   resumoCaixa: { flex: 1, backgroundColor: cores.superficie, borderRadius: 14, borderWidth: 1, borderColor: cores.borda, padding: 12, gap: 2 },
   resumoRotulo: { color: cores.textoFraco, fontSize: 12 },

@@ -157,3 +157,60 @@ def test_saldo_publicado_bate_com_o_do_service_para_mais_de_um_funcionario(
     publicados = {f["funcionario_id"]: f["saldo"] for f in _doc(nuvem)["funcionarios"]}
     for f in (funcionario, outro):
         assert publicados[f.id] == f"{pagamentos.calcular_saldo_devedor(f.id):.2f}"
+
+
+# -- a retirada com os itens (2026-11-07) ---------------------------------------------------
+
+
+def _mes(nuvem, ano, mes):
+    return nuvem.documentos[("restaurantes/loja/consumo", f"mes-{ano}-{mes:02d}")]
+
+
+def test_a_retirada_do_mes_leva_os_itens_que_o_funcionario_pegou(
+    uow, comandas, pagamentos, produto, funcionario, gerente, caixa_aberto
+):
+    """Ao abrir uma retirada o dono vê, abaixo da assinatura, o que foi levado:
+    produto, quantidade, valor e quando (a discriminação do modal do PDV)."""
+    _consumir(comandas, pagamentos, produto, funcionario.id, quantidade=2)
+    nuvem = ClienteDeMemoria()
+    agora = datetime.now()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(agora)
+
+    (retirada,) = _mes(nuvem, agora.year, agora.month)["retiradas"]
+    (item,) = retirada["itens"]
+    assert item["produto"] == produto.nome
+    assert item["quantidade"] == 2
+    assert item["valor_unitario"] == f"{D(produto.preco):.2f}"
+    assert item["valor"] == f"{D(produto.preco) * 2:.2f}"
+    assert item["em"].startswith(f"{agora.year}-{agora.month:02d}")
+    assert retirada["assinatura"] == ASSINATURA
+
+
+def test_item_cancelado_nao_entra_na_retirada(
+    uow, comandas, pagamentos, produto, funcionario, gerente, caixa_aberto
+):
+    comanda = comandas.abrir_balcao()
+    comandas.lancar_item(comanda.id, produto.id, 1)
+    cancelado = comandas.lancar_item(comanda.id, produto.id, 5)
+    comandas.cancelar_item(cancelado.id, "Lançado errado", PIN_GERENTE)
+    comandas.fechar_para_conferencia(comanda.id)
+    pagamentos.registrar(
+        comanda.id, FormaPagamento.CONSUMO_INTERNO, D(produto.preco),
+        traco_assinatura=ASSINATURA, funcionario_consumo_id=funcionario.id,
+    )
+    nuvem = ClienteDeMemoria()
+    agora = datetime.now()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(agora)
+
+    (retirada,) = _mes(nuvem, agora.year, agora.month)["retiradas"]
+    assert [i["quantidade"] for i in retirada["itens"]] == [1]
+
+
+def test_retirada_antiga_sem_itens_no_documento_continua_valida():
+    from gestor_comercial.nuvem.consumo import montar_consumo_do_mes
+
+    r = [{
+        "id": 1, "funcionario_id": 1, "nome": "Zé", "em": datetime(2026, 11, 2, 20),
+        "valor": D("10"), "quitado": D("0"), "pendente": D("10"), "assinatura": None,
+    }]
+    assert montar_consumo_do_mes(r, 2026, 11, GERADO)["retiradas"][0]["itens"] == []

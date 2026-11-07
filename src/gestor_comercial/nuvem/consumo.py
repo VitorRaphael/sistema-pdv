@@ -103,6 +103,11 @@ def montar_consumo_do_mes(retiradas: list[dict], ano: int, mes: int, gerado_em: 
     (`Decimal`) e `assinatura` (o JSON do traço, ou `None` nos consumos lançados
     antes da assinatura existir). O app só lê: ele desenha o traço e escolhe a cor
     de Aberto/Pago pela palavra que vem daqui.
+
+    `itens` (opcional, lista vazia se faltar): o que o funcionário levou nessa
+    retirada — `produto`, `quantidade`, `valor_unitario`, `valor` (`Decimal`) e
+    `em` (quando o item foi lançado; é a data da retirada nos itens antigos que
+    não guardaram a sua). É a mesma discriminação do modal de detalhes do PDV.
     """
     doMes = [r for r in retiradas if r["em"].year == ano and r["em"].month == mes]
     doMes.sort(key=lambda r: (r["em"], r["id"]), reverse=True)
@@ -125,6 +130,16 @@ def montar_consumo_do_mes(retiradas: list[dict], ano: int, mes: int, gerado_em: 
                 "pendente": f"{dinheiro(r['pendente']):.2f}",
                 "situacao": situacao_da_retirada(r["valor"], r["pendente"]),
                 "assinatura": r.get("assinatura"),
+                "itens": [
+                    {
+                        "produto": i["produto"],
+                        "quantidade": i["quantidade"],
+                        "valor_unitario": f"{dinheiro(i['valor_unitario']):.2f}",
+                        "valor": f"{dinheiro(i['valor']):.2f}",
+                        "em": instante(i["em"]),
+                    }
+                    for i in r.get("itens", [])
+                ],
             }
             for r in doMes
         ],

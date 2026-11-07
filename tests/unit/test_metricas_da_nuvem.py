@@ -572,3 +572,35 @@ def test_periodo_corrente_nao_soma_venda_de_dia_futuro():
 
     fonte = inspect.getsource(metricas.PublicadorDeMetricas._calcular_cru)
     assert "min(ultimo, agora.date())" in fonte
+
+
+def test_o_turno_fechado_leva_os_itens_vendidos_como_o_cupom_de_fechamento(
+    uow, auth, comandas, pagamentos, mesa, produto, gerente, caixa_aberto
+):
+    """"Ao verificar os fechamentos do caixa, todos os itens que saíram no dia"
+    (2026-11-07): a mesma lista da seção ITENS VENDIDOS NO TURNO do cupom, por
+    produto e preço praticado, com o subtotal já calculado pelo `CaixaService`."""
+    from gestor_comercial.services.caixa_service import CaixaService
+
+    c = comandas.abrir_por_mesa(mesa.id)
+    comandas.lancar_item(c.id, produto.id, quantidade=3)
+    comandas.fechar_para_conferencia(c.id)
+    pagamentos.registrar(c.id, FormaPagamento.DINHEIRO, Decimal("30.00"))
+    servico = CaixaService(uow, auth)
+    esperado = servico.resumo_vendas(caixa_aberto.id)
+    servico.fechar(caixa_aberto.id, Decimal("130.00"), Decimal("0.00"))
+    nuvem = ClienteDeMemoria()
+    PublicadorDeMetricas(uow, nuvem, "loja").publicar(datetime.now())
+
+    doc = nuvem.documentos[("restaurantes/loja/metricas", id_da_metrica(caixa_aberto.fechado_em.date()))]
+    (turno,) = doc["turnos"]
+    assert turno["itens"] == [
+        {
+            "produto": produto.nome,
+            "quantidade": 3,
+            "valor_unitario": "10.00",
+            "valor": "30.00",
+        }
+    ]
+    assert [i["produto"] for i in turno["itens"]] == [i.produto_nome for i in esperado]
+

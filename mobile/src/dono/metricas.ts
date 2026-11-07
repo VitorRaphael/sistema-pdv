@@ -15,6 +15,16 @@ import type { ConsumoEmAberto } from './consumo';
 
 export type SituacaoDoTurno = 'EXATO' | 'FALTA' | 'SOBRA' | 'NAO_CONFERIDO';
 
+/** Uma linha de "Itens vendidos no turno": o que sai na bobina de fechamento do PDV. */
+export type ItemVendidoNoTurno = {
+  produto: string;
+  quantidade: number;
+  /** Preço praticado (o mesmo produto a preços diferentes vira duas linhas). */
+  valorUnitario: string;
+  /** Preço × quantidade, calculado no PDV. */
+  valor: string;
+};
+
 /** Um turno fechado, já conferido pelo PDV (esperado, contado e diferença prontos). */
 export type TurnoConferido = {
   id: number;
@@ -40,6 +50,8 @@ export type TurnoConferido = {
   situacao: SituacaoDoTurno;
   comandas: number;
   observacao: string | null;
+  /** Tudo o que saiu no turno. Vazio nos turnos que o PDV ainda não republicou. */
+  itens: ItemVendidoNoTurno[];
 };
 
 /** O resumo do caixa no período; faltas e sobras são positivas e separadas. */
@@ -803,7 +815,22 @@ function lerTurno(dados: unknown): TurnoConferido | null {
     situacao,
     comandas: inteiro(t.comandas),
     observacao: texto(t.observacao_fechamento),
+    itens: lerItensDoTurno(t.itens),
   };
+}
+
+/** Linha malformada é descartada; nunca derruba o turno inteiro. */
+function lerItensDoTurno(bruto: unknown): ItemVendidoNoTurno[] {
+  if (!Array.isArray(bruto)) return [];
+  const itens: ItemVendidoNoTurno[] = [];
+  for (const b of bruto) {
+    const i = (b ?? {}) as Record<string, unknown>;
+    const produto = texto(i.produto);
+    const valor = texto(i.valor);
+    if (produto === null || valor === null || typeof i.quantidade !== 'number') continue;
+    itens.push({ produto, quantidade: i.quantidade, valorUnitario: texto(i.valor_unitario) ?? valor, valor });
+  }
+  return itens;
 }
 
 /**
