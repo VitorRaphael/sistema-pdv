@@ -18,15 +18,24 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
 import { cores } from '../cores';
 import { MesaDoSalao } from '../contrato';
 import { Conexao, FalhaDoNucleo, mesas as buscarMesas } from '../nucleo';
-import { Cabecalho, Cartao, Pilula, Ponto, Toque } from '../ui';
+import { Cartao, Toque } from '../ui';
+import {
+  IconeBusca,
+  IconeSair,
+  PilulaNova,
+  numerosTabulares,
+  visual,
+} from './visualAtendente';
 
 type Filtro = 'todas' | 'livres' | 'ocupadas';
 
@@ -35,12 +44,14 @@ type Props = {
   loja: string;
   aoEscolherMesa: (mesa: MesaDoSalao) => void;
   aoFalhar: (falha: FalhaDoNucleo) => void;
+  /** Desparear este aparelho do caixa (o antigo botão de rodapé). */
+  aoDesconectar: () => void;
   /** Muda quando algo aconteceu lá fora (um pedido foi enviado) e o salão
    * precisa ser lido de novo. */
   recarregarEm?: number;
 };
 
-export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarEm }: Props) {
+export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconectar, recarregarEm }: Props) {
   const [salao, setSalao] = useState<MesaDoSalao[] | null>(null);
   // Nasce `true`: a primeira leitura começa junto com a tela, e marcar isso
   // dentro do efeito seria `setState` síncrono no corpo dele — o que dispara
@@ -48,6 +59,8 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
   const [recarregando, setRecarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('todas');
+  /** Busca rápida pelo número da mesa (só dígitos). */
+  const [numeroBuscado, setNumeroBuscado] = useState('');
 
   /** A leitura em si. Todo `setState` daqui acontece DEPOIS do `await`. */
   const buscar = useCallback(async () => {
@@ -94,15 +107,18 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
   const { ocupadas, livres, visiveis } = useMemo(() => {
     const todas = salao ?? [];
     const cheias = todas.filter((m) => m.status === 'OCUPADA').length;
+    const porSituacao =
+      filtro === 'todas'
+        ? todas
+        : todas.filter((m) => (m.status === 'OCUPADA') === (filtro === 'ocupadas'));
     return {
       ocupadas: cheias,
       livres: todas.length - cheias,
-      visiveis:
-        filtro === 'todas'
-          ? todas
-          : todas.filter((m) => (m.status === 'OCUPADA') === (filtro === 'ocupadas')),
+      visiveis: numeroBuscado
+        ? porSituacao.filter((m) => String(m.numero).startsWith(numeroBuscado))
+        : porSituacao,
     };
-  }, [salao, filtro]);
+  }, [salao, filtro, numeroBuscado]);
 
   if (salao === null && recarregando) {
     return (
@@ -114,23 +130,61 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
 
   return (
     <View style={estilos.tela}>
-      <Cabecalho sobretitulo={loja} titulo="Salão" />
+      <View style={estilos.cabecalho}>
+        <Text style={estilos.marca}>{loja.toUpperCase()}</Text>
+        <View style={estilos.linhaTitulo}>
+          <View style={estilos.tituloEBadges}>
+            <Text accessibilityRole="header" style={estilos.titulo}>
+              Salão
+            </Text>
+            <View style={estilos.badge}>
+              <View style={[estilos.bolinha, { backgroundColor: visual.livre }]} />
+              <Text style={[estilos.badgeTexto, numerosTabulares]}>{livres} livres</Text>
+            </View>
+            <View style={estilos.badge}>
+              <View style={[estilos.bolinha, { backgroundColor: visual.ocupada }]} />
+              <Text style={[estilos.badgeTexto, numerosTabulares]}>{ocupadas} ocupadas</Text>
+            </View>
+          </View>
+          <Toque
+            accessibilityRole="button"
+            accessibilityLabel="Desconectar deste caixa"
+            onPress={aoDesconectar}
+            style={estilos.sair}
+          >
+            <IconeSair cor={visual.textoFraco} />
+          </Toque>
+        </View>
 
-      <View style={estilos.legenda}>
-        <Ponto cor={cores.textoFraco} />
-        <Text style={estilos.legendaTexto}>{livres} livres</Text>
-        <Ponto cor={cores.mesaOcupadaBorda} />
-        <Text style={estilos.legendaTexto}>{ocupadas} ocupadas</Text>
-      </View>
-
-      <View style={estilos.filtros}>
-        <Pilula rotulo="Todas" ativa={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
-        <Pilula rotulo="Livres" ativa={filtro === 'livres'} aoTocar={() => setFiltro('livres')} />
-        <Pilula
-          rotulo="Ocupadas"
-          ativa={filtro === 'ocupadas'}
-          aoTocar={() => setFiltro('ocupadas')}
-        />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={estilos.filtros}
+        >
+          <View style={estilos.busca}>
+            <IconeBusca cor={visual.textoFraco} tamanho={14} />
+            <TextInput
+              style={[estilos.buscaCampo, numerosTabulares]}
+              value={numeroBuscado}
+              onChangeText={(t) => setNumeroBuscado(t.replace(/\D/g, ''))}
+              placeholder="Nº"
+              placeholderTextColor={visual.textoFraco}
+              keyboardType="number-pad"
+              maxLength={3}
+              selectionColor={visual.acento}
+              cursorColor={visual.acento}
+              accessibilityLabel="Buscar mesa pelo número"
+            />
+          </View>
+          <PilulaNova rotulo="Todas" ativa={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
+          <PilulaNova rotulo="Livres" ativa={filtro === 'livres'} aoTocar={() => setFiltro('livres')} />
+          <PilulaNova
+            rotulo="Ocupadas"
+            ativa={filtro === 'ocupadas'}
+            aoTocar={() => setFiltro('ocupadas')}
+          />
+        </ScrollView>
       </View>
 
       {erro ? (
@@ -140,9 +194,9 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
       ) : null}
 
       <FlatList
-        data={visiveis}
+        data={comEnchimento(visiveis)}
         keyExtractor={(mesa) => String(mesa.id)}
-        numColumns={2}
+        numColumns={3}
         columnWrapperStyle={estilos.linha}
         removeClippedSubviews
         contentContainerStyle={estilos.grade}
@@ -162,10 +216,29 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, recarregarE
             </Text>
           ) : undefined
         }
-        renderItem={({ item }) => <CartaoDeMesa mesa={item} aoTocar={aoEscolherMesa} />}
+        renderItem={({ item }) =>
+          item.id < 0 ? (
+            <View style={estilos.enchimento} />
+          ) : (
+            <CartaoDeMesa mesa={item} aoTocar={aoEscolherMesa} />
+          )
+        }
       />
     </View>
   );
+}
+
+/** A última linha da grade de 3 colunas não pode esticar os cartões que sobram. */
+function comEnchimento(mesas: MesaDoSalao[]): MesaDoSalao[] {
+  const sobra = (3 - (mesas.length % 3)) % 3;
+  const vazias: MesaDoSalao[] = Array.from({ length: sobra }, (_, i) => ({
+    id: -(i + 1),
+    numero: 0,
+    status: 'LIVRE',
+    comanda_id: null,
+    total: '0,00',
+  }));
+  return [...mesas, ...vazias];
 }
 
 function CartaoDeMesa({
@@ -185,50 +258,88 @@ function CartaoDeMesa({
       style={[estilos.cartao, ocupada && estilos.cartaoOcupado]}
       onPress={() => aoTocar(mesa)}
     >
-      <Text style={estilos.numero}>{mesa.numero}</Text>
-      <Text style={[estilos.situacao, ocupada && estilos.situacaoOcupada]}>
-        {ocupada ? 'OCUPADA' : 'LIVRE'}
-      </Text>
+      <View style={estilos.topoDoCartao}>
+        <Text style={[estilos.numero, numerosTabulares]}>{mesa.numero}</Text>
+        <View
+          style={[estilos.indicador, { backgroundColor: ocupada ? visual.ocupada : visual.livre }]}
+        />
+      </View>
       {/* Escrito como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
-      {ocupada ? <Text style={estilos.total}>R$ {mesa.total}</Text> : null}
+      {ocupada ? (
+        <Text style={[estilos.total, numerosTabulares]}>R$ {mesa.total}</Text>
+      ) : (
+        <Text style={estilos.situacao}>LIVRE</Text>
+      )}
     </Toque>
   );
 }
 
 const estilos = StyleSheet.create({
-  tela: { flex: 1, backgroundColor: cores.fundo },
+  tela: { flex: 1, backgroundColor: visual.fundo },
   centro: { justifyContent: 'center', alignItems: 'center' },
-  legenda: {
+  cabecalho: {
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(39, 39, 42, 0.8)',
+    backgroundColor: visual.fundo,
+  },
+  marca: { color: visual.acento, fontSize: 11, fontWeight: '700', letterSpacing: 0.9 },
+  linhaTitulo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  tituloEBadges: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  titulo: { color: visual.texto, fontSize: 24, fontWeight: '700' },
+  badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingBottom: 10,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: visual.superficie,
+    borderWidth: 1,
+    borderColor: visual.borda,
   },
-  legendaTexto: { color: cores.textoFraco, fontSize: 13, fontWeight: '700', marginRight: 10 },
-  filtros: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingBottom: 6 },
-  erroCartao: { marginHorizontal: 20, marginBottom: 8 },
-  grade: { padding: 12, paddingBottom: 32 },
-  linha: { gap: 12 },
+  bolinha: { width: 6, height: 6, borderRadius: 3 },
+  badgeTexto: { color: visual.texto, fontSize: 12 },
+  sair: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  filtros: { alignItems: 'center', gap: 8, paddingVertical: 8 },
+  busca: {
+    width: 96,
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: visual.superficie,
+    borderWidth: 1,
+    borderColor: visual.borda,
+  },
+  buscaCampo: { flex: 1, color: visual.texto, fontSize: 14, padding: 0 },
+  enchimento: { flex: 1 },
+  erroCartao: { marginHorizontal: 16, marginTop: 8 },
+  grade: { padding: 12, paddingTop: 12, paddingBottom: 32 },
+  linha: { gap: 10 },
   cartao: {
     flex: 1,
-    margin: 6,
-    minHeight: 112,
-    borderRadius: 14,
-    padding: 16,
-    backgroundColor: cores.mesaFundo,
+    marginBottom: 10,
+    minHeight: 92,
+    borderRadius: visual.raio,
+    padding: 12,
+    backgroundColor: visual.cartao,
     borderWidth: 1,
-    borderColor: cores.borda,
+    borderColor: visual.borda,
     justifyContent: 'space-between',
   },
   cartaoOcupado: {
-    backgroundColor: cores.mesaOcupadaFundo,
-    borderColor: cores.mesaOcupadaBorda,
+    backgroundColor: visual.ocupadaFundo,
+    borderColor: visual.ocupadaBorda,
   },
-  numero: { color: cores.texto, fontSize: 32, fontWeight: '900' },
-  situacao: { color: cores.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
-  situacaoOcupada: { color: cores.mesaOcupadaTag },
-  total: { color: cores.texto, fontSize: 17, fontWeight: '700' },
+  topoDoCartao: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  numero: { color: visual.texto, fontSize: 24, fontWeight: '800' },
+  indicador: { width: 10, height: 10, borderRadius: 5, marginTop: 4 },
+  situacao: { color: '#A1A1AA', fontSize: 11, fontWeight: '600', letterSpacing: 1.1 },
+  total: { color: visual.texto, fontSize: 14, fontWeight: '700' },
   vazio: { color: cores.textoFraco, padding: 24, textAlign: 'center', lineHeight: 21 },
   erro: { color: cores.perigo, lineHeight: 21 },
 });

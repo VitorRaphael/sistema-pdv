@@ -11,12 +11,13 @@
  * O total vem pronto do Núcleo e é escrito como veio.
  */
 
-import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
 import { PedidoAceito } from '../contrato';
-import { Botao, Cartao, Rotulo, batida } from '../ui';
+import { Botao, Cartao, Rotulo, Toque, batida } from '../ui';
+import { numerosTabulares, visual } from './visualAtendente';
 
 type Props = {
   resultado: PedidoAceito;
@@ -32,6 +33,7 @@ export function ResultadoTela({
   aoContinuarNaMesa,
 }: Props) {
   const impressao = resultado.impressao;
+  const [detalhesAbertos, setDetalhesAbertos] = useState(false);
 
   // A batida distingue o que a cor também distingue: pedido e cupom ok é uma
   // pancada de sucesso; pedido gravado com cupom que não saiu é o aviso.
@@ -59,7 +61,7 @@ export function ResultadoTela({
         <Cartao style={estilos.totalCartao}>
           <Rotulo>Total da conta</Rotulo>
           {/* Como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
-          <Text style={estilos.total}>R$ {resultado.total}</Text>
+          <Text style={[estilos.total, numerosTabulares]}>R$ {resultado.total}</Text>
         </Cartao>
 
         {!impressao.sucesso ? (
@@ -69,10 +71,29 @@ export function ResultadoTela({
                 ? 'O cupom ficou guardado para reimprimir'
                 : 'O cupom não saiu'}
             </Text>
-            <Text style={estilos.avisoTexto}>
-              O pedido está registrado. Avise a cozinha.
-              {impressao.mensagem ? `\n\n${impressao.mensagem}` : ''}
-            </Text>
+            {/* O aviso para o garçom: curto e dito em português. */}
+            <Text style={estilos.avisoTexto}>O pedido está registrado. Avise a cozinha.</Text>
+            {/* O log técnico (socket/IP) fica recolhido: não é para o garçom. */}
+            {impressao.mensagem ? (
+              <>
+                <Toque
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: detalhesAbertos }}
+                  vibrar={false}
+                  onPress={() => setDetalhesAbertos((aberto) => !aberto)}
+                  style={estilos.detalhesBotao}
+                >
+                  <Text style={estilos.detalhesRotulo}>
+                    {detalhesAbertos ? 'Ocultar detalhes técnicos' : 'Ver detalhes técnicos'}
+                  </Text>
+                </Toque>
+                {detalhesAbertos ? (
+                  <Text selectable style={estilos.detalhesTexto}>
+                    {impressao.mensagem}
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
           </Cartao>
         ) : null}
       </View>
@@ -86,7 +107,7 @@ export function ResultadoTela({
 }
 
 const estilos = StyleSheet.create({
-  tela: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'space-between' },
+  tela: { flex: 1, backgroundColor: visual.fundo, justifyContent: 'space-between' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 6 },
   selo: {
     width: 84,
@@ -94,19 +115,39 @@ const estilos = StyleSheet.create({
     borderRadius: 42,
     borderWidth: 2,
     borderColor: cores.sucesso,
-    backgroundColor: cores.superficie,
+    backgroundColor: visual.superficie,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
   seloGlifo: { color: cores.sucesso, fontSize: 44, fontWeight: '800' },
-  titulo: { color: cores.texto, fontSize: 26, fontWeight: '900', marginBottom: 4 },
-  linha: { color: cores.textoFraco, fontSize: 15 },
-  totalCartao: { marginTop: 22, alignItems: 'center', alignSelf: 'stretch', paddingVertical: 18 },
-  total: { color: cores.acento, fontSize: 42, fontWeight: '900' },
+  titulo: { color: visual.texto, fontSize: 26, fontWeight: '800', marginBottom: 4 },
+  linha: { color: visual.textoFraco, fontSize: 15 },
+  totalCartao: {
+    marginTop: 22,
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    paddingVertical: 18,
+    borderRadius: visual.raio,
+    backgroundColor: visual.cartao,
+  },
+  total: { color: visual.acento, fontSize: 40, fontWeight: '800' },
   // Âmbar, nunca vermelho. Ver o cabeçalho.
-  aviso: { marginTop: 14, alignSelf: 'stretch' },
-  avisoTitulo: { color: cores.aviso, fontSize: 16, fontWeight: '800' },
-  avisoTexto: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
+  aviso: { marginTop: 14, alignSelf: 'stretch', borderRadius: visual.raio, backgroundColor: visual.cartao },
+  avisoTitulo: { color: cores.aviso, fontSize: 16, fontWeight: '700' },
+  avisoTexto: { color: visual.textoFraco, fontSize: 14, lineHeight: 20 },
+  detalhesBotao: { alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' },
+  detalhesRotulo: { color: visual.textoFraco, fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' },
+  detalhesTexto: {
+    color: visual.textoFraco,
+    fontSize: 12,
+    lineHeight: 17,
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: visual.fundo,
+    borderWidth: 1,
+    borderColor: visual.borda,
+  },
   rodape: { padding: 20, gap: 2 },
 });

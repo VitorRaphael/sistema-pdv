@@ -14,7 +14,7 @@ olho humano e senha de gerente continua só no PDV.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, Request, Response
@@ -22,7 +22,14 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from gestor_comercial.api import schemas
 from gestor_comercial.api.avisos import avisar_sem_quebrar
 from gestor_comercial.api.contexto import ContextoDaRequisicao
-from gestor_comercial.services.exceptions import NaoAutorizadoError, RegraDeNegocioError
+from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
+from gestor_comercial.services.dinheiro import dinheiro
+from gestor_comercial.services.exceptions import (
+    NaoAutorizadoError,
+    RecursoNaoEncontradoError,
+    RegraDeNegocioError,
+)
+from gestor_comercial.services.impressao_service import ResultadoImpressao
 
 # O header do contrato. O app o manda em toda chamada protegida.
 HEADER_DO_TOKEN = "X-Token-Atendente"
@@ -169,7 +176,6 @@ def lancar_pedido(
     venda já está commitada — daí a falha do papel voltar como campo dentro do
     201, e não como erro.
     """
-    _exigir_senha_de_login(contexto, pedido.pin)
     _assumir_operador_do_turno(contexto)
 
     comanda = _comanda_do_pedido(contexto, pedido)
@@ -203,10 +209,241 @@ def lancar_pedido(
     )
 
 
-def _exigir_senha_de_login(contexto: ContextoDaRequisicao, pin: str) -> None:
-    """A Senha de Login da loja (Nível 1). Errada → 401, como o contrato diz."""
-    if not contexto.loja.senha_login_confere(pin):
+@roteador.get("/comandas/{comanda_id}", response_model=schemas.ComandaDetalhada)
+def ver_comanda(
+    comanda_id: int,
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.ComandaDetalhada:
+    """A conta como está: o que o garçom precisa ver para cancelar um item."""
+    comanda = contexto.comandas.buscar(comanda_id)
+    itens = [
+        schemas.ItemDaComanda(
+            id=item.id,
+            produto_id=item.produto_id,
+            produto=item.produto.nome,
+            quantidade=item.quantidade,
+            observacao=item.observacao,
+            enviado=item.impresso_em is not None,
+            subtotal=schemas.reais(dinheiro(item.preco_unit_congelado) * item.quantidade),
+        )
+        for item in contexto.uow.itens.listar_por_comanda(comanda.id)
+        if not item.cancelado
+    ]
+    return schemas.ComandaDetalhada(
+        comanda_id=comanda.id,
+        status=comanda.status.value,
+        mesa_numero=comanda.mesa.numero if comanda.mesa else None,
+        itens=itens,
+        total=schemas.reais(contexto.comandas.calcular_total(comanda.id)),
+    )
+
+
+@roteador.post(
+    "/comandas/{comanda_id}/itens/{item_id}/cancelar",
+    response_model=schemas.CancelamentoAceito,
+)
+def cancelar_item(
+    comanda_id: int,
+    item_id: int,
+    pedido: schemas.Cancelamento,
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.CancelamentoAceito:
+    """Cancela UM item. Pede a senha: é a única ação do atendente que pede.
+
+    Ordem deliberada, a mesma do pedido: senha, operador do turno, **gravar**,
+    e só então avisar a cozinha — quando o papel é alcançado, o cancelamento já
+    está commitado e a falha de impressão volta como campo, não como erro.
+    """
+    autorizador = _autorizar_cancelamento(contexto, pedido.senha)
+
+    item = contexto.uow.itens.buscar_por_id(item_id)
+    if item is None or item.comanda_id != comanda_id:
+        raise RecursoNaoEncontradoError(f"Item não encontrado nesta conta (código {item_id}).")
+
+    contexto.comandas.cancelar_item_autorizado(item_id, pedido.motivo, autorizador)
+
+    impressao = _imprimir_sem_levantar(
+        contexto,
+        lambda: contexto.impressao.imprimir_cancelamento(comanda_id, [item_id]),
+        "O item foi cancelado, mas não foi possível avisar a cozinha. Avise-a.",
+        "Falha ao imprimir cancelamento de item vindo do app do atendente",
+    )
+    return schemas.CancelamentoAceito(
+        comanda_id=comanda_id,
+        total=schemas.reais(contexto.comandas.calcular_total(comanda_id)),
+        impressao=impressao,
+    )
+
+
+@roteador.post("/comandas/{comanda_id}/cancelar", response_model=schemas.CancelamentoAceito)
+def cancelar_pedido(
+    comanda_id: int,
+    pedido: schemas.Cancelamento,
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.CancelamentoAceito:
+    """Cancela a conta inteira (todos os itens e a comanda). Pede a senha."""
+    autorizador = _autorizar_cancelamento(contexto, pedido.senha)
+
+    # O que ainda estava de pé ANTES: é o que este cancelamento derruba, e é
+    # para esses itens (e só eles) que a cozinha recebe o aviso.
+    derrubados = [
+        item.id
+        for item in contexto.uow.itens.listar_por_comanda(comanda_id)
+        if not item.cancelado
+    ]
+    contexto.comandas.cancelar_autorizado(comanda_id, pedido.motivo, autorizador)
+
+    impressao = _imprimir_sem_levantar(
+        contexto,
+        lambda: contexto.impressao.imprimir_cancelamento(comanda_id, derrubados),
+        "O pedido foi cancelado, mas não foi possível avisar a cozinha. Avise-a.",
+        "Falha ao imprimir cancelamento de pedido vindo do app do atendente",
+    )
+    return schemas.CancelamentoAceito(
+        comanda_id=comanda_id,
+        total=schemas.reais(contexto.comandas.calcular_total(comanda_id)),
+        impressao=impressao,
+    )
+
+
+def _conta(contexto: ContextoDaRequisicao, comanda_id: int) -> schemas.ContaParaPagamento:
+    """A conta como o PDV a mostra em "Receber pagamento", em texto."""
+    conta = contexto.pagamentos.conta_para_pagamento(comanda_id)
+    status = contexto.comandas.buscar(comanda_id).status.value
+    return schemas.ContaParaPagamento(
+        comanda_id=conta.comanda_id,
+        status=status,
+        mesa_numero=conta.mesa_numero,
+        atendente=conta.atendente_nome,
+        itens=[
+            schemas.LinhaDaConta(
+                produto_id=linha.produto_id,
+                quantidade=linha.quantidade,
+                descricao=linha.descricao,
+                valor=schemas.reais(linha.valor),
+            )
+            for linha in conta.itens
+        ],
+        total=schemas.reais(conta.total),
+        total_pago=schemas.reais(conta.total_pago),
+        restante=schemas.reais(conta.restante),
+        por_pessoa=[schemas.reais(conta.por_pessoa(n)) for n in range(1, 7)],
+    )
+
+
+@roteador.get("/comandas/{comanda_id}/pagamento", response_model=schemas.ContaParaPagamento)
+def ver_conta_para_pagamento(
+    comanda_id: int,
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.ContaParaPagamento:
+    """A tela "Receber pagamento": itens, total, o que já foi pago e o que falta."""
+    return _conta(contexto, comanda_id)
+
+
+@roteador.post("/comandas/{comanda_id}/fechar-conta", response_model=schemas.ContaFechada)
+def fechar_conta(
+    comanda_id: int,
+    request: Request,
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.ContaFechada:
+    """"Fechar conta": trava os itens e imprime a pré-conta — o "Gerar conta" do PDV.
+
+    Mesma ordem de sempre: **gravar primeiro, imprimir depois**. Se a conta já
+    está em conferência (o garçom voltou à mesa e tocou de novo) nada é
+    regravado nem reimpresso: devolve a conta para ele seguir ao pagamento,
+    como o "Fechar mesa" do PDV faz com quem pulou a pré-conta.
+    """
+    _assumir_operador_do_turno(contexto)
+    comanda = contexto.comandas.buscar(comanda_id)
+
+    impressao = None
+    if comanda.status is StatusComanda.ABERTA:
+        contexto.comandas.fechar_para_conferencia(comanda_id)
+        impressao = _imprimir_sem_levantar(
+            contexto,
+            lambda: [contexto.impressao.imprimir_pre_conta(comanda_id)],
+            "A conta foi fechada, mas a pré-conta não saiu. Avise o caixa.",
+            "Falha ao imprimir pré-conta vinda do app do atendente",
+        )
+        avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
+
+    conta = _conta(contexto, comanda_id)
+    return schemas.ContaFechada(**conta.model_dump(), impressao=impressao)
+
+
+@roteador.get("/funcionarios", response_model=schemas.FuncionariosDoConsumo)
+def funcionarios_do_consumo(
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.FuncionariosDoConsumo:
+    """Quem pode consumir na conta: os funcionários ativos, como no PDV."""
+    return schemas.FuncionariosDoConsumo(
+        funcionarios=[
+            schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome)
+            for f in contexto.funcionarios.listar_ativos()
+        ]
+    )
+
+
+@roteador.post(
+    "/comandas/{comanda_id}/pagamentos",
+    response_model=schemas.PagamentoAceito,
+    status_code=201,
+)
+def registrar_pagamento(
+    comanda_id: int,
+    pagamento: schemas.Pagamento,
+    request: Request,
+    contexto: ContextoDaRequisicao = Depends(exigir_token),
+) -> schemas.PagamentoAceito:
+    """"Registrar pagamento": o `PagamentoService` do PDV, sem regra nova.
+
+    Quitou → a comanda fecha, a mesa libera e **sai o recibo de pagamento**
+    (o `_ao_pagamento_concluido` do PDV). Parcial → fica na tela com o que
+    falta, sem papel. A gravação vem antes do recibo: falha de impressão é
+    âmbar dentro do 201, nunca erro — o dinheiro já entrou.
+    """
+    _assumir_operador_do_turno(contexto)
+    valor = pagamento.valor.strip().replace(",", ".")
+    resumo = contexto.pagamentos.registrar(
+        comanda_id,
+        FormaPagamento(pagamento.forma),
+        valor,
+        funcionario_consumo_id=pagamento.funcionario_id,
+        traco_assinatura=pagamento.assinatura,
+    )
+
+    impressao = None
+    if resumo.comanda_fechada:
+        impressao = _imprimir_sem_levantar(
+            contexto,
+            lambda: [contexto.impressao.imprimir_recibo(comanda_id)],
+            "O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.",
+            "Falha ao imprimir recibo vindo do app do atendente",
+        )
+    avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
+
+    return schemas.PagamentoAceito(
+        comanda_id=comanda_id,
+        total_conta=schemas.reais(resumo.total_conta),
+        total_pago=schemas.reais(resumo.total_pago),
+        restante=schemas.reais(resumo.restante),
+        troco=None if resumo.troco is None else schemas.reais(resumo.troco),
+        comanda_fechada=resumo.comanda_fechada,
+        impressao=impressao,
+    )
+
+
+def _autorizar_cancelamento(contexto: ContextoDaRequisicao, senha: str):
+    """Confere a senha (Nível 1: Login, Operacional ou Master) e devolve quem responde.
+
+    Senha errada → 401 antes de qualquer outra coisa. O usuário que responde pelo
+    ato é o operador do turno, como no PDV (`validar_pin_gerente`): a senha não é
+    pessoal de ninguém. Sem caixa aberto, 409 com a frase do PDV.
+    """
+    if not contexto.auth.validar_pin_nivel(senha, nivel_minimo=1):
         raise NaoAutorizadoError("Senha inválida.")
+    _assumir_operador_do_turno(contexto)
+    return contexto.auth.usuario_atual()
 
 
 def _assumir_operador_do_turno(contexto: ContextoDaRequisicao) -> None:
@@ -260,12 +497,27 @@ def _comanda_do_pedido(contexto: ContextoDaRequisicao, pedido: schemas.Pedido):
 def _imprimir_a_producao(
     contexto: ContextoDaRequisicao, comanda_id: int
 ) -> schemas.ResultadoDaImpressao:
-    """Imprime o que a cozinha ainda não viu e relata sem nunca levantar.
+    """Imprime o que a cozinha ainda não viu e relata sem nunca levantar."""
+    return _imprimir_sem_levantar(
+        contexto,
+        lambda: contexto.impressao.imprimir_comanda(comanda_id),
+        "O pedido foi registrado, mas não foi possível imprimir. Avise a cozinha.",
+        "Falha ao imprimir pedido vindo do app do atendente",
+    )
 
-    A venda já está gravada quando isto roda. Qualquer exceção daqui para baixo
-    — impressora sumida, driver travado, disco cheio ao guardar na fila — viraria
-    um 500 sobre um pedido que **foi aceito**, e o app repetiria o envio,
-    duplicando a comanda do cliente. Por isso o `except` largo: o registro
+
+def _imprimir_sem_levantar(
+    contexto: ContextoDaRequisicao,
+    imprimir: Callable[[], list[ResultadoImpressao]],
+    mensagem_da_falha: str,
+    registro: str,
+) -> schemas.ResultadoDaImpressao:
+    """Roda a impressão e relata sem nunca levantar.
+
+    A gravação já está commitada quando isto roda. Qualquer exceção daqui para
+    baixo — impressora sumida, driver travado, disco cheio ao guardar na fila —
+    viraria um 500 sobre algo que **foi aceito**, e o app repetiria o envio,
+    duplicando o pedido do cliente. Por isso o `except` largo: o registro
     técnico vai para o `gestor.log` e o garçom recebe o âmbar.
 
     `enfileirado` é medido, não adivinhado: conta-se a fila de contingência
@@ -277,13 +529,13 @@ def _imprimir_a_producao(
 
     try:
         fila_antes = len(contexto.impressao.listar_fila())
-        resultados = contexto.impressao.imprimir_comanda(comanda_id)
-    except Exception:  # noqa: BLE001 — ver a docstring: 201 já foi decidido
-        logger_do_app().exception("Falha ao imprimir pedido vindo do app do atendente")
+        resultados = imprimir()
+    except Exception:  # noqa: BLE001 — ver a docstring: a gravação já foi decidida
+        logger_do_app().exception(registro)
         return schemas.ResultadoDaImpressao(
             sucesso=False,
             enfileirado=False,
-            mensagem="O pedido foi registrado, mas não foi possível imprimir. Avise a cozinha.",
+            mensagem=mensagem_da_falha,
         )
 
     falhas = [resultado for resultado in resultados if not resultado.sucesso]

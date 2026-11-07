@@ -40,8 +40,10 @@ import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
 import { esquecerPapel, guardarPapel, papelGuardado } from './src/papel';
 import { Credenciais, esquecer, guardar, recuperar } from './src/pareamento';
+import { ContaTela } from './src/telas/ContaTela';
 import { EntradaTela } from './src/telas/EntradaTela';
 import { PareamentoTela } from './src/telas/PareamentoTela';
+import { PagamentoTela } from './src/telas/PagamentoTela';
 import { PedidoTela } from './src/telas/PedidoTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
 import { SalaoTela } from './src/telas/SalaoTela';
@@ -54,6 +56,8 @@ type Tela =
   | { nome: 'parear' }
   | { nome: 'salao' }
   | { nome: 'pedido'; mesa: MesaDoSalao }
+  | { nome: 'conta'; mesa: MesaDoSalao; comandaId: number }
+  | { nome: 'pagamento'; mesa: MesaDoSalao; comandaId: number; avisoDaPreConta: string | null }
   | { nome: 'resultado'; mesa: MesaDoSalao; resultado: PedidoAceito }
   | { nome: 'app_velho'; mensagem: string };
 
@@ -113,6 +117,13 @@ export default function App() {
     setTela({ nome: 'salao' });
   }
 
+  /** O caminho de fuga: o ícone de sair do Salão (antes, um botão de rodapé em toda tela). */
+  async function desconectar() {
+    await esquecer();
+    setCredenciais(null);
+    setTela({ nome: 'parear' });
+  }
+
   return (
     <SafeAreaProvider>
       {/* O dono usa o tema claro (2026-11-01): a faixa da barra de status
@@ -154,20 +165,81 @@ export default function App() {
             conexao={credenciais.conexao}
             loja={loja}
             recarregarEm={recarregarSalao}
-            aoEscolherMesa={(mesa) => setTela({ nome: 'pedido', mesa })}
+            // Mesa com conta aberta abre a CONTA (itens, "Adicionar itens", "Fechar
+            // conta"); mesa livre vai direto ao cardápio abrir a conta.
+            aoEscolherMesa={(mesa) =>
+              setTela(
+                mesa.comanda_id !== null
+                  ? { nome: 'conta', mesa, comandaId: mesa.comanda_id }
+                  : { nome: 'pedido', mesa },
+              )
+            }
             aoFalhar={aoFalhar}
+            aoDesconectar={desconectar}
           />
         ) : null}
 
         {tela.nome === 'pedido' && credenciais ? (
           <PedidoTela
             conexao={credenciais.conexao}
-            senha={credenciais.senha}
             mesa={tela.mesa}
-            aoVoltar={() => setTela({ nome: 'salao' })}
+            // Quem veio da conta ("Adicionar itens") volta para ela; mesa sem
+            // conta volta ao salão. Pedido anotado e não enviado nunca sai por
+            // aqui em silêncio: o PedidoTela pergunta antes (regra do PDV).
+            aoVoltar={() =>
+              setTela(
+                tela.mesa.comanda_id !== null
+                  ? { nome: 'conta', mesa: tela.mesa, comandaId: tela.mesa.comanda_id }
+                  : { nome: 'salao' },
+              )
+            }
             aoEnviar={(resultado) =>
               setTela({ nome: 'resultado', mesa: tela.mesa, resultado })
             }
+            aoFalhar={aoFalhar}
+            aoVerConta={() =>
+              setTela({ nome: 'conta', mesa: tela.mesa, comandaId: tela.mesa.comanda_id ?? 0 })
+            }
+          />
+        ) : null}
+
+        {tela.nome === 'conta' && credenciais ? (
+          <ContaTela
+            conexao={credenciais.conexao}
+            comandaId={tela.comandaId}
+            numeroDaMesa={tela.mesa.numero}
+            aoVoltar={() => {
+              setRecarregarSalao((n) => n + 1);
+              setTela({ nome: 'salao' });
+            }}
+            aoAdicionarItens={() => setTela({ nome: 'pedido', mesa: tela.mesa })}
+            aoFecharConta={(avisoDaPreConta) =>
+              setTela({ nome: 'pagamento', mesa: tela.mesa, comandaId: tela.comandaId, avisoDaPreConta })
+            }
+            aoMudar={(total) => {
+              setRecarregarSalao((n) => n + 1);
+              // O cabeçalho da mesa mostra o total: sem isto ele voltaria velho.
+              setTela((atual) =>
+                atual.nome === 'conta' ? { ...atual, mesa: { ...atual.mesa, total } } : atual,
+              );
+            }}
+            aoCancelarConta={() => setTela({ nome: 'salao' })}
+            aoFalhar={aoFalhar}
+          />
+        ) : null}
+
+        {tela.nome === 'pagamento' && credenciais ? (
+          <PagamentoTela
+            conexao={credenciais.conexao}
+            comandaId={tela.comandaId}
+            numeroDaMesa={tela.mesa.numero}
+            avisoDaPreConta={tela.avisoDaPreConta}
+            aoVoltar={() => setTela({ nome: 'conta', mesa: tela.mesa, comandaId: tela.comandaId })}
+            aoMudar={() => setRecarregarSalao((n) => n + 1)}
+            aoConcluir={() => {
+              setRecarregarSalao((n) => n + 1);
+              setTela({ nome: 'salao' });
+            }}
             aoFalhar={aoFalhar}
           />
         ) : null}
@@ -199,7 +271,7 @@ export default function App() {
         ) : null}
 
         {/* O caminho de volta de quem escolheu o papel errado. Só na tela do
-            QR: depois de pareado, o caminho é o "Desconectar" abaixo. */}
+            QR: depois de pareado, o caminho é o ícone de sair do Salão. */}
         {tela.nome === 'parear' && !credenciais ? (
           <Botao
             rotulo="Este aparelho não é do atendente"
@@ -208,20 +280,6 @@ export default function App() {
             aoTocar={async () => {
               await esquecerPapel();
               setTela({ nome: 'entrada' });
-            }}
-          />
-        ) : null}
-
-        {/* O caminho de fuga: sempre alcançável, em qualquer tela pareada. */}
-        {credenciais && tela.nome !== 'parear' ? (
-          <Botao
-            rotulo="Desconectar deste caixa"
-            variante="link"
-            style={estilos.desparear}
-            aoTocar={async () => {
-              await esquecer();
-              setCredenciais(null);
-              setTela({ nome: 'parear' });
             }}
           />
         ) : null}

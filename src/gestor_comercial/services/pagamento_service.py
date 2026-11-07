@@ -50,6 +50,8 @@ class LinhaDaConta:
     quantidade: int
     descricao: str
     valor: Decimal
+    # O produto da linha: o app do atendente casa com a foto do cardápio.
+    produto_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -315,6 +317,7 @@ class PagamentoService:
                 quantidade=item.quantidade,
                 descricao=item.produto.nome,
                 valor=dinheiro(dinheiro(item.preco_unit_congelado) * item.quantidade),
+                produto_id=item.produto_id,
             )
             for item in self.uow.itens.listar_por_comanda(comanda_id)
             if not item.cancelado

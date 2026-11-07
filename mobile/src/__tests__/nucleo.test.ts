@@ -9,7 +9,20 @@
  */
 
 import { VERSAO_CONTRATO } from '../contrato';
-import { FalhaDoNucleo, cardapio, enviarPedido, mesas, saude } from '../nucleo';
+import {
+  FalhaDoNucleo,
+  cancelarItem,
+  cancelarPedido,
+  cardapio,
+  comanda,
+  contaParaPagamento,
+  enviarPedido,
+  fecharConta,
+  funcionariosDoConsumo,
+  registrarPagamento,
+  mesas,
+  saude,
+} from '../nucleo';
 
 const CONEXAO = { url: 'http://192.168.0.12:8000', token: 'abc123' };
 
@@ -84,7 +97,7 @@ describe('tradução dos erros do contrato', () => {
     fingirFetch(() => responder(401, { erro: 'x', mensagem: 'Senha inválida.', codigo: 'NaoAutorizadoError' }));
 
     await expect(
-      enviarPedido(CONEXAO, { mesa_id: 1, pin: '0000', itens: [{ produto_id: 1, quantidade: 1 }] }),
+      enviarPedido(CONEXAO, { mesa_id: 1, itens: [{ produto_id: 1, quantidade: 1 }] }),
     ).rejects.toMatchObject({ codigo: 'SENHA' });
   });
 
@@ -144,7 +157,6 @@ describe('o envio do pedido', () => {
 
     const aceito = await enviarPedido(CONEXAO, {
       mesa_id: 12,
-      pin: '1234',
       itens: [{ produto_id: 88, quantidade: 2, observacao: 'sem cebola' }],
     });
 
@@ -153,7 +165,6 @@ describe('o envio do pedido', () => {
     expect(opcoes.method).toBe('POST');
     expect(JSON.parse(opcoes.body as string)).toEqual({
       mesa_id: 12,
-      pin: '1234',
       itens: [{ produto_id: 88, quantidade: 2, observacao: 'sem cebola' }],
     });
     // O total chega pronto, como texto: o app nunca recalcula isso.
@@ -176,11 +187,138 @@ describe('o envio do pedido', () => {
 
     const aceito = await enviarPedido(CONEXAO, {
       mesa_id: 12,
-      pin: '1234',
       itens: [{ produto_id: 88, quantidade: 1 }],
     });
 
     expect(aceito.impressao.sucesso).toBe(false);
     expect(aceito.impressao.enfileirado).toBe(true);
+  });
+});
+
+describe('conta e cancelamento (2026-11-03)', () => {
+  const CANCELAMENTO = { motivo: 'Cliente desistiu', senha: '123456' };
+  const ACEITO = {
+    versao_contrato: VERSAO_CONTRATO,
+    comanda_id: 41,
+    total: '0.00',
+    impressao: { sucesso: true, enfileirado: false, mensagem: null },
+  };
+
+  it('lê a conta pela rota certa, com o token', async () => {
+    const espiao = fingirFetch(() =>
+      responder(200, {
+        versao_contrato: VERSAO_CONTRATO,
+        comanda_id: 41,
+        status: 'ABERTA',
+        mesa_numero: 12,
+        itens: [],
+        total: '0.00',
+      }),
+    );
+
+    await comanda(CONEXAO, 41);
+
+    const [url, opcoes] = espiao.mock.calls[0];
+    expect(url).toBe('http://192.168.0.12:8000/api/v1/comandas/41');
+    expect(opcoes.headers).toHaveProperty('X-Token-Atendente', 'abc123');
+  });
+
+  it('cancela um item mandando motivo e senha no corpo', async () => {
+    const espiao = fingirFetch(() => responder(200, ACEITO));
+
+    await cancelarItem(CONEXAO, 41, 305, CANCELAMENTO);
+
+    const [url, opcoes] = espiao.mock.calls[0];
+    expect(url).toBe('http://192.168.0.12:8000/api/v1/comandas/41/itens/305/cancelar');
+    expect(opcoes.method).toBe('POST');
+    expect(JSON.parse(opcoes.body as string)).toEqual(CANCELAMENTO);
+  });
+
+  it('cancela a conta inteira pela rota da conta', async () => {
+    const espiao = fingirFetch(() => responder(200, ACEITO));
+
+    await cancelarPedido(CONEXAO, 41, CANCELAMENTO);
+
+    expect(espiao.mock.calls[0][0]).toBe('http://192.168.0.12:8000/api/v1/comandas/41/cancelar');
+  });
+
+  it('senha errada vira SENHA, e não TOKEN: o aparelho continua pareado', async () => {
+    fingirFetch(() =>
+      responder(401, { erro: 'x', mensagem: 'Senha inválida.', codigo: 'NaoAutorizadoError' }),
+    );
+
+    await expect(cancelarItem(CONEXAO, 41, 305, CANCELAMENTO)).rejects.toMatchObject({
+      codigo: 'SENHA',
+    });
+  });
+
+  it('item que sumiu vira SUMIU, e motivo vazio (409) vira REGRA', async () => {
+    fingirFetch(() => responder(404, { erro: 'x', mensagem: 'Item não encontrado.', codigo: 'R' }));
+    await expect(cancelarItem(CONEXAO, 41, 1, CANCELAMENTO)).rejects.toMatchObject({
+      codigo: 'SUMIU',
+    });
+
+    fingirFetch(() => responder(409, { erro: 'x', mensagem: 'Informe o motivo.', codigo: 'R' }));
+    await expect(cancelarItem(CONEXAO, 41, 1, CANCELAMENTO)).rejects.toMatchObject({
+      codigo: 'REGRA',
+    });
+  });
+});
+
+describe('fechar conta e receber pagamento (2026-11-07)', () => {
+  it('"fechar conta" é um POST sem corpo na rota da conta, com o token', async () => {
+    const espiao = fingirFetch(() =>
+      responder(200, { versao_contrato: VERSAO_CONTRATO, comanda_id: 41, impressao: null }),
+    );
+
+    await fecharConta(CONEXAO, 41);
+
+    const [url, opcoes] = espiao.mock.calls[0];
+    expect(url).toBe('http://192.168.0.12:8000/api/v1/comandas/41/fechar-conta');
+    expect(opcoes.method).toBe('POST');
+    expect(opcoes.body).toBeUndefined();
+    expect(opcoes.headers).toHaveProperty('X-Token-Atendente', 'abc123');
+  });
+
+  it('lê a conta do pagamento e a lista de funcionários pelas rotas certas', async () => {
+    const espiao = fingirFetch(() => responder(200, { versao_contrato: VERSAO_CONTRATO }));
+
+    await contaParaPagamento(CONEXAO, 41);
+    await funcionariosDoConsumo(CONEXAO);
+
+    expect(espiao.mock.calls[0][0]).toBe('http://192.168.0.12:8000/api/v1/comandas/41/pagamento');
+    expect(espiao.mock.calls[1][0]).toBe('http://192.168.0.12:8000/api/v1/funcionarios');
+  });
+
+  it('o pagamento vai como veio: valor em TEXTO, forma e assinatura no corpo', async () => {
+    const espiao = fingirFetch(() => responder(201, { versao_contrato: VERSAO_CONTRATO, comanda_fechada: true }));
+
+    await registrarPagamento(CONEXAO, 41, {
+      forma: 'CONSUMO_INTERNO',
+      valor: '44,00',
+      funcionario_id: 3,
+      assinatura: '{"v":1}',
+    });
+
+    const [url, opcoes] = espiao.mock.calls[0];
+    expect(url).toBe('http://192.168.0.12:8000/api/v1/comandas/41/pagamentos');
+    expect(opcoes.method).toBe('POST');
+    expect(JSON.parse(opcoes.body as string)).toEqual({
+      forma: 'CONSUMO_INTERNO',
+      valor: '44,00',
+      funcionario_id: 3,
+      assinatura: '{"v":1}',
+    });
+  });
+
+  it('pagamento antes de fechar a conta (409) vira REGRA com a frase do Núcleo', async () => {
+    fingirFetch(() =>
+      responder(409, { erro: 'x', mensagem: 'Feche para conferência antes de receber.', codigo: 'RegraDeNegocioError' }),
+    );
+
+    await expect(registrarPagamento(CONEXAO, 41, { forma: 'PIX', valor: '10' })).rejects.toMatchObject({
+      codigo: 'REGRA',
+      message: 'Feche para conferência antes de receber.',
+    });
   });
 });

@@ -14,6 +14,7 @@ mesmo arredondamento do resto do sistema (ROUND_HALF_UP, §`services/dinheiro`).
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -122,15 +123,14 @@ class Pedido(BaseModel):
     que o app já conhece. Uma das duas, nunca as duas — quem recusa a
     combinação é a rota, que tem a mensagem em português para devolver.
 
-    O `pin` é a **Senha de Login da loja**. Na Fase 1 não existe PIN por
-    funcionário (removido no §3.13, volta na Fase 1.5), e quem lançou vem do
-    `funcionario_id` — que o app escolhe numa lista e o Núcleo grava por
-    `definir_atendente`.
+    Não há senha aqui: o token do aparelho pareado é a autorização (decisão de
+    2026-11-03). Um `pin` mandado por app antigo é ignorado, porque o modelo não
+    proíbe campo a mais. Quem lançou vem do `funcionario_id` — que o app escolhe
+    numa lista e o Núcleo grava por `definir_atendente`.
     """
 
     mesa_id: int | None = None
     comanda_id: int | None = None
-    pin: str
     funcionario_id: int | None = None
     itens: list[ItemDoPedido] = Field(min_length=1)
 
@@ -160,3 +160,119 @@ class PedidoAceito(RespostaBase):
     itens_lancados: int
     total: str
     impressao: ResultadoDaImpressao
+
+
+class ItemDaComanda(BaseModel):
+    """Uma linha da conta, do jeito que o garçom a vê antes de cancelar.
+
+    `id` é o que a rota de cancelamento recebe. `enviado` diz se a cozinha já
+    viu o item — é o que decide se o cancelamento vai gerar cupom lá. Os itens
+    cancelados não vêm: a conta que o app mostra é a que o cliente vai pagar.
+    """
+
+    id: int
+    produto_id: int
+    produto: str
+    quantidade: int
+    observacao: str | None = None
+    enviado: bool
+    # Preço × quantidade, calculado no Núcleo (regra 1: o app não soma).
+    subtotal: str
+
+
+class ComandaDetalhada(RespostaBase):
+    comanda_id: int
+    status: str
+    # `None` na comanda de balcão.
+    mesa_numero: int | None = None
+    itens: list[ItemDaComanda]
+    total: str
+
+
+class Cancelamento(BaseModel):
+    """O pedido de cancelamento: o motivo e a senha de quem o autoriza.
+
+    A `senha` é a Senha de Login ou a Operacional da loja (a Master também vale,
+    porque nível mais alto autentica onde um mais baixo é exigido). É a única
+    ação do atendente que pede senha.
+    """
+
+    motivo: str
+    senha: str
+
+
+class CancelamentoAceito(RespostaBase):
+    comanda_id: int
+    # O que sobrou a pagar depois do cancelamento (`"0.00"` se foi a conta toda).
+    total: str
+    # O aviso à produção. Falha aqui NÃO desfaz o cancelamento — ver o contrato.
+    impressao: ResultadoDaImpressao
+
+
+class LinhaDaConta(BaseModel):
+    """Uma linha da tela de pagamento: o que a mesa consumiu, já com o valor."""
+
+    produto_id: int
+    quantidade: int
+    descricao: str
+    # Preço × quantidade, do Núcleo.
+    valor: str
+
+
+class ContaParaPagamento(RespostaBase):
+    """O instantâneo da tela "Receber pagamento" (o mesmo `ContaParaPagamento` do PDV)."""
+
+    comanda_id: int
+    status: str
+    mesa_numero: int | None = None
+    atendente: str | None = None
+    itens: list[LinhaDaConta]
+    total: str
+    total_pago: str
+    # O que falta receber. Vem pronto: o app nunca subtrai.
+    restante: str
+    # O "Por pessoa (N)" para N = 1..6, nessa ordem (a posição 0 é N=1). Arredonda
+    # para cima, como o PDV: com R$ 10,00 entre 3 ninguém fica devendo um centavo.
+    por_pessoa: list[str]
+
+
+class ContaFechada(ContaParaPagamento):
+    """A resposta de "Fechar conta": a conta em conferência e o aviso da pré-conta.
+
+    `impressao` é `None` quando a conta JÁ estava em conferência (o garçom voltou
+    e tocou de novo): não sai uma segunda pré-conta em silêncio.
+    """
+
+    impressao: ResultadoDaImpressao | None = None
+
+
+class FuncionarioDoConsumo(BaseModel):
+    id: int
+    nome: str
+
+
+class FuncionariosDoConsumo(RespostaBase):
+    funcionarios: list[FuncionarioDoConsumo]
+
+
+class Pagamento(BaseModel):
+    """Um recebimento. `valor` é texto (regra 1) e aceita vírgula ("44,00")."""
+
+    forma: Literal["DINHEIRO", "PIX", "DEBITO", "CREDITO", "CONSUMO_INTERNO"]
+    valor: str
+    # Só no consumo interno: quem pegou e o traço da assinatura (o JSON do PDV).
+    funcionario_id: int | None = None
+    assinatura: str | None = None
+
+
+class PagamentoAceito(RespostaBase):
+    comanda_id: int
+    total_conta: str
+    total_pago: str
+    restante: str
+    # Só em dinheiro acima do que faltava.
+    troco: str | None = None
+    # `True` = quitou: a mesa está livre e o recibo foi mandado ao papel.
+    comanda_fechada: bool
+    # O recibo de pagamento. `None` enquanto a conta não quitou (parcial não tem papel).
+    impressao: ResultadoDaImpressao | None = None

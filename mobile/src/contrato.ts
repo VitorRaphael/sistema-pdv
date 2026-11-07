@@ -84,8 +84,6 @@ export type Pedido = {
   /** Mesa OU comanda, nunca as duas e nunca nenhuma — o Núcleo recusa com 409. */
   mesa_id?: number | null;
   comanda_id?: number | null;
-  /** A Senha de Login da loja. */
-  pin: string;
   funcionario_id?: number | null;
   itens: ItemDoPedido[];
 };
@@ -104,6 +102,103 @@ export type PedidoAceito = {
   itens_lancados: number;
   total: string;
   impressao: ResultadoDaImpressao;
+};
+
+/** Uma linha da conta. `enviado`: a cozinha já recebeu — o cancelamento gera cupom lá. */
+export type ItemDaComanda = {
+  id: number;
+  /** Casa com a foto do cardápio (`FotosDoCardapio.fotos`). */
+  produto_id: number;
+  produto: string;
+  quantidade: number;
+  observacao: string | null;
+  enviado: boolean;
+  /** Preço × quantidade, calculado no Núcleo. */
+  subtotal: string;
+};
+
+export type ComandaDetalhada = {
+  versao_contrato: number;
+  comanda_id: number;
+  status: string;
+  mesa_numero: number | null;
+  itens: ItemDaComanda[];
+  total: string;
+};
+
+/** Cancelar é a única ação do atendente que pede senha (Login ou Operacional). */
+export type Cancelamento = {
+  motivo: string;
+  senha: string;
+};
+
+export type CancelamentoAceito = {
+  versao_contrato: number;
+  comanda_id: number;
+  /** O que sobrou a pagar. */
+  total: string;
+  impressao: ResultadoDaImpressao;
+};
+
+/** Uma linha da tela de pagamento. `valor` é preço × quantidade, do Núcleo. */
+export type LinhaDaConta = {
+  produto_id: number;
+  quantidade: number;
+  descricao: string;
+  valor: string;
+};
+
+/** `GET /comandas/{id}/pagamento`: o instantâneo da tela "Receber pagamento". */
+export type ContaParaPagamento = {
+  versao_contrato: number;
+  comanda_id: number;
+  status: string;
+  mesa_numero: number | null;
+  atendente: string | null;
+  itens: LinhaDaConta[];
+  total: string;
+  total_pago: string;
+  /** O que falta. O app nunca subtrai. */
+  restante: string;
+  /** "Por pessoa" para 1..6 pessoas, nessa ordem (posição 0 = 1 pessoa). Vem do Núcleo. */
+  por_pessoa: string[];
+};
+
+/** `POST /comandas/{id}/fechar-conta`. `impressao` é `null` se a conta já estava fechada. */
+export type ContaFechada = ContaParaPagamento & {
+  impressao: ResultadoDaImpressao | null;
+};
+
+export type FuncionarioDoConsumo = { id: number; nome: string };
+
+export type FuncionariosDoConsumo = {
+  versao_contrato: number;
+  funcionarios: FuncionarioDoConsumo[];
+};
+
+export type FormaDePagamento = 'DINHEIRO' | 'PIX' | 'DEBITO' | 'CREDITO' | 'CONSUMO_INTERNO';
+
+export type Pagamento = {
+  forma: FormaDePagamento;
+  /** Texto, como digitado ("44,00" vale). Quem lê é o Núcleo. */
+  valor: string;
+  /** Só no consumo interno. */
+  funcionario_id?: number | null;
+  /** O JSON do traço (`{"v":1,"w","h","tracos"}`); só no consumo interno. */
+  assinatura?: string | null;
+};
+
+export type PagamentoAceito = {
+  versao_contrato: number;
+  comanda_id: number;
+  total_conta: string;
+  total_pago: string;
+  restante: string;
+  /** Só em dinheiro acima do que faltava. */
+  troco: string | null;
+  /** `true` = quitou: mesa livre, e `impressao` é o recibo. */
+  comanda_fechada: boolean;
+  impressao: ResultadoDaImpressao | null;
 };
 
 /** O corpo de erro do contrato. `codigo` é o nome da classe lá no Núcleo. */

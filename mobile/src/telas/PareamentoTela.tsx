@@ -6,10 +6,10 @@
  * do salão. Por isso "Digitar à mão" fica visível o tempo todo, e não escondido
  * atrás de um erro.
  *
- * A senha da loja é pedida aqui, uma vez, e guardada com o token (ver
- * `pareamento.ts`). O pareamento só é dado por concluído depois de o `saude`
- * responder: gravar credencial que nunca foi testada só adiaria a descoberta
- * do erro para o primeiro pedido, que é o pior momento possível.
+ * Não há senha aqui nem no pedido (decisão de 2026-11-03): parear uma vez basta,
+ * e o token é a autorização do aparelho. O pareamento só é dado por concluído
+ * depois de o `saude` responder: gravar credencial que nunca foi testada só
+ * adiaria a descoberta do erro para o primeiro pedido.
  */
 
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -33,16 +33,11 @@ export function PareamentoTela({ aoParear }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [conferindo, setConferindo] = useState(false);
 
-  // O que o QR trouxe, esperando a senha. A senha não vem no código: ela é da
-  // loja e é digitada por quem está autorizado a pôr o celular em campo.
-  const [pendente, setPendente] = useState<{ url: string; token: string } | null>(null);
-  const [senha, setSenha] = useState('');
-
   // Os campos da porta manual.
   const [urlDigitada, setUrlDigitada] = useState('');
   const [tokenDigitado, setTokenDigitado] = useState('');
 
-  async function concluir(url: string, token: string, senhaDigitada: string) {
+  async function concluir(url: string, token: string) {
     setErro(null);
     setConferindo(true);
     try {
@@ -54,7 +49,7 @@ export function PareamentoTela({ aoParear }: Props) {
         setErro('O caixa ainda não tem um código de pareamento. Peça para gerar um no PDV.');
         return;
       }
-      aoParear({ conexao: { url, token }, senha: senhaDigitada }, resposta.loja);
+      aoParear({ conexao: { url, token } }, resposta.loja);
     } catch (falha) {
       setErro(
         falha instanceof FalhaDoNucleo
@@ -67,7 +62,7 @@ export function PareamentoTela({ aoParear }: Props) {
   }
 
   function aoLerCodigo(conteudo: string) {
-    if (pendente || conferindo) return; // a câmera dispara muitas vezes por segundo
+    if (conferindo) return; // a câmera dispara muitas vezes por segundo
     const lido = lerQr(conteudo);
     if (!lido) {
       setErro('Este código não é o do caixa. Aponte para o QR da tela de Configurações.');
@@ -75,7 +70,7 @@ export function PareamentoTela({ aoParear }: Props) {
     }
     setErro(null);
     batida('sucesso');
-    setPendente(lido);
+    void concluir(lido.url, lido.token);
   }
 
   function confirmarDigitado() {
@@ -88,61 +83,7 @@ export function PareamentoTela({ aoParear }: Props) {
       setErro('Digite o código que aparece embaixo do endereço, no PDV.');
       return;
     }
-    setPendente({ url, token: tokenDigitado.trim() });
-  }
-
-  // ------------------------------------------------------------------
-  // Terceiro passo: a senha da loja, para os dois caminhos
-  // ------------------------------------------------------------------
-  if (pendente) {
-    return (
-      <KeyboardAvoidingView
-        style={estilos.tela}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView contentContainerStyle={estilos.conteudo}>
-          <Text style={estilos.titulo}>Senha da loja</Text>
-          <Text style={estilos.ajuda}>
-            É a Senha de Login usada no PDV. Ela fica guardada neste aparelho, para o
-            atendimento não parar a cada pedido.
-          </Text>
-          <Cartao tom="marca">
-            <Text style={estilos.endereco}>{pendente.url}</Text>
-          </Cartao>
-
-          <Campo
-            value={senha}
-            onChangeText={setSenha}
-            placeholder="Senha de Login"
-            secureTextEntry
-            keyboardType="number-pad"
-            autoFocus
-          />
-
-          {erro ? (
-            <Cartao tom="perigo">
-              <Text style={estilos.erro}>{erro}</Text>
-            </Cartao>
-          ) : null}
-
-          <Botao
-            rotulo="Conectar ao caixa"
-            desligado={!senha}
-            ocupado={conferindo}
-            aoTocar={() => void concluir(pendente.url, pendente.token, senha)}
-          />
-          <Botao
-            rotulo="Voltar"
-            variante="link"
-            aoTocar={() => {
-              setPendente(null);
-              setSenha('');
-              setErro(null);
-            }}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
+    void concluir(url, tokenDigitado.trim());
   }
 
   // ------------------------------------------------------------------

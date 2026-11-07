@@ -8,6 +8,7 @@ vivem no mesmo arquivo porque toda regra de item depende do status da comanda
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -17,6 +18,7 @@ from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusComanda, StatusMesa
 from gestor_comercial.domain.item_comanda import ItemComanda
 from gestor_comercial.domain.mesa import Mesa
+from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
 from gestor_comercial.services.dinheiro import ZERO, dinheiro
@@ -484,6 +486,26 @@ class ComandaService:
         self.uow.commit()
 
     def cancelar_item(self, item_id: int, motivo: str, pin_gerente: str) -> ItemComanda:
+        return self._cancelar_item(
+            item_id, motivo, lambda: self.auth.validar_pin_gerente(pin_gerente)
+        )
+
+    def cancelar_item_autorizado(
+        self, item_id: int, motivo: str, autorizado_por: Usuario
+    ) -> ItemComanda:
+        """O mesmo cancelamento, com a autorização feita por fora.
+
+        Existe para o app do atendente: a senha dele vale no Nível 1 (Login,
+        Operacional ou Master) e a cascata do PDV (`validar_pin_gerente`) começa
+        no Nível 2. Quem chama confere a senha ANTES e entrega o usuário que
+        responde pelo ato; todas as outras recusas (item já cancelado, comanda
+        fora de "aberta", motivo vazio) seguem sendo daqui.
+        """
+        return self._cancelar_item(item_id, motivo, lambda: autorizado_por)
+
+    def _cancelar_item(
+        self, item_id: int, motivo: str, autorizar: Callable[[], Usuario]
+    ) -> ItemComanda:
         item = self._buscar_item(item_id)
         comanda = self.buscar(item.comanda_id)
         self._exigir_aberta(comanda, "cancelar itens")
@@ -492,7 +514,7 @@ class ComandaService:
             raise RegraDeNegocioError("Este item já está cancelado.")
 
         motivo_limpo = self._exigir_motivo(motivo)
-        gerente = self.auth.validar_pin_gerente(pin_gerente)
+        gerente = autorizar()
 
         item.cancelado = True
         item.cancelado_em = datetime.now()
@@ -638,6 +660,19 @@ class ComandaService:
         return valor
 
     def cancelar(self, comanda_id: int, motivo: str, pin_gerente: str) -> Comanda:
+        return self._cancelar(
+            comanda_id, motivo, lambda: self.auth.validar_pin_gerente(pin_gerente)
+        )
+
+    def cancelar_autorizado(
+        self, comanda_id: int, motivo: str, autorizado_por: Usuario
+    ) -> Comanda:
+        """`cancelar` com a autorização feita por fora — ver `cancelar_item_autorizado`."""
+        return self._cancelar(comanda_id, motivo, lambda: autorizado_por)
+
+    def _cancelar(
+        self, comanda_id: int, motivo: str, autorizar: Callable[[], Usuario]
+    ) -> Comanda:
         comanda = self.buscar(comanda_id)
         if comanda.status is StatusComanda.CANCELADA:
             raise RegraDeNegocioError(f"A comanda {comanda_id} já está cancelada.")
@@ -658,7 +693,7 @@ class ComandaService:
                 "Faça o estorno do pagamento antes."
             )
 
-        gerente = self.auth.validar_pin_gerente(pin_gerente)
+        gerente = autorizar()
         agora = datetime.now()
 
         for item in self.uow.itens.listar_por_comanda(comanda_id):

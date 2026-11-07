@@ -1,0 +1,590 @@
+/**
+ * "Receber pagamento" (2026-11-07): o mesmo recebimento do PDV, no celular.
+ *
+ * Cada botão faz o que o PDV faz, pelo mesmo `PagamentoService` do Núcleo:
+ *  - **Registrar pagamento** grava o recebimento. Se quitou a conta, a mesa
+ *    fecha e o Núcleo imprime o **recibo de pagamento**; se foi parcial, a tela
+ *    continua com o que falta e **nenhum papel sai** (o recibo é da conta
+ *    fechada).
+ *  - **Consumo** pede quem consumiu e a assinatura dele — é ela que prova a
+ *    retirada, no lugar do PIN do gerente.
+ *
+ * Regras que vêm do resto do app:
+ *  - O app **não calcula dinheiro**: total, restante, "por pessoa" e troco
+ *    chegam prontos. "Dividir" só escolhe qual dos seis valores já calculados
+ *    mostrar (no PDV também é só exibição).
+ *  - **Falha de impressão é âmbar**: o dinheiro já entrou quando o recibo falha,
+ *    então não há "tentar de novo" (reenviar seria cobrar duas vezes).
+ *  - O botão fica desligado durante o envio: sem idempotência por chave, dois
+ *    toques são dois pagamentos.
+ *  - **Nenhuma forma vem escolhida.** Um padrão passaria despercebido e o
+ *    recebimento sairia na forma errada no fechamento do caixa.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import {
+  ContaParaPagamento,
+  FormaDePagamento,
+  FuncionarioDoConsumo,
+  PagamentoAceito,
+} from '../contrato';
+import {
+  Conexao,
+  FalhaDoNucleo,
+  contaParaPagamento,
+  funcionariosDoConsumo,
+  registrarPagamento,
+} from '../nucleo';
+import { Cartao, Toque, batida } from '../ui';
+import { AssinaturaPad } from './AssinaturaPad';
+import { useFotosDoCardapio } from './useFotosDoCardapio';
+import { IconeCheck, IconeVoltar, MiniaturaDoProduto, numerosTabulares, visual } from './visualAtendente';
+
+type Props = {
+  conexao: Conexao;
+  comandaId: number;
+  numeroDaMesa: number;
+  /** O aviso âmbar da pré-conta que não saiu (vem do "Fechar conta"), ou `null`. */
+  avisoDaPreConta: string | null;
+  /** "Voltar à mesa": a conta continua em conferência, com o que já foi recebido. */
+  aoVoltar: () => void;
+  /** A conta quitada e o aviso lido: de volta ao salão. */
+  aoConcluir: () => void;
+  /** Algo mudou na conta (um pagamento parcial): o salão precisa reler. */
+  aoMudar: () => void;
+  aoFalhar: (falha: FalhaDoNucleo) => void;
+};
+
+/** Na ordem do mockup. */
+const FORMAS: { forma: FormaDePagamento; rotulo: string }[] = [
+  { forma: 'DINHEIRO', rotulo: 'Dinheiro' },
+  { forma: 'PIX', rotulo: 'Pix' },
+  { forma: 'DEBITO', rotulo: 'Débito' },
+  { forma: 'CREDITO', rotulo: 'Crédito' },
+  { forma: 'CONSUMO_INTERNO', rotulo: 'Consumo' },
+];
+
+/** "44.00" → "44,00": só troca o separador para o campo; não é conta. */
+function paraOCampo(valor: string): string {
+  return valor.replace('.', ',');
+}
+
+/** Aceita dígitos e UM separador, no máximo duas casas: o que o campo de dinheiro pode conter. */
+export function filtrarValorDigitado(texto: string): string {
+  const limpo = texto.replace(/[^\d.,]/g, '').replace('.', ',');
+  const [inteiro, ...resto] = limpo.split(',');
+  if (resto.length === 0) return inteiro;
+  return `${inteiro},${resto.join('').slice(0, 2)}`;
+}
+
+export function PagamentoTela({
+  conexao,
+  comandaId,
+  numeroDaMesa,
+  avisoDaPreConta,
+  aoVoltar,
+  aoConcluir,
+  aoMudar,
+  aoFalhar,
+}: Props) {
+  const fotos = useFotosDoCardapio(conexao);
+  const [conta, setConta] = useState<ContaParaPagamento | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [pessoas, setPessoas] = useState(1);
+  const [forma, setForma] = useState<FormaDePagamento | null>(null);
+  const [valor, setValor] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  /** O que o último recebimento parcial deixou, para a tela dizer. */
+  const [parcial, setParcial] = useState<string | null>(null);
+  const [concluido, setConcluido] = useState<PagamentoAceito | null>(null);
+
+  const [funcionarios, setFuncionarios] = useState<FuncionarioDoConsumo[]>([]);
+  const [funcionarioId, setFuncionarioId] = useState<number | null>(null);
+  const [assinatura, setAssinatura] = useState<string | null>(null);
+  const [assinando, setAssinando] = useState(false);
+
+  const tratar = useCallback(
+    (falha: unknown, padrao: string): boolean => {
+      if (falha instanceof FalhaDoNucleo) {
+        if (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO') {
+          aoFalhar(falha);
+          return true;
+        }
+        setErro(falha.message);
+      } else {
+        setErro(padrao);
+      }
+      return false;
+    },
+    [aoFalhar],
+  );
+
+  const carregar = useCallback(async () => {
+    try {
+      const lida = await contaParaPagamento(conexao, comandaId);
+      setConta(lida);
+      setValor(paraOCampo(lida.restante));
+      setErro(null);
+    } catch (falha) {
+      tratar(falha, 'Não foi possível ler a conta.');
+    }
+  }, [conexao, comandaId, tratar]);
+
+  useEffect(() => {
+    void (async () => {
+      await carregar();
+    })();
+  }, [carregar]);
+
+  // A lista de quem pode consumir só é pedida quando "Consumo" é escolhido.
+  useEffect(() => {
+    if (forma !== 'CONSUMO_INTERNO' || funcionarios.length > 0) return;
+    funcionariosDoConsumo(conexao)
+      .then((r) => setFuncionarios(r.funcionarios))
+      .catch((falha) => void tratar(falha, 'Não foi possível ler os funcionários.'));
+  }, [forma, funcionarios.length, conexao, tratar]);
+
+  function escolher(nova: FormaDePagamento) {
+    setForma(nova);
+    setErro(null);
+    // Trocar de forma descarta quem consumia e o traço: a assinatura é de UMA retirada.
+    setFuncionarioId(null);
+    setAssinatura(null);
+  }
+
+  const consumo = forma === 'CONSUMO_INTERNO';
+  const podeRegistrar =
+    forma !== null &&
+    valor.trim() !== '' &&
+    !enviando &&
+    (!consumo || (funcionarioId !== null && assinatura !== null));
+
+  async function registrar() {
+    // O botão desligado já impede, mas o segundo toque pode chegar antes de a
+    // tela repintar: dois envios seriam dois pagamentos.
+    if (!podeRegistrar || forma === null) return;
+    setEnviando(true);
+    setErro(null);
+    setParcial(null);
+    try {
+      const aceito = await registrarPagamento(conexao, comandaId, {
+        forma,
+        valor,
+        funcionario_id: consumo ? funcionarioId : null,
+        assinatura: consumo ? assinatura : null,
+      });
+      aoMudar();
+      if (aceito.comanda_fechada) {
+        batida(aceito.impressao?.sucesso === false ? 'aviso' : 'sucesso');
+        setConcluido(aceito);
+        return;
+      }
+      batida('sucesso');
+      setParcial(`Recebido R$ ${aceito.total_pago}. Falta R$ ${aceito.restante}.`);
+      setForma(null);
+      setFuncionarioId(null);
+      setAssinatura(null);
+      await carregar();
+    } catch (falha) {
+      if (tratar(falha, 'Não foi possível registrar o pagamento.')) return;
+      batida('aviso');
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  if (concluido !== null) {
+    return <Concluido numero={numeroDaMesa} aceito={concluido} aoConcluir={aoConcluir} />;
+  }
+
+  const topo = (
+    <View style={estilos.cabecalho}>
+      <Toque
+        accessibilityRole="button"
+        accessibilityLabel="Voltar à mesa"
+        onPress={aoVoltar}
+        hitSlop={12}
+        style={estilos.voltar}
+      >
+        <IconeVoltar cor={visual.acento} tamanho={20} />
+        <Text style={estilos.voltarTexto}>Voltar à mesa</Text>
+      </Toque>
+      <Text style={estilos.sobretitulo}>FECHAMENTO DE MESA</Text>
+      <Text accessibilityRole="header" style={estilos.titulo}>
+        {`Receber pagamento · Mesa ${numeroDaMesa}`}
+      </Text>
+      <Text style={estilos.comanda}>{`Comanda #${comandaId}`}</Text>
+    </View>
+  );
+
+  if (conta === null) {
+    return (
+      <View style={estilos.tela}>
+        {topo}
+        {erro ? (
+          <Cartao tom="perigo" style={estilos.cartaoErro}>
+            <Text style={estilos.erro}>{erro}</Text>
+          </Cartao>
+        ) : (
+          <ActivityIndicator color={visual.acento} size="large" style={estilos.carregando} />
+        )}
+      </View>
+    );
+  }
+
+  const jaRecebido = conta.total_pago !== '0.00';
+
+  return (
+    <KeyboardAvoidingView style={estilos.tela} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {topo}
+      <ScrollView
+        style={estilos.lista}
+        contentContainerStyle={estilos.conteudo}
+        keyboardShouldPersistTaps="handled"
+        scrollEnabled={!assinando}
+      >
+        {avisoDaPreConta ? (
+          <Cartao tom="aviso">
+            <Text style={estilos.avisoTexto}>{avisoDaPreConta}</Text>
+          </Cartao>
+        ) : null}
+
+        <View style={estilos.cartao}>
+          <Text style={estilos.secao}>CONSUMO DA MESA</Text>
+          {conta.itens.map((item, i) => (
+            <View key={`${item.produto_id}-${i}`} style={[estilos.linha, i > 0 && estilos.linhaComDivisor]}>
+              <MiniaturaDoProduto base64={fotos[String(item.produto_id)]} tamanho={32} />
+              <Text style={estilos.linhaNome} numberOfLines={1}>
+                <Text style={estilos.linhaQtd}>{item.quantidade}× </Text>
+                {item.descricao}
+              </Text>
+              <Text style={[estilos.linhaValor, numerosTabulares]}>R$ {item.valor}</Text>
+            </View>
+          ))}
+
+          <View style={estilos.total}>
+            <Text style={estilos.totalRotulo}>Total da conta</Text>
+            <Text style={[estilos.totalValor, numerosTabulares]}>R$ {conta.total}</Text>
+          </View>
+
+          {jaRecebido ? (
+            <View style={estilos.porPessoa}>
+              <Text style={estilos.porPessoaRotulo}>Já recebido</Text>
+              <Text style={[estilos.porPessoaValor, numerosTabulares]}>R$ {conta.total_pago}</Text>
+            </View>
+          ) : null}
+          {jaRecebido ? (
+            <View style={estilos.porPessoa}>
+              <Text style={estilos.porPessoaRotulo}>Falta receber</Text>
+              <Text style={[estilos.restante, numerosTabulares]}>R$ {conta.restante}</Text>
+            </View>
+          ) : null}
+
+          <View style={estilos.porPessoa}>
+            <Text style={estilos.porPessoaRotulo}>{`Por pessoa (${pessoas})`}</Text>
+            <Text style={[estilos.porPessoaValor, numerosTabulares]}>
+              R$ {conta.por_pessoa[pessoas - 1]}
+            </Text>
+          </View>
+          <View style={estilos.dividir}>
+            <Text style={estilos.dividirRotulo}>DIVIDIR</Text>
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <Toque
+                key={n}
+                accessibilityRole="button"
+                accessibilityLabel={`Dividir por ${n}`}
+                accessibilityState={{ selected: pessoas === n }}
+                vibrar={false}
+                onPress={() => setPessoas(n)}
+                style={[estilos.bolinha, pessoas === n && estilos.bolinhaAtiva]}
+              >
+                <Text style={[estilos.bolinhaTexto, pessoas === n && estilos.bolinhaTextoAtiva]}>{n}</Text>
+              </Toque>
+            ))}
+          </View>
+        </View>
+
+        <View style={estilos.cartao}>
+          <Text style={estilos.pagTitulo}>Registrar pagamento</Text>
+          <Text style={estilos.pagSub}>Informe a forma e o valor recebido.</Text>
+
+          <View style={estilos.formas}>
+            {FORMAS.map(({ forma: f, rotulo }) => {
+              const ativa = forma === f;
+              return (
+                <Toque
+                  key={f}
+                  accessibilityRole="button"
+                  accessibilityLabel={rotulo}
+                  accessibilityState={{ selected: ativa }}
+                  vibrar={false}
+                  onPress={() => escolher(f)}
+                  style={[estilos.forma, ativa && estilos.formaAtiva]}
+                >
+                  <Text style={[estilos.formaTexto, ativa && estilos.formaTextoAtiva]}>{rotulo}</Text>
+                  {ativa ? <IconeCheck cor={visual.acento} tamanho={20} /> : null}
+                </Toque>
+              );
+            })}
+          </View>
+
+          <Text style={[estilos.secao, estilos.valorRotulo]}>VALOR RECEBIDO</Text>
+          <View style={estilos.valorCampo}>
+            <Text style={estilos.valorMoeda}>R$</Text>
+            <TextInput
+              value={valor}
+              onChangeText={(t) => setValor(filtrarValorDigitado(t))}
+              accessibilityLabel="Valor recebido"
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              style={[estilos.valorTexto, numerosTabulares]}
+              selectionColor={visual.acento}
+              cursorColor={visual.acento}
+              placeholder="0,00"
+              placeholderTextColor={visual.textoFraco}
+            />
+          </View>
+
+          {consumo ? (
+            <View style={estilos.consumo}>
+              <Text style={estilos.secao}>QUEM CONSUMIU</Text>
+              <View style={estilos.quem}>
+                {funcionarios.length === 0 ? (
+                  <Text style={estilos.pagSub}>Carregando funcionários…</Text>
+                ) : null}
+                {funcionarios.map((f) => (
+                  <Toque
+                    key={f.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Funcionário ${f.nome}`}
+                    accessibilityState={{ selected: funcionarioId === f.id }}
+                    vibrar={false}
+                    onPress={() => setFuncionarioId(f.id)}
+                    style={[estilos.quemPilula, funcionarioId === f.id && estilos.quemPilulaAtiva]}
+                  >
+                    <Text
+                      style={[estilos.quemTexto, funcionarioId === f.id && estilos.quemTextoAtivo]}
+                      numberOfLines={1}
+                    >
+                      {f.nome}
+                    </Text>
+                  </Toque>
+                ))}
+              </View>
+              <Text style={[estilos.secao, estilos.valorRotulo]}>ASSINATURA</Text>
+              <AssinaturaPad aoMudar={setAssinatura} aoTocando={setAssinando} />
+            </View>
+          ) : null}
+
+          {parcial ? <Text style={estilos.parcial}>{parcial}</Text> : null}
+          {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+        </View>
+      </ScrollView>
+
+      <View style={estilos.rodape}>
+        <Toque
+          accessibilityRole="button"
+          accessibilityLabel="Registrar pagamento"
+          accessibilityState={{ disabled: !podeRegistrar, busy: enviando }}
+          disabled={!podeRegistrar}
+          onPress={() => void registrar()}
+          style={[estilos.registrar, !podeRegistrar && estilos.registrarDesligado]}
+        >
+          {enviando ? (
+            <ActivityIndicator color={visual.acentoTexto} />
+          ) : (
+            <>
+              <IconeCheck cor={visual.acentoTexto} tamanho={20} />
+              <Text style={estilos.registrarTexto}>Registrar pagamento</Text>
+            </>
+          )}
+        </Toque>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+/** A conta quitada: o troco, se houve, e o que aconteceu com o recibo. */
+function Concluido({
+  numero,
+  aceito,
+  aoConcluir,
+}: {
+  numero: number;
+  aceito: PagamentoAceito;
+  aoConcluir: () => void;
+}) {
+  const reciboFalhou = aceito.impressao !== null && !aceito.impressao.sucesso;
+  return (
+    <View style={[estilos.tela, estilos.concluido]}>
+      <IconeCheck cor={visual.livre} tamanho={64} />
+      <Text accessibilityRole="header" style={estilos.concluidoTitulo}>{`Mesa ${numero} fechada`}</Text>
+      <Text style={estilos.concluidoTexto}>Pagamento registrado. A mesa está livre.</Text>
+      {aceito.troco !== null ? (
+        <Cartao tom="marca" style={estilos.troco}>
+          <Text style={estilos.trocoRotulo}>TROCO</Text>
+          <Text style={[estilos.trocoValor, numerosTabulares]}>R$ {aceito.troco}</Text>
+        </Cartao>
+      ) : null}
+      {reciboFalhou ? (
+        <Cartao tom="aviso" style={estilos.troco}>
+          <Text style={estilos.avisoTexto}>
+            O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.
+            {aceito.impressao?.mensagem ? `\n\n${aceito.impressao.mensagem}` : ''}
+          </Text>
+        </Cartao>
+      ) : (
+        <Text style={estilos.concluidoTexto}>Recibo de pagamento enviado à impressora.</Text>
+      )}
+      <Toque
+        accessibilityRole="button"
+        accessibilityLabel="Voltar ao salão"
+        onPress={aoConcluir}
+        style={estilos.registrar}
+      >
+        <Text style={estilos.registrarTexto}>Voltar ao salão</Text>
+      </Toque>
+    </View>
+  );
+}
+
+const estilos = StyleSheet.create({
+  tela: { flex: 1, backgroundColor: visual.fundo },
+  cabecalho: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 2 },
+  voltar: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 36, marginLeft: -2 },
+  voltarTexto: { color: visual.acento, fontSize: 17, fontWeight: '600' },
+  sobretitulo: { color: visual.acento, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, marginTop: 6 },
+  titulo: { color: visual.texto, fontSize: 26, fontWeight: '800' },
+  comanda: { color: visual.textoFraco, fontSize: 13 },
+  lista: { flex: 1, borderTopWidth: 1, borderTopColor: visual.borda },
+  conteudo: { padding: 16, gap: 14 },
+  carregando: { marginTop: 40 },
+  cartaoErro: { margin: 16 },
+  erro: { color: '#F87171', fontSize: 15, lineHeight: 21, marginTop: 10 },
+  avisoTexto: { color: '#EAB308', fontSize: 14, lineHeight: 20 },
+  parcial: { color: visual.acento, fontSize: 14, fontWeight: '600', marginTop: 10 },
+
+  cartao: {
+    padding: 16,
+    borderRadius: visual.raio,
+    backgroundColor: visual.cartao,
+    borderWidth: 1,
+    borderColor: visual.borda,
+  },
+  secao: { color: visual.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 0.9 },
+  linha: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  linhaComDivisor: { borderTopWidth: 1, borderTopColor: visual.borda },
+  linhaNome: { flex: 1, color: visual.texto, fontSize: 15 },
+  linhaQtd: { color: visual.textoFraco },
+  linhaValor: { color: visual.texto, fontSize: 15, fontWeight: '600' },
+  total: {
+    marginTop: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: visual.acentoBordaSuave,
+    backgroundColor: visual.cartaoNoPedido,
+  },
+  totalRotulo: { color: visual.texto, fontSize: 17, fontWeight: '700' },
+  totalValor: { color: visual.acento, fontSize: 26, fontWeight: '900' },
+  porPessoa: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
+  porPessoaRotulo: { color: visual.textoFraco, fontSize: 15 },
+  porPessoaValor: { color: visual.texto, fontSize: 15, fontWeight: '600' },
+  restante: { color: visual.acento, fontSize: 15, fontWeight: '800' },
+  dividir: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  dividirRotulo: { color: visual.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 0.9, marginRight: 4 },
+  bolinha: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: visual.controle,
+  },
+  bolinhaAtiva: { backgroundColor: visual.acento },
+  bolinhaTexto: { color: visual.textoFraco, fontSize: 16, fontWeight: '700' },
+  bolinhaTextoAtiva: { color: visual.acentoTexto },
+
+  pagTitulo: { color: visual.texto, fontSize: 18, fontWeight: '700' },
+  pagSub: { color: visual.textoFraco, fontSize: 13, marginTop: 2, marginBottom: 14 },
+  formas: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  forma: {
+    width: '48%',
+    flexGrow: 1,
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: visual.borda,
+    backgroundColor: visual.fundo,
+  },
+  formaAtiva: { borderColor: visual.acento, backgroundColor: visual.cartaoNoPedido },
+  formaTexto: { color: visual.textoFraco, fontSize: 16, fontWeight: '600' },
+  formaTextoAtiva: { color: visual.texto },
+  valorRotulo: { marginTop: 18, marginBottom: 8 },
+  valorCampo: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: visual.borda,
+    backgroundColor: visual.fundo,
+  },
+  valorMoeda: { color: visual.textoFraco, fontSize: 18 },
+  valorTexto: { flex: 1, color: visual.texto, fontSize: 22, fontWeight: '700', padding: 0 },
+  consumo: { marginTop: 18 },
+  quem: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  quemPilula: {
+    height: 38,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: visual.borda,
+    backgroundColor: visual.superficie,
+  },
+  quemPilulaAtiva: { backgroundColor: visual.acento, borderColor: visual.acento },
+  quemTexto: { color: visual.textoFraco, fontSize: 14, fontWeight: '600' },
+  quemTextoAtivo: { color: visual.acentoTexto },
+
+  rodape: { padding: 16, borderTopWidth: 1, borderTopColor: visual.borda },
+  registrar: {
+    height: 54,
+    flexDirection: 'row',
+    gap: 10,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: visual.acento,
+  },
+  registrarDesligado: { opacity: 0.4 },
+  registrarTexto: { color: visual.acentoTexto, fontSize: 17, fontWeight: '700' },
+
+  concluido: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
+  concluidoTitulo: { color: visual.texto, fontSize: 26, fontWeight: '800' },
+  concluidoTexto: { color: visual.textoFraco, fontSize: 15, textAlign: 'center' },
+  troco: { alignSelf: 'stretch', alignItems: 'center', gap: 4 },
+  trocoRotulo: { color: visual.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 0.9 },
+  trocoValor: { color: visual.acento, fontSize: 34, fontWeight: '900' },
+});

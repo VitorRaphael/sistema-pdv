@@ -27,8 +27,10 @@ from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
 from gestor_comercial.services.cardapio_service import CardapioService
 from gestor_comercial.services.comanda_service import ComandaService
+from gestor_comercial.services.funcionario_service import FuncionarioService
 from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.loja_config_service import LojaConfigService
+from gestor_comercial.services.pagamento_service import PagamentoService
 from gestor_comercial.services.pareamento_service import PareamentoService
 
 
@@ -40,6 +42,8 @@ class ContextoDaRequisicao:
     auth: AuthService
     cardapio: CardapioService
     comandas: ComandaService
+    funcionarios: FuncionarioService
+    pagamentos: PagamentoService
     impressao: ImpressaoService
     loja: LojaConfigService
     pareamento: PareamentoService
@@ -59,11 +63,15 @@ def montar(uow: UnitOfWork) -> ContextoDaRequisicao:
     não existe janela nenhuma para congelar.
     """
     auth = AuthService(uow)
+    comandas = ComandaService(uow, auth)
+    funcionarios = FuncionarioService(uow, auth)
     return ContextoDaRequisicao(
         uow=uow,
         auth=auth,
         cardapio=CardapioService(uow, auth),
-        comandas=ComandaService(uow, auth),
+        comandas=comandas,
+        funcionarios=funcionarios,
+        pagamentos=PagamentoService(uow, auth, comandas, funcionarios),
         impressao=ImpressaoService(uow, auth),
         loja=LojaConfigService(uow),
         pareamento=PareamentoService(uow),

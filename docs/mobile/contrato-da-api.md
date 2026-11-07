@@ -50,6 +50,9 @@ regra, porque o app precisa poder pingar antes de parear.
 | GET | `/api/v1/cardapio` | categorias, subcategorias e produtos vendáveis |
 | GET | `/api/v1/mesas` | situação do salão |
 | POST | `/api/v1/pedidos` | lança itens numa comanda e manda para a produção |
+| GET | `/api/v1/comandas/{id}` | a conta como está: itens (com `id`), total, status |
+| POST | `/api/v1/comandas/{id}/itens/{item_id}/cancelar` | cancela um item — **pede senha** |
+| POST | `/api/v1/comandas/{id}/cancelar` | cancela a conta inteira — **pede senha** |
 
 Toda resposta carrega `versao_contrato`. Se o app receber um número maior do que
 conhece, ele mostra "atualize o aplicativo" em vez de quebrar em campo.
@@ -105,7 +108,6 @@ que já está na mesa.
 {
   "mesa_id": 12,
   "comanda_id": null,
-  "pin": "1234",
   "funcionario_id": 3,
   "itens": [
     {"produto_id": 88, "quantidade": 2, "observacao": "sem cebola"}
@@ -128,10 +130,12 @@ com a mesma frase que o PDV mostra.
 > única coisa que este documento promete e o app não faz. Resolver é acrescentar
 > a rota aqui primeiro.
 
-O `pin` é a **Senha de Login da loja** (na Fase 1 o sistema não tem PIN por
-funcionário — ele foi removido no §3.13 e volta na Fase 1.5). Quem lançou vem do
-`funcionario_id`, que o app escolhe numa lista e o Núcleo grava por
-`definir_atendente`.
+**Lançar pedido não pede senha** (decisão do Vitor, 2026-11-03): o aparelho
+pareado, com o token, já é a autorização. O corpo não tem mais `pin`; um app
+antigo que ainda o mande é aceito e o campo é ignorado. Senha só existe para o
+que **cancela** algo (item ou pedido) — rota que ainda não existe aqui e entra
+neste documento antes de entrar no código. Quem lançou vem do `funcionario_id`,
+que o app escolhe numa lista e o Núcleo grava por `definir_atendente`.
 
 Resposta **201**:
 
@@ -145,6 +149,107 @@ Resposta **201**:
   "impressao": {"sucesso": true, "enfileirado": false, "mensagem": null}
 }
 ```
+
+## Conta e cancelamento (2026-11-03)
+
+O atendente lança e fecha conta com liberdade total e **sem senha**. A única
+coisa que pede senha é **cancelar** — item ou conta inteira. Quem lança e quem
+cancela são o mesmo aparelho, então a senha é a barreira contra o cancelamento
+por engano ou por má-fé.
+
+### `GET /api/v1/comandas/{id}`
+
+```json
+{
+  "versao_contrato": 1,
+  "comanda_id": 41,
+  "status": "ABERTA",
+  "mesa_numero": 12,
+  "itens": [
+    {"id": 305, "produto": "X-Burger", "quantidade": 2, "observacao": null,
+     "enviado": true, "subtotal": "40.00"}
+  ],
+  "total": "40.00"
+}
+```
+
+Só vêm os itens **não cancelados**. `enviado` diz se a cozinha já recebeu o item.
+`subtotal` e `total` são texto, calculados no Núcleo (regra 1: o app não soma).
+
+### `POST /api/v1/comandas/{id}/itens/{item_id}/cancelar` e `POST /api/v1/comandas/{id}/cancelar`
+
+```json
+{"motivo": "Cliente desistiu", "senha": "123456"}
+```
+
+A `senha` vale se for a **Senha de Login** ou a **Operacional** da loja (a Master
+também vale: nível mais alto autentica onde um mais baixo é exigido). Senha
+errada → **401** `NaoAutorizadoError`, antes de qualquer outra coisa, sem tocar
+na conta. `motivo` vazio → 409. Item de outra conta → 404. Sem caixa aberto →
+409 com a mesma frase do PDV. Quem fica gravado como autorizador é o operador
+que abriu o caixa, como nas vendas do celular.
+
+Resposta **200**:
+
+```json
+{"versao_contrato": 1, "comanda_id": 41, "total": "0.00",
+ "impressao": {"sucesso": true, "enfileirado": false, "mensagem": null}}
+```
+
+`total` é o que sobrou a pagar. A ordem é a da regra 2: **gravar primeiro, avisar
+a cozinha depois**. Se o item cancelado **já tinha saído** para a produção
+(`impresso_em`), sai um cupom **CANCELADO / NÃO PRODUZIR** na impressora da
+categoria do produto, com mesa, atendente, quantidade, observação e o motivo —
+é a mesma impressora que recebeu o pedido. Item que a cozinha nunca viu não gera
+cupom. Falha de papel volta em `impressao`, nunca como erro, e o app não oferece
+"tentar de novo" (o cancelamento já está gravado).
+
+## Fechar conta e receber pagamento (2026-11-07)
+
+O mesmo caminho do PDV, sem regra nova: **Fechar conta** = "Gerar conta" (trava
+os itens e imprime a **pré-conta**); **Registrar pagamento** = "Receber
+pagamento" (e, ao quitar, o **recibo de pagamento** sai no papel). Só
+acrescenta rotas e campos: `versao_contrato` continua 1. `ItemDaComanda` ganhou
+`produto_id` (o app casa com a foto do cardápio).
+
+### `POST /api/v1/comandas/{id}/fechar-conta`
+
+Sem corpo. `ABERTA → EM_CONFERENCIA` e a pré-conta na impressora padrão
+(gravar primeiro, imprimir depois: falha de papel é âmbar dentro do 200). Se a
+conta **já** estava em conferência, nada é regravado nem reimpresso e
+`impressao` vem `null` — o garçom que voltou à mesa segue ao pagamento.
+Resposta: a conta (abaixo) + `impressao`.
+
+### `GET /api/v1/comandas/{id}/pagamento`
+
+```json
+{"comanda_id": 48, "status": "EM_CONFERENCIA", "mesa_numero": 48, "atendente": "Ana",
+ "itens": [{"produto_id": 7, "quantidade": 2, "descricao": "Aipim Frito", "valor": "40.00"}],
+ "total": "44.00", "total_pago": "0.00", "restante": "44.00",
+ "por_pessoa": ["44.00", "22.00", "14.67", "11.00", "8.80", "7.34"]}
+```
+
+`por_pessoa[n-1]` é "Por pessoa" para `n` = 1..6, arredondado para cima (o app
+**não divide**). Pagamento parcial reaparece aqui com `total_pago`/`restante`.
+
+### `POST /api/v1/comandas/{id}/pagamentos` → 201
+
+```json
+{"forma": "PIX", "valor": "44,00", "funcionario_id": null, "assinatura": null}
+```
+
+`forma`: `DINHEIRO | PIX | DEBITO | CREDITO | CONSUMO_INTERNO`. `valor` é texto e
+aceita vírgula. `CONSUMO_INTERNO` exige `funcionario_id` e `assinatura` (o JSON
+do traço, `{"v":1,"w","h","tracos":[[[x,y],...]]}`). Resposta:
+`{comanda_id, total_conta, total_pago, restante, troco, comanda_fechada, impressao}`.
+`comanda_fechada: true` = quitou, mesa livre, e `impressao` é o **recibo**;
+parcial = `impressao: null` (sem papel). Só dinheiro acima do restante gera
+`troco`; as outras formas acima do restante são 409. Antes de fechar a conta, 409.
+**O app desliga o botão durante o envio**: dois toques seriam dois pagamentos.
+
+### `GET /api/v1/funcionarios`
+
+`{"funcionarios": [{"id", "nome"}]}` — os ativos, para escolher quem consome.
 
 ## Duas regras que o app precisa obedecer
 
@@ -165,7 +270,7 @@ exceção — para o app decidir comportamento sem ler português.
 
 | Status | Quando |
 |---|---|
-| 401 | token ou PIN inválido |
+| 401 | token inválido (e, nas rotas de cancelamento, senha inválida) |
 | 403 | acesso negado |
 | 404 | mesa, comanda ou produto inexistente |
 | 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada) |
@@ -174,7 +279,7 @@ exceção — para o app decidir comportamento sem ler português.
 
 ## Fora do contrato v1, de propósito
 
-Sem WebSocket ou push (o app pergunta quando precisa) · sem rotas de pagamento,
-fechamento de conta, cancelamento de item, caixa ou relatórios — tudo que pede
-olho humano e PIN de gerente continua só no PDV · sem idempotência por chave de
+Sem WebSocket ou push (o app pergunta quando precisa) · sem rotas de caixa ou relatórios,
+reabrir conta ou fechar com saldo — tudo que pede olho humano e PIN de gerente
+continua só no PDV · sem idempotência por chave de
 requisição: na Fase 1 o app desabilita o botão durante o envio.

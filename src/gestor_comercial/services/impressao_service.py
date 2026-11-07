@@ -267,6 +267,30 @@ class ImpressaoService:
         resultados = self._imprimir_grupos(comanda, itens, datetime.now(), segunda_via=True)
         return resultados
 
+    def imprimir_cancelamento(
+        self, comanda_id: int, item_ids: list[int]
+    ) -> list[ResultadoImpressao]:
+        """Avisa a produção do que foi cancelado DEPOIS de já ter saído para ela.
+
+        Só entra o item cancelado que a cozinha já tinha visto (`impresso_em`):
+        o que nunca foi impresso não existe para ela, e um cupom de cancelamento
+        de prato que ninguém recebeu só confunde. O roteamento é o de sempre —
+        a impressora da CATEGORIA do produto — para o aviso cair na mesma praça
+        que recebeu o pedido. Lista vazia é "nada a avisar", não erro.
+
+        Não mexe em `impresso_em` e não grava nada: é só papel.
+        """
+        comanda = self._buscar_comanda(comanda_id)
+        pedidos = set(item_ids)
+        itens = [
+            item
+            for item in self.uow.itens.listar_por_comanda(comanda.id)
+            if item.id in pedidos and item.cancelado and item.impresso_em is not None
+        ]
+        if not itens:
+            return []
+        return self._imprimir_grupos(comanda, itens, datetime.now(), False, cancelamento=True)
+
     # ------------------------------------------------------------------
     # Recibo do cliente
     # ------------------------------------------------------------------
@@ -412,6 +436,7 @@ class ImpressaoService:
         itens: list[ItemComanda],
         agora: datetime,
         segunda_via: bool,
+        cancelamento: bool = False,
     ) -> list[ResultadoImpressao]:
         """Imprime um cupom por impressora e devolve um resultado por grupo.
 
@@ -433,14 +458,14 @@ class ImpressaoService:
                 )
                 continue
 
-            documento = self._documento_producao(comanda, grupo, agora, segunda_via)
+            if cancelamento:
+                documento = self._documento_cancelamento(comanda, grupo, agora)
+                descricao = f"Cancelamento {self._destino_da_comanda(comanda)}"
+            else:
+                documento = self._documento_producao(comanda, grupo, agora, segunda_via)
+                descricao = f"Comanda {self._destino_da_comanda(comanda)}"
             resultados.append(
-                self._enviar(
-                    grupo.impressora,
-                    documento,
-                    len(grupo.itens),
-                    f"Comanda {self._destino_da_comanda(comanda)}",
-                )
+                self._enviar(grupo.impressora, documento, len(grupo.itens), descricao)
             )
 
         return resultados
@@ -671,6 +696,79 @@ class ImpressaoService:
     # ------------------------------------------------------------------
     # Montagem dos documentos
     # ------------------------------------------------------------------
+
+    def _documento_cancelamento(
+        self, comanda: Comanda, grupo: _GrupoDeImpressao, agora: datetime
+    ) -> Documento:
+        """Cupom de "NÃO FAZER": o que a cozinha já recebeu e foi cancelado.
+
+        A palavra CANCELADO sozinha na primeira linha, em negrito e centralizada,
+        é o que se lê de longe; o resto segue o cupom de produção (setor, mesa,
+        atendente, descrição e quantidade) para quem confere achar o pedido
+        original na pilha. O motivo vai impresso porque é a pergunta que a
+        cozinha faz ("o cliente desistiu ou foi erro?").
+        """
+        impressora = grupo.impressora
+        largura = cupom.largura_util(impressora.colunas)
+
+        documento: Documento = [
+            BlocoTexto("*** CANCELADO ***", negrito=True, centralizado=True),
+            BlocoTexto("NÃO PRODUZIR", negrito=True, centralizado=True),
+        ]
+        documento.extend(
+            BlocoTexto(linha, centralizado=True)
+            for linha in cupom.quebrar(f"Relatório para {impressora.nome}", largura)
+        )
+        documento.extend(
+            BlocoTexto(linha)
+            for linha in cupom.duas_colunas_ou_empilhado(
+                self._destino_rotulado(comanda),
+                f"Atendente: {self._nome_do_atendente(comanda)}",
+                largura,
+            )
+        )
+        documento.extend(
+            BlocoTexto(linha)
+            for linha in cupom.duas_colunas_ou_empilhado(
+                "Cancelado em:", cupom.data_hora_curta(agora), largura
+            )
+        )
+        documento.append(BlocoTexto(cupom.separador(largura)))
+
+        agrupados = cupom.agrupar_itens_producao(
+            [
+                (item.produto.id, item.produto.nome, item.quantidade, item.observacao)
+                for item in grupo.itens
+            ]
+        )
+        largura_qtd = max(
+            [len(ROTULO_QTD), *(len(str(q)) for _, _, q, _ in agrupados)] or [len(ROTULO_QTD)]
+        )
+        largura_descricao = max(largura - largura_qtd - 1, 1)
+        documento.append(
+            BlocoTexto(cupom.duas_colunas(ROTULO_DESCRICAO, ROTULO_QTD, largura), negrito=True)
+        )
+        documento.append(BlocoTexto(cupom.separador(largura)))
+        for _produto_id, nome, quantidade, observacao in agrupados:
+            documento.append(
+                BlocoTexto(
+                    cupom.duas_colunas(
+                        cupom.truncar(nome, largura_descricao), str(quantidade), largura
+                    ),
+                    negrito=True,
+                )
+            )
+            for linha in cupom.linha_secundaria(observacao, largura, prefixo="OBS: "):
+                documento.append(BlocoTexto(linha))
+
+        documento.append(BlocoTexto(cupom.separador(largura)))
+        motivos = list(dict.fromkeys(item.motivo_cancelamento for item in grupo.itens if item.motivo_cancelamento))
+        for motivo in motivos:
+            for linha in cupom.linha_secundaria(motivo, largura, prefixo="Motivo: "):
+                documento.append(BlocoTexto(linha))
+        documento.append(BlocoTexto(f"PEDIDO: {comanda.id}", negrito=True))
+        documento.append(BlocoTexto(cupom.separador(largura)))
+        return documento
 
     def _documento_producao(
         self,

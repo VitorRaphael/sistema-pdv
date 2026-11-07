@@ -66,26 +66,23 @@ export function lerEnderecoDigitado(texto: string): string | null {
 
 export type Credenciais = {
   conexao: Conexao;
-  senha: string;
 };
 
 export async function guardar(credenciais: Credenciais): Promise<void> {
   await SecureStore.setItemAsync(CHAVE_URL, credenciais.conexao.url);
   await SecureStore.setItemAsync(CHAVE_TOKEN, credenciais.conexao.token);
-  await SecureStore.setItemAsync(CHAVE_SENHA, credenciais.senha);
 }
 
 /** O que está guardado, ou `null` se este aparelho nunca pareou. */
 export async function recuperar(): Promise<Credenciais | null> {
-  const [url, token, senha] = await Promise.all([
+  const [url, token] = await Promise.all([
     SecureStore.getItemAsync(CHAVE_URL),
     SecureStore.getItemAsync(CHAVE_TOKEN),
-    SecureStore.getItemAsync(CHAVE_SENHA),
   ]);
-  // Os três ou nenhum: um aparelho com token e sem senha travaria no envio do
-  // primeiro pedido, que é o pior momento possível para descobrir isso.
-  if (!url || !token || !senha) return null;
-  return { conexao: { url, token }, senha };
+  // Os dois ou nenhum. Aparelho pareado antes de 2026-11-03 ainda tem a senha
+  // guardada: ela é ignorada aqui e apagada em `esquecer`.
+  if (!url || !token) return null;
+  return { conexao: { url, token } };
 }
 
 export async function esquecer(): Promise<void> {

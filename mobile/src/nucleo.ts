@@ -19,11 +19,19 @@
  */
 
 import {
+  Cancelamento,
+  CancelamentoAceito,
   Cardapio,
+  ComandaDetalhada,
+  ContaFechada,
+  ContaParaPagamento,
   FotosDoCardapio,
+  FuncionariosDoConsumo,
   ErroDoNucleo,
   HEADER_DO_TOKEN,
   Mesas,
+  Pagamento,
+  PagamentoAceito,
   Pedido,
   PedidoAceito,
   Saude,
@@ -39,7 +47,7 @@ const SEGUNDOS_ATE_DESISTIR_NO_PEDIDO = 20;
 export type CodigoDeFalha =
   /** 401: o aparelho não está pareado, ou o dono gerou um QR novo. */
   | 'TOKEN'
-  /** 401 no envio: a Senha de Login da loja mudou. */
+  /** 401 ao cancelar: a senha digitada não confere. */
   | 'SENHA'
   /** 409: regra de negócio do Núcleo (sem caixa aberto, comanda fechada…). */
   | 'REGRA'
@@ -191,6 +199,97 @@ export async function enviarPedido(conexao: Conexao, pedido: Pedido): Promise<Pe
     metodo: 'POST',
     token: conexao.token,
     corpo: pedido,
+    segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
+  });
+}
+
+/** A conta como está agora: os itens (com `id`) que o garçom pode cancelar. */
+export async function comanda(conexao: Conexao, comandaId: number): Promise<ComandaDetalhada> {
+  return chamar<ComandaDetalhada>(`${conexao.url}/api/v1/comandas/${comandaId}`, {
+    token: conexao.token,
+  });
+}
+
+/**
+ * Cancela UM item. É a única chamada do atendente que leva senha, e o motivo é
+ * obrigatório. **Quem chama tem que impedir o segundo toque**: depois do
+ * primeiro envio o item já está cancelado e o segundo vira 409.
+ */
+export async function cancelarItem(
+  conexao: Conexao,
+  comandaId: number,
+  itemId: number,
+  cancelamento: Cancelamento,
+): Promise<CancelamentoAceito> {
+  return chamar<CancelamentoAceito>(
+    `${conexao.url}/api/v1/comandas/${comandaId}/itens/${itemId}/cancelar`,
+    {
+      metodo: 'POST',
+      token: conexao.token,
+      corpo: cancelamento,
+      segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
+    },
+  );
+}
+
+/** Cancela a conta inteira. Mesmas regras de `cancelarItem`. */
+export async function cancelarPedido(
+  conexao: Conexao,
+  comandaId: number,
+  cancelamento: Cancelamento,
+): Promise<CancelamentoAceito> {
+  return chamar<CancelamentoAceito>(`${conexao.url}/api/v1/comandas/${comandaId}/cancelar`, {
+    metodo: 'POST',
+    token: conexao.token,
+    corpo: cancelamento,
+    segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
+  });
+}
+
+/** A tela "Receber pagamento": itens, total, o que já foi pago e o que falta. */
+export async function contaParaPagamento(
+  conexao: Conexao,
+  comandaId: number,
+): Promise<ContaParaPagamento> {
+  return chamar<ContaParaPagamento>(`${conexao.url}/api/v1/comandas/${comandaId}/pagamento`, {
+    token: conexao.token,
+  });
+}
+
+/**
+ * "Fechar conta": trava os itens e o Núcleo imprime a pré-conta. Não leva
+ * senha. **Quem chama tem que impedir o segundo toque** — o Núcleo aguenta
+ * (não reimprime), mas o botão girando é o que diz ao garçom que está em curso.
+ */
+export async function fecharConta(conexao: Conexao, comandaId: number): Promise<ContaFechada> {
+  return chamar<ContaFechada>(`${conexao.url}/api/v1/comandas/${comandaId}/fechar-conta`, {
+    metodo: 'POST',
+    token: conexao.token,
+    segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
+  });
+}
+
+/** Quem pode consumir na conta (funcionários ativos). */
+export async function funcionariosDoConsumo(conexao: Conexao): Promise<FuncionariosDoConsumo> {
+  return chamar<FuncionariosDoConsumo>(`${conexao.url}/api/v1/funcionarios`, {
+    token: conexao.token,
+  });
+}
+
+/**
+ * Registra um recebimento. Quitando a conta o Núcleo fecha a mesa e imprime o
+ * recibo. **Quem chama tem que impedir o segundo toque**: sem idempotência por
+ * chave, dois envios são dois pagamentos.
+ */
+export async function registrarPagamento(
+  conexao: Conexao,
+  comandaId: number,
+  pagamento: Pagamento,
+): Promise<PagamentoAceito> {
+  return chamar<PagamentoAceito>(`${conexao.url}/api/v1/comandas/${comandaId}/pagamentos`, {
+    metodo: 'POST',
+    token: conexao.token,
+    corpo: pagamento,
     segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
   });
 }

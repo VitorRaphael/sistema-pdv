@@ -258,7 +258,7 @@ def test_mesa_ocupada_traz_a_comanda_e_o_total(
 
 
 def _pedido(**campos):
-    corpo = {"pin": PIN_LOGIN, "itens": [{"produto_id": 1, "quantidade": 1}]}
+    corpo = {"itens": [{"produto_id": 1, "quantidade": 1}]}
     corpo.update(campos)
     return corpo
 
@@ -376,17 +376,21 @@ def test_pedido_sem_mesa_nem_comanda_e_recusado(api, cabecalho, produto, caixa_d
     assert resposta.status_code == 409
 
 
-def test_senha_errada_devolve_401(api, cabecalho, mesa, produto, caixa_do_gerente):
-    resposta = api.post(
-        "/api/v1/pedidos",
-        headers=cabecalho,
-        json=_pedido(
-            mesa_id=mesa.id, pin=SENHA_ERRADA, itens=[{"produto_id": produto.id, "quantidade": 1}]
-        ),
-    )
+def test_pedido_nao_pede_senha_e_ignora_o_pin_de_app_antigo(
+    api, cabecalho, mesa, produto, caixa_do_gerente
+):
+    """Decisão de 2026-11-03: o token do aparelho é a autorização. Um app antigo
+    que ainda mande `pin` (certo ou errado) não pode ser barrado por isso."""
+    for extra in ({}, {"pin": SENHA_ERRADA}, {"pin": PIN_LOGIN}):
+        resposta = api.post(
+            "/api/v1/pedidos",
+            headers=cabecalho,
+            json=_pedido(
+                mesa_id=mesa.id, itens=[{"produto_id": produto.id, "quantidade": 1}], **extra
+            ),
+        )
 
-    assert resposta.status_code == 401
-    assert resposta.json()["codigo"] == "NaoAutorizadoError"
+        assert resposta.status_code == 201, extra
 
 
 def test_sem_caixa_aberto_devolve_409_com_a_frase_do_pdv(api, cabecalho, mesa, produto):
@@ -437,7 +441,7 @@ def test_produto_desativado_devolve_409(api, cabecalho, mesa, produto, caixa_do_
 
 
 def test_corpo_malformado_devolve_422_sem_vazar_ingles(api, cabecalho, caixa_do_gerente):
-    resposta = api.post("/api/v1/pedidos", headers=cabecalho, json={"pin": PIN_LOGIN})
+    resposta = api.post("/api/v1/pedidos", headers=cabecalho, json={"mesa_id": 1})
 
     assert resposta.status_code == 422
     assert resposta.json()["codigo"] == "RequisicaoInvalida"
@@ -491,3 +495,406 @@ def test_impressora_apagada_nao_derruba_o_pedido(
     assert impressao["mensagem"]
     # O item foi gravado apesar do papel não ter saído.
     assert uow.itens.listar_por_comanda(resposta.json()["comanda_id"])
+
+
+# ----------------------------------------------------------------------
+# Conta e cancelamento (2026-11-03) — a única ação do atendente que pede senha
+# ----------------------------------------------------------------------
+
+from tests.conftest import PIN_OPERACIONAL  # noqa: E402
+
+
+def _pedir(api, cabecalho, mesa, produto, quantidade=1):
+    """Um pedido pelo celular: grava e já imprime na cozinha (impresso_em)."""
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(mesa_id=mesa.id, itens=[{"produto_id": produto.id, "quantidade": quantidade}]),
+    )
+    assert resposta.status_code == 201
+    return resposta.json()["comanda_id"]
+
+
+def _cancelar_item(api, cabecalho, comanda_id, item_id, senha=PIN_LOGIN, motivo="Cliente desistiu"):
+    return api.post(
+        f"/api/v1/comandas/{comanda_id}/itens/{item_id}/cancelar",
+        headers=cabecalho,
+        json={"motivo": motivo, "senha": senha},
+    )
+
+
+def test_ver_comanda_traz_itens_com_id_enviado_e_total(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
+
+    resposta = api.get(f"/api/v1/comandas/{comanda_id}", headers=cabecalho)
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["total"] == "20.00"
+    assert corpo["status"] == "ABERTA"
+    (item,) = corpo["itens"]
+    assert item["quantidade"] == 2
+    assert item["subtotal"] == "20.00"
+    assert item["enviado"] is True
+    assert isinstance(item["id"], int)
+
+
+@pytest.mark.parametrize("senha", [PIN_LOGIN, PIN_OPERACIONAL])
+def test_cancelar_item_vale_com_senha_de_login_ou_operacional_e_avisa_a_cozinha(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow, senha
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+    cupons_antes = driver.cupons_de("Cozinha")
+
+    resposta = _cancelar_item(api, cabecalho, comanda_id, item.id, senha=senha)
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["total"] == "0.00"
+    assert corpo["impressao"]["sucesso"] is True
+    # O cupom de "não fazer" saiu na impressora da categoria, com o motivo.
+    assert driver.cupons_de("Cozinha") == cupons_antes + 1
+    papel = driver.texto_de("Cozinha")
+    assert "CANCELADO" in papel
+    assert "Cliente desistiu" in papel
+    assert uow.itens.buscar_por_id(item.id).cancelado is True
+
+
+def test_cancelar_item_com_senha_errada_devolve_401_e_nao_toca_na_conta(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+    cupons_antes = driver.cupons_de("Cozinha")
+
+    resposta = _cancelar_item(api, cabecalho, comanda_id, item.id, senha=SENHA_ERRADA)
+
+    assert resposta.status_code == 401
+    assert resposta.json()["codigo"] == "NaoAutorizadoError"
+    assert uow.itens.buscar_por_id(item.id).cancelado is False
+    assert driver.cupons_de("Cozinha") == cupons_antes
+
+
+def test_cancelar_item_que_a_cozinha_nunca_viu_nao_gera_cupom(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, comandas, uow
+):
+    """Item lançado pelo PDV e ainda não impresso: não existe para a cozinha."""
+    comanda = comandas.abrir_por_mesa(mesa.id)
+    comandas.lancar_item(comanda.id, produto.id, quantidade=1)
+    (item,) = uow.itens.listar_por_comanda(comanda.id)
+
+    resposta = _cancelar_item(api, cabecalho, comanda.id, item.id)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["impressao"]["sucesso"] is True
+    assert driver.cupons_de("Cozinha") == 0
+
+
+def test_cancelar_item_de_outra_conta_devolve_404(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+
+    resposta = _cancelar_item(api, cabecalho, comanda_id + 999, item.id)
+
+    assert resposta.status_code == 404
+    assert uow.itens.buscar_por_id(item.id).cancelado is False
+
+
+def test_cancelar_item_sem_motivo_devolve_409(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+
+    resposta = _cancelar_item(api, cabecalho, comanda_id, item.id, motivo="   ")
+
+    assert resposta.status_code == 409
+    assert uow.itens.buscar_por_id(item.id).cancelado is False
+
+
+def test_cancelar_sem_caixa_aberto_devolve_409(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+    caixa_do_gerente.fechado_em = datetime(2026, 9, 24, 23, 0)
+    caixa_do_gerente.status = __import__(
+        "gestor_comercial.domain.enums", fromlist=["StatusCaixa"]
+    ).StatusCaixa.FECHADO
+    uow.caixas.salvar(caixa_do_gerente)
+
+    resposta = _cancelar_item(api, cabecalho, comanda_id, item.id)
+
+    assert resposta.status_code == 409
+
+
+def test_cancelar_pedido_derruba_a_conta_inteira_e_avisa_a_cozinha_uma_vez(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=3)
+    cupons_antes = driver.cupons_de("Cozinha")
+
+    resposta = api.post(
+        f"/api/v1/comandas/{comanda_id}/cancelar",
+        headers=cabecalho,
+        json={"motivo": "Mesa foi embora", "senha": PIN_OPERACIONAL},
+    )
+
+    assert resposta.status_code == 200
+    assert resposta.json()["total"] == "0.00"
+    assert driver.cupons_de("Cozinha") == cupons_antes + 1
+    assert "Mesa foi embora" in driver.texto_de("Cozinha")
+    comanda = uow.comandas.buscar_por_id(comanda_id)
+    assert comanda.status.value == "CANCELADA"
+
+
+def test_cancelar_pedido_com_senha_errada_devolve_401(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+
+    resposta = api.post(
+        f"/api/v1/comandas/{comanda_id}/cancelar",
+        headers=cabecalho,
+        json={"motivo": "x", "senha": SENHA_ERRADA},
+    )
+
+    assert resposta.status_code == 401
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "ABERTA"
+
+
+def test_falha_de_impressao_no_cancelamento_nao_desfaz_o_cancelamento(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver_que_falha, uow
+):
+    """Mesma regra 2 do pedido: gravou primeiro, o papel é aviso âmbar."""
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        object.__setattr__(
+            contexto,
+            "impressao",
+            ImpressaoService(uow, contexto.auth, abrir_driver=driver_que_falha),
+        )
+        yield contexto
+
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        resposta = _cancelar_item(cliente, cabecalho, comanda_id, item.id)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["impressao"]["sucesso"] is False
+    assert uow.itens.buscar_por_id(item.id).cancelado is True
+
+
+# ----------------------------------------------------------------------
+# Fechar conta e receber pagamento (2026-11-07) — o mesmo caminho do PDV
+# ----------------------------------------------------------------------
+
+ASSINATURA = '{"v":1,"w":400,"h":150,"tracos":[[[10,90],[50,60],[90,110],[130,70]]]}'
+
+
+def _fechar(api, cabecalho, comanda_id):
+    return api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho)
+
+
+def _pagar(api, cabecalho, comanda_id, forma="PIX", valor="10.00", **extra):
+    return api.post(
+        f"/api/v1/comandas/{comanda_id}/pagamentos",
+        headers=cabecalho,
+        json={"forma": forma, "valor": valor, **extra},
+    )
+
+
+def test_fechar_conta_trava_a_comanda_e_imprime_a_pre_conta(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
+    cupons_antes = driver.cupons_de("Cozinha")
+
+    resposta = _fechar(api, cabecalho, comanda_id)
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["status"] == "EM_CONFERENCIA"
+    assert corpo["total"] == "20.00"
+    assert corpo["restante"] == "20.00"
+    assert corpo["por_pessoa"][:3] == ["20.00", "10.00", "6.67"]
+    assert corpo["impressao"]["sucesso"] is True
+    assert driver.cupons_de("Cozinha") == cupons_antes + 1
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "EM_CONFERENCIA"
+    # Travada: item novo na conta em conferência é recusado, como no PDV.
+    de_novo = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(comanda_id=comanda_id, itens=[{"produto_id": produto.id, "quantidade": 1}]),
+    )
+    assert de_novo.status_code == 409
+
+
+def test_fechar_conta_de_novo_nao_imprime_uma_segunda_pre_conta(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+    cupons = driver.cupons_de("Cozinha")
+
+    resposta = _fechar(api, cabecalho, comanda_id)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["impressao"] is None
+    assert driver.cupons_de("Cozinha") == cupons
+
+
+def test_pagamento_antes_de_fechar_a_conta_devolve_409(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+
+    resposta = _pagar(api, cabecalho, comanda_id, valor="10.00")
+
+    assert resposta.status_code == 409
+    assert "Feche para conferência" in resposta.json()["mensagem"]
+
+
+def test_pagamento_que_quita_fecha_a_mesa_e_imprime_o_recibo(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
+    _fechar(api, cabecalho, comanda_id)
+    cupons = driver.cupons_de("Cozinha")
+
+    resposta = _pagar(api, cabecalho, comanda_id, forma="PIX", valor="20,00")
+
+    assert resposta.status_code == 201
+    corpo = resposta.json()
+    assert corpo["comanda_fechada"] is True
+    assert corpo["restante"] == "0.00"
+    assert corpo["troco"] is None
+    assert corpo["impressao"]["sucesso"] is True
+    assert driver.cupons_de("Cozinha") == cupons + 1
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "FECHADA"
+    assert uow.mesas.buscar_por_id(mesa.id).status.value == "LIVRE"
+
+
+def test_pagamento_parcial_fica_na_tela_sem_papel(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
+    _fechar(api, cabecalho, comanda_id)
+    cupons = driver.cupons_de("Cozinha")
+
+    resposta = _pagar(api, cabecalho, comanda_id, forma="DINHEIRO", valor="5.00")
+
+    corpo = resposta.json()
+    assert resposta.status_code == 201
+    assert corpo["comanda_fechada"] is False
+    assert corpo["total_pago"] == "5.00"
+    assert corpo["restante"] == "15.00"
+    assert corpo["impressao"] is None
+    assert driver.cupons_de("Cozinha") == cupons
+    conta = api.get(f"/api/v1/comandas/{comanda_id}/pagamento", headers=cabecalho).json()
+    assert conta["restante"] == "15.00"
+    assert conta["total_pago"] == "5.00"
+
+
+def test_dinheiro_acima_do_restante_devolve_o_troco(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    corpo = _pagar(api, cabecalho, comanda_id, forma="DINHEIRO", valor="50.00").json()
+
+    assert corpo["troco"] == "40.00"
+    assert corpo["comanda_fechada"] is True
+
+
+def test_pix_acima_do_restante_e_recusado(api, cabecalho, mesa, produto, caixa_do_gerente, impressora):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    resposta = _pagar(api, cabecalho, comanda_id, forma="PIX", valor="50.00")
+
+    assert resposta.status_code == 409
+    assert "Só pagamento em dinheiro gera troco" in resposta.json()["mensagem"]
+
+
+def test_valor_ilegivel_devolve_409_e_nao_grava(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    resposta = _pagar(api, cabecalho, comanda_id, valor="abc")
+
+    assert resposta.status_code == 409
+    assert uow.pagamentos.listar_por_comanda(comanda_id) == []
+
+
+def test_forma_desconhecida_devolve_422(api, cabecalho, mesa, produto, caixa_do_gerente, impressora):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    assert _pagar(api, cabecalho, comanda_id, forma="CHEQUE").status_code == 422
+
+
+def test_consumo_interno_exige_funcionario_e_assinatura(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, funcionario
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    sem_assinatura = _pagar(
+        api, cabecalho, comanda_id, forma="CONSUMO_INTERNO", funcionario_id=funcionario.id
+    )
+    assert sem_assinatura.status_code == 409
+    assert "assinatura" in sem_assinatura.json()["mensagem"]
+
+    com = _pagar(
+        api,
+        cabecalho,
+        comanda_id,
+        forma="CONSUMO_INTERNO",
+        funcionario_id=funcionario.id,
+        assinatura=ASSINATURA,
+    )
+    assert com.status_code == 201
+    assert com.json()["comanda_fechada"] is True
+
+
+def test_funcionarios_lista_os_ativos_para_o_consumo(api, cabecalho, funcionario):
+    corpo = api.get("/api/v1/funcionarios", headers=cabecalho).json()
+
+    assert {"id": funcionario.id, "nome": "Garçom"} in corpo["funcionarios"]
+
+
+def test_falha_do_papel_no_recibo_nao_desfaz_o_pagamento(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver_que_falha, uow
+):
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        object.__setattr__(
+            contexto,
+            "impressao",
+            ImpressaoService(uow, contexto.auth, abrir_driver=driver_que_falha),
+        )
+        yield contexto
+
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        resposta = _pagar(cliente, cabecalho, comanda_id)
+
+    assert resposta.status_code == 201
+    assert resposta.json()["comanda_fechada"] is True
+    assert resposta.json()["impressao"]["sucesso"] is False
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "FECHADA"
