@@ -47,6 +47,7 @@ import { PagamentoTela } from './src/telas/PagamentoTela';
 import { PedidoTela } from './src/telas/PedidoTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
 import { SalaoTela } from './src/telas/SalaoTela';
+import { FluxoDoTotem } from './src/telas/totem/FluxoDoTotem';
 import { Botao } from './src/ui';
 
 type Tela =
@@ -54,6 +55,7 @@ type Tela =
   | { nome: 'entrada' }
   | { nome: 'dono' }
   | { nome: 'parear' }
+  | { nome: 'totem' }
   | { nome: 'salao' }
   | { nome: 'pedido'; mesa: MesaDoSalao }
   | { nome: 'conta'; mesa: MesaDoSalao; comandaId: number }
@@ -84,8 +86,8 @@ export default function App() {
       if (!guardadas) {
         // Nunca pareou e nunca escolheu papel: é aparelho novo, e a pergunta é
         // a tela certa. Quem já pareou e desapareou cai direto no QR, porque o
-        // papel "atendente" continua guardado.
-        setTela({ nome: papel === 'atendente' ? 'parear' : 'entrada' });
+        // papel ("atendente" ou "totem") continua guardado.
+        setTela({ nome: papel === 'atendente' || papel === 'totem' ? 'parear' : 'entrada' });
         return;
       }
       setCredenciais(guardadas);
@@ -94,7 +96,8 @@ export default function App() {
       } catch {
         // Silêncio de propósito: o nome da loja é enfeite de cabeçalho.
       }
-      setTela({ nome: 'salao' });
+      const papelEfetivo = guardadas.papel ?? papel;
+      setTela({ nome: papelEfetivo === 'totem' ? 'totem' : 'salao' });
     })();
   }, []);
 
@@ -111,10 +114,12 @@ export default function App() {
   }, []);
 
   async function concluirPareamento(novas: Credenciais, nomeDaLoja: string) {
+    const ehTotem = novas.papel === 'totem';
+    await guardarPapel(ehTotem ? 'totem' : 'atendente');
     await guardar(novas);
     setCredenciais(novas);
     setLoja(nomeDaLoja);
-    setTela({ nome: 'salao' });
+    setTela({ nome: ehTotem ? 'totem' : 'salao' });
   }
 
   /** O caminho de fuga: o ícone de sair do Salão (antes, um botão de rodapé em toda tela). */
@@ -159,6 +164,20 @@ export default function App() {
         ) : null}
 
         {tela.nome === 'parear' ? <PareamentoTela aoParear={concluirPareamento} /> : null}
+
+        {tela.nome === 'totem' && credenciais ? (
+          <FluxoDoTotem
+            conexao={credenciais.conexao}
+            lojaInicial={loja}
+            aoFalhar={aoFalhar}
+            aoSair={async () => {
+              await esquecer();
+              await esquecerPapel();
+              setCredenciais(null);
+              setTela({ nome: 'parear' });
+            }}
+          />
+        ) : null}
 
         {tela.nome === 'salao' && credenciais ? (
           <SalaoTela
