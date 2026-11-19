@@ -973,3 +973,71 @@ def test_pedido_em_comanda_existente_com_terceiro_arquivado_nao_adiciona_nada(
     assert resposta.status_code == 409
     itens = uow.itens.listar_por_comanda(comanda_id)
     assert len(itens) == 1
+
+
+def test_pedido_com_mesma_chave_duas_vezes_e_idempotente(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """R2: mesma chave 2x em /pedidos → 1 comanda, itens 1x, impressão 1x, 2ª resposta igual à 1ª."""
+    import uuid
+    from unittest.mock import MagicMock
+
+    chave = str(uuid.uuid4())
+    impressoes = MagicMock(return_value=[])
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        contexto.impressao.imprimir_comanda = impressoes
+        yield contexto
+
+    corpo = {
+        "chave": chave,
+        "mesa_id": mesa.id,
+        "itens": [{"produto_id": produto.id, "quantidade": 2}],
+    }
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        r1 = cliente.post("/api/v1/pedidos", headers=cabecalho, json=corpo)
+        r2 = cliente.post("/api/v1/pedidos", headers=cabecalho, json=corpo)
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    assert r2.json() == r1.json()
+    comanda_id = r1.json()["comanda_id"]
+    assert len(uow.itens.listar_por_comanda(comanda_id)) == 1
+    assert impressoes.call_count == 1
+
+
+def test_pagamento_com_mesma_chave_duas_vezes_e_idempotente(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """R2: mesma chave 2x em /pagamentos → 1 pagamento, recibo 1x, 2ª resposta igual à 1ª."""
+    import uuid
+    from unittest.mock import MagicMock
+    from gestor_comercial.services.impressao_service import ResultadoImpressao
+
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+    chave = str(uuid.uuid4())
+    recibos = MagicMock(return_value=ResultadoImpressao("Balcão", 1, True))
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        contexto.impressao.imprimir_recibo = recibos
+        yield contexto
+
+    corpo = {"chave": chave, "forma": "PIX", "valor": "10.00"}
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        r1 = cliente.post(
+            f"/api/v1/comandas/{comanda_id}/pagamentos", headers=cabecalho, json=corpo
+        )
+        r2 = cliente.post(
+            f"/api/v1/comandas/{comanda_id}/pagamentos", headers=cabecalho, json=corpo
+        )
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    assert r2.json() == r1.json()
+    assert len(uow.pagamentos.listar_por_comanda(comanda_id)) == 1
+    assert recibos.call_count == 1

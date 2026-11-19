@@ -132,6 +132,7 @@ class Pedido(BaseModel):
     mesa_id: int | None = None
     comanda_id: int | None = None
     funcionario_id: int | None = None
+    chave: str | None = None
     itens: list[ItemDoPedido] = Field(min_length=1)
 
 
@@ -263,6 +264,7 @@ class Pagamento(BaseModel):
     # Só no consumo interno: quem pegou e o traço da assinatura (o JSON do PDV).
     funcionario_id: int | None = None
     assinatura: str | None = None
+    chave: str | None = None
 
 
 class PagamentoAceito(RespostaBase):

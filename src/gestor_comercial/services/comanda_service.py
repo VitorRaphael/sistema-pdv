@@ -662,7 +662,9 @@ class ComandaService:
     # Fechamento e cancelamento (porte de ComandaService.fechar / cancelar)
     # ------------------------------------------------------------------
 
-    def fechar(self, comanda_id: int, pin_gerente: str | None = None) -> Comanda:
+    def fechar(
+        self, comanda_id: int, pin_gerente: str | None = None, *, confirmar: bool = True
+    ) -> Comanda:
         """Fecha (quita) a comanda que já está em conferência. Exige que ela
         esteja quitada, a menos que um gerente autorize fechar com saldo em
         aberto (venda fiada, brinde, erro de conta)."""
@@ -702,7 +704,8 @@ class ComandaService:
         # A baixa de estoque que o Java fazia aqui entra só na V2 (§5 do backlog).
 
         self._liberar_mesa(comanda)
-        self.uow.commit()
+        if confirmar:
+            self.uow.commit()
         return comanda
 
     def _restante(self, comanda_id: int) -> Decimal:

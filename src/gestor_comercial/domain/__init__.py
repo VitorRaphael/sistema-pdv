@@ -1,5 +1,6 @@
 from gestor_comercial.domain.caixa import Caixa
 from gestor_comercial.domain.categoria import Categoria
+from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.combo_item import ComboItem
 from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.consumo_sessao_assinatura import ConsumoSessaoAssinatura
@@ -22,6 +23,7 @@ from gestor_comercial.domain.usuario import Usuario
 __all__ = [
     "Caixa",
     "Categoria",
+    "ChaveIdempotencia",
     "ComboItem",
     "Comanda",
     "ConsumoSessaoAssinatura",

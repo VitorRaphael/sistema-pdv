@@ -15,13 +15,16 @@ olho humano e senha de gerente continua só no PDV.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, Request, Response
+from sqlalchemy.exc import IntegrityError
 
 from gestor_comercial.api import schemas
 from gestor_comercial.api.avisos import avisar_sem_quebrar
 from gestor_comercial.api.contexto import ContextoDaRequisicao
+from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
 from gestor_comercial.services.comanda_service import ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
@@ -179,6 +182,12 @@ def lancar_pedido(
     """
     _assumir_operador_do_turno(contexto)
 
+    if pedido.chave is not None:
+        existente = contexto.uow.idempotencia.buscar_por_chave(pedido.chave)
+        if existente is not None:
+            response.status_code = 201
+            return _resposta_pedido_repetido(contexto, existente, len(pedido.itens))
+
     try:
         comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
         if pedido.funcionario_id is not None:
@@ -194,8 +203,26 @@ def lancar_pedido(
                 )
                 for item in pedido.itens
             ],
-            confirmar=True,
+            confirmar=False,
         )
+        if pedido.chave is not None:
+            contexto.uow.idempotencia.salvar(
+                ChaveIdempotencia(
+                    chave=pedido.chave,
+                    escopo="PEDIDO",
+                    comanda_id=comanda.id,
+                    criada_em=datetime.now(),
+                )
+            )
+        contexto.uow.commit()
+    except IntegrityError:
+        contexto.uow.rollback()
+        if pedido.chave is not None:
+            existente = contexto.uow.idempotencia.buscar_por_chave(pedido.chave)
+            if existente is not None:
+                response.status_code = 201
+                return _resposta_pedido_repetido(contexto, existente, len(pedido.itens))
+        raise
     except Exception:
         contexto.uow.rollback()
         raise
@@ -420,17 +447,22 @@ def registrar_pagamento(
         valor,
         funcionario_consumo_id=pagamento.funcionario_id,
         traco_assinatura=pagamento.assinatura,
+        chave_idempotencia=pagamento.chave,
     )
 
     impressao = None
     if resumo.comanda_fechada:
-        impressao = _imprimir_sem_levantar(
-            contexto,
-            lambda: [contexto.impressao.imprimir_recibo(comanda_id)],
-            "O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.",
-            "Falha ao imprimir recibo vindo do app do atendente",
-        )
-    avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
+        if resumo.ja_existia:
+            impressao = schemas.ResultadoDaImpressao(sucesso=True)
+        else:
+            impressao = _imprimir_sem_levantar(
+                contexto,
+                lambda: [contexto.impressao.imprimir_recibo(comanda_id)],
+                "O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.",
+                "Falha ao imprimir recibo vindo do app do atendente",
+            )
+    if not resumo.ja_existia:
+        avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
 
     return schemas.PagamentoAceito(
         comanda_id=comanda_id,
@@ -482,6 +514,21 @@ def _assumir_operador_do_turno(contexto: ContextoDaRequisicao) -> None:
             "O turno aberto não tem operador registrado. Feche e reabra o caixa no PDV."
         )
     contexto.auth.assumir_operador_do_turno(operador)
+
+
+def _resposta_pedido_repetido(
+    contexto: ContextoDaRequisicao, registro: ChaveIdempotencia, itens_lancados: int
+) -> schemas.PedidoAceito:
+    """Devolve o pedido já gravado para a mesma chave de idempotência, sem reimprimir."""
+    comanda = contexto.comandas.buscar(registro.comanda_id)
+    painel = contexto.comandas.painel_da_comanda(comanda.id)
+    return schemas.PedidoAceito(
+        comanda_id=comanda.id,
+        origem="BALCAO" if comanda.mesa_id is None else "MESA",
+        itens_lancados=itens_lancados,
+        total=schemas.reais(painel.total),
+        impressao=schemas.ResultadoDaImpressao(sucesso=True),
+    )
 
 
 def _comanda_do_pedido(
