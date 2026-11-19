@@ -92,19 +92,19 @@ const PREVIA: PreviaTotem = {
       produto_id: 10,
       nome: 'X-Salada',
       quantidade: 2,
-      unitario: '22.50',
-      subtotal: '45.00',
+      unitario: '19.00',
+      subtotal: '38.00',
       observacao: null,
     },
   ],
-  total: '45.00',
+  total: '38.00',
 };
 
 const ACEITO = (extra: Partial<PedidoTotemAceito> = {}): PedidoTotemAceito => ({
   versao_contrato: 1,
   comanda_id: 99,
   numero: 'T-017',
-  total: '45.00',
+  total: '38.00',
   impressao: { sucesso: true, enfileirado: false, mensagem: null },
   ...extra,
 });
@@ -151,14 +151,14 @@ describe('FluxoDoTotem', () => {
 
     expect(await screen.findByText('Revise seu pedido')).toBeTruthy();
     expect(screen.getByText('2x X-Salada')).toBeTruthy();
-    expect(screen.getByText('Unitário: R$ 22.50')).toBeTruthy();
-    expect(screen.getAllByText('R$ 45.00')).toHaveLength(2);
+    expect(screen.getByText('Unitário: R$ 19,00')).toBeTruthy();
+    expect(screen.getAllByText('R$ 38,00')).toHaveLength(2);
 
     await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(screen.getByText('Pague no caixa')).toBeTruthy();
-    expect(screen.getByText('Total: R$ 45.00')).toBeTruthy();
+    expect(screen.getByText('Total: R$ 38,00')).toBeTruthy();
   });
 
   it('mostra aviso âmbar em CONFIRMADO quando a via do cliente não imprimiu', async () => {

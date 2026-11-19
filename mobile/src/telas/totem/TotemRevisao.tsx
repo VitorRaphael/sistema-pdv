@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { cores } from '../../cores';
 import { PreviaTotem } from '../../contrato';
+import { formatarReais } from '../../totem/formato';
 
 type Props = {
   previa: PreviaTotem;
@@ -38,12 +39,12 @@ export function TotemRevisao({
           <View key={`${linha.produto_id}-${indice}`} style={estilos.linha}>
             <View style={estilos.info}>
               <Text style={estilos.nome}>{`${linha.quantidade}x ${linha.nome}`}</Text>
-              <Text style={estilos.unitario}>{`Unitário: R$ ${linha.unitario}`}</Text>
+              <Text style={estilos.unitario}>{`Unitário: ${formatarReais(linha.unitario)}`}</Text>
               {linha.observacao ? (
                 <Text style={estilos.obs}>{`Obs: ${linha.observacao}`}</Text>
               ) : null}
             </View>
-            <Text style={estilos.subtotal}>{`R$ ${linha.subtotal}`}</Text>
+            <Text style={estilos.subtotal}>{formatarReais(linha.subtotal)}</Text>
           </View>
         ))}
       </ScrollView>
@@ -51,7 +52,7 @@ export function TotemRevisao({
       <View style={estilos.rodape}>
         <View style={estilos.linhaTotal}>
           <Text style={estilos.rotuloTotal}>TOTAL</Text>
-          <Text style={estilos.valorTotal}>{`R$ ${previa.total}`}</Text>
+          <Text style={estilos.valorTotal}>{formatarReais(previa.total)}</Text>
         </View>
 
         {erro ? <Text style={estilos.erro}>{erro}</Text> : null}

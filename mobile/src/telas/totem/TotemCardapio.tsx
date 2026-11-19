@@ -17,6 +17,7 @@ import {
   LIMITE_OBSERVACAO_CHARS,
   contarItens,
 } from '../../totem/carrinho';
+import { formatarReais } from '../../totem/formato';
 
 type Props = {
   loja: string;
@@ -33,10 +34,6 @@ type Props = {
   aoInteragir: () => void;
   aoPedirSaida: () => void;
 };
-
-function formatarPrecoTexto(preco: string): string {
-  return `R$ ${preco.replace('.', ',')}`;
-}
 
 export function TotemCardapio({
   loja,
@@ -145,7 +142,7 @@ export function TotemCardapio({
                     <Text style={estilos.nomeProduto} numberOfLines={2}>
                       {item.nome}
                     </Text>
-                    <Text style={estilos.precoProduto}>{formatarPrecoTexto(item.preco)}</Text>
+                    <Text style={estilos.precoProduto}>{formatarReais(item.preco)}</Text>
                   </View>
                 </Pressable>
               );
@@ -187,7 +184,7 @@ export function TotemCardapio({
                         <Text style={estilos.itemNome}>{prod?.nome ?? `#${linha.produto_id}`}</Text>
                         {prod ? (
                           <Text style={estilos.itemPreco}>
-                            {`${linha.quantidade} × ${formatarPrecoTexto(prod.preco)}`}
+                            {`${linha.quantidade} × ${formatarReais(prod.preco)}`}
                           </Text>
                         ) : null}
                       </View>
