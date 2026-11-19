@@ -212,3 +212,35 @@ export type ErroDoNucleo = {
   mensagem: string;
   codigo: string;
 };
+
+export type LinhaDaPreviaTotem = {
+  produto_id: number;
+  nome: string;
+  quantidade: number;
+  /** Dinheiro em texto vindo do Núcleo. */
+  unitario: string;
+  /** Dinheiro em texto vindo do Núcleo. */
+  subtotal: string;
+  observacao: string | null;
+};
+
+export type PreviaTotem = {
+  versao_contrato: number;
+  linhas: LinhaDaPreviaTotem[];
+  /** Dinheiro em texto vindo do Núcleo. */
+  total: string;
+};
+
+export type PedidoTotem = {
+  chave: string;
+  itens: ItemDoPedido[];
+};
+
+export type PedidoTotemAceito = {
+  versao_contrato: number;
+  comanda_id: number;
+  numero: string;
+  /** Dinheiro em texto vindo do Núcleo. */
+  total: string;
+  impressao: ResultadoDaImpressao;
+};
