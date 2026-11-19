@@ -420,18 +420,23 @@ class ConfiguracoesView(QWidget):
     # ------------------------------------------------------------------
 
     def _montar_card_pareamento(self) -> QWidget:
-        """O QR que parea o celular do garçom com este caixa.
+        """Os QRs que pareiam o celular do atendente e o tablet do totem com este caixa.
 
         O `PareamentoService` é montado sobre o MESMO `UnitOfWork` da tela: o
         token gravado aqui tem que estar visível para o servidor na requisição
         seguinte, e passa pelo commit do service.
         """
-        from gestor_comercial.services.pareamento_service import PareamentoService
+        from gestor_comercial.services.pareamento_service import Papel, PareamentoService
         from gestor_comercial.ui.widgets.pareamento_card import CartaoDePareamento
 
-        return CartaoDePareamento(
-            PareamentoService(self._loja_config.uow), self._url_do_servidor
-        )
+        servico = PareamentoService(self._loja_config.uow)
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+        layout.addWidget(CartaoDePareamento(servico, self._url_do_servidor, papel=Papel.ATENDENTE))
+        layout.addWidget(CartaoDePareamento(servico, self._url_do_servidor, papel=Papel.TOTEM))
+        return container
 
     # ------------------------------------------------------------------
     # Seção "Senhas e Acesso" (§3.13)

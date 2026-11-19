@@ -118,3 +118,32 @@ def test_sem_pareamento_nao_sobra_codigo_na_tela(qapp, uow):
     cartao.atualizar()
 
     assert cartao._token.text() == ""
+
+
+def test_qr_do_totem_carrega_papel_totem_sem_alterar_o_do_atendente():
+    from gestor_comercial.services.pareamento_service import Papel
+
+    qr_totem = url_de_pareamento(URL_DE_TESTE, "tok999", papel=Papel.TOTEM)
+    qr_atend = url_de_pareamento(URL_DE_TESTE, "tok111", papel=Papel.ATENDENTE)
+
+    assert qr_totem == "gestorcomercial://parear?v=1&papel=totem&url=http://192.168.0.12:8000&token=tok999"
+    assert qr_atend == "gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=tok111"
+
+
+def test_cartao_do_totem_gera_e_revoga_somente_o_token_do_totem(qapp, pareamento):
+    from gestor_comercial.services.pareamento_service import Papel
+
+    token_atendente = pareamento.gerar(Papel.ATENDENTE)
+    cartao = CartaoDePareamento(pareamento, URL_DE_TESTE, papel=Papel.TOTEM)
+
+    cartao._botao_gerar.click()
+
+    token_totem = pareamento.token_atual(Papel.TOTEM)
+    assert token_totem is not None
+    assert token_totem in cartao._token.text()
+    assert pareamento.token_atual(Papel.ATENDENTE) == token_atendente
+
+    cartao._botao_revogar.click()
+
+    assert pareamento.token_atual(Papel.TOTEM) is None
+    assert pareamento.token_atual(Papel.ATENDENTE) == token_atendente

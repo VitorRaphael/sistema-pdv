@@ -323,6 +323,14 @@ class ComandaService:
             if self.uow.itens.existe_na_comanda(comanda.id)
         ]
 
+    def listar_comandas_balcao_ativas(self) -> list[Comanda]:
+        """Comandas de balcão/totem em uso (ABERTA ou EM_CONFERENCIA) que já têm itens."""
+        return [
+            comanda
+            for comanda in self.uow.comandas.listar_balcao_em_uso()
+            if self.uow.itens.existe_na_comanda(comanda.id)
+        ]
+
     def listar_itens(self, comanda_id: int) -> list[ItemComanda]:
         self.buscar(comanda_id)
         return self.uow.itens.listar_por_comanda(comanda_id)
