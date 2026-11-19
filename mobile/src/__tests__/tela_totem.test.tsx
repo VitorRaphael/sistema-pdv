@@ -41,6 +41,16 @@ jest.mock('../nucleo', () => ({
   sairTotem: (...a: unknown[]) => mockNucleo.sairTotem(...a),
 }));
 
+const mockQuiosque = {
+  ativarQuiosque: jest.fn().mockResolvedValue(undefined),
+  desativarQuiosque: jest.fn().mockResolvedValue(undefined),
+};
+
+jest.mock('../totem/quiosque', () => ({
+  ativarQuiosque: () => mockQuiosque.ativarQuiosque(),
+  desativarQuiosque: () => mockQuiosque.desativarQuiosque(),
+}));
+
 const CONEXAO = { url: 'http://192.168.0.12:8000', token: 'tok-totem' };
 
 const SAUDE_ABERTA: Saude = {
@@ -107,8 +117,8 @@ async function montar(extra = {}) {
     aoSair: jest.fn(),
     ...extra,
   };
-  await render(<FluxoDoTotem {...props} />);
-  return props;
+  const resultado = await render(<FluxoDoTotem {...props} />);
+  return { ...props, unmount: resultado.unmount };
 }
 
 beforeEach(() => {
@@ -219,5 +229,52 @@ describe('FluxoDoTotem', () => {
     await waitFor(() => {
       expect(screen.getByText('Totem fechado no momento')).toBeTruthy();
     });
+  });
+
+  it('ativa o modo quiosque ao montar e desativa ao desmontar', async () => {
+    const { unmount } = await montar();
+    await screen.findByLabelText('Adicionar X-Salada');
+
+    expect(mockQuiosque.ativarQuiosque).toHaveBeenCalledTimes(1);
+    expect(mockQuiosque.desativarQuiosque).not.toHaveBeenCalled();
+
+    await unmount();
+    expect(mockQuiosque.desativarQuiosque).toHaveBeenCalledTimes(1);
+  });
+
+  it('saída só ocorre após 204 de POST /totem/sair — recusa 401 e erro de rede sem sair', async () => {
+    mockNucleo.sairTotem
+      .mockRejectedValueOnce(new FalhaDoNucleo('SENHA', 'Senha inválida.'))
+      .mockRejectedValueOnce(new FalhaDoNucleo('SEM_REDE', 'Sem conexão com o caixa.'))
+      .mockResolvedValueOnce(undefined);
+
+    const { aoSair, aoFalhar } = await montar();
+    await screen.findByLabelText('Adicionar X-Salada');
+
+    await fireEvent(screen.getByLabelText('Área administrativa'), 'longPress');
+    expect(await screen.findByText('Sair do modo totem')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('1'));
+    await fireEvent.press(screen.getByLabelText('2'));
+    await fireEvent.press(screen.getByLabelText('3'));
+    await fireEvent.press(screen.getByLabelText('4'));
+
+    // 1ª tentativa: 401 Senha inválida — não sai e não derruba pareamento.
+    await fireEvent.press(screen.getByLabelText('Confirmar saída'));
+    expect(await screen.findByText('Senha inválida.')).toBeTruthy();
+    expect(aoSair).not.toHaveBeenCalled();
+    expect(aoFalhar).not.toHaveBeenCalled();
+
+    // 2ª tentativa: erro de rede — não sai.
+    await fireEvent.press(screen.getByLabelText('Confirmar saída'));
+    expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
+    expect(aoSair).not.toHaveBeenCalled();
+
+    // 3ª tentativa: 204 No Content — só agora sai do modo totem.
+    await fireEvent.press(screen.getByLabelText('Confirmar saída'));
+    await waitFor(() => {
+      expect(aoSair).toHaveBeenCalledTimes(1);
+    });
+    expect(mockNucleo.sairTotem).toHaveBeenLastCalledWith(CONEXAO, '1234');
   });
 });

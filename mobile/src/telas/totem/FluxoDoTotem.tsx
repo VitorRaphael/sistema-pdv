@@ -27,6 +27,7 @@ import {
   POLL_SAUDE_FECHADO_MS,
   criarRelogioDeInatividade,
 } from '../../totem/inatividade';
+import { ativarQuiosque, desativarQuiosque } from '../../totem/quiosque';
 import { TotemCardapio } from './TotemCardapio';
 import { TotemConfirmado } from './TotemConfirmado';
 import { TotemFechado } from './TotemFechado';
@@ -99,6 +100,14 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       setEstado({ nome: 'fechado' });
     }
   }, [conexao, aoFalhar]);
+
+  // Modo quiosque: tela acesa, imersivo e paisagem enquanto o totem estiver ativo.
+  useEffect(() => {
+    void ativarQuiosque();
+    return () => {
+      void desativarQuiosque();
+    };
+  }, []);
 
   // Abertura: consulta /saude para saber se o caixa está aberto.
   useEffect(() => {
