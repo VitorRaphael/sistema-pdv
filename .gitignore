@@ -61,3 +61,8 @@ mobile/*.log
 
 # Fotos do cardápio exportadas por tools/exportar_fotos_cardapio.py (geradas; o cardápio real é da loja)
 fotos cardapio/
+
+# Claude Code (R36 worktrees isoladas; R58 configurações locais ficam fora do git)
+.claude/worktrees/
+.claude/settings.local.json
+.claude/agent-memory-local/
