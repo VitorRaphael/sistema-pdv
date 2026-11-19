@@ -200,6 +200,33 @@ describe('FluxoDoTotem', () => {
     expect(chave2).toBe(chave1);
   });
 
+  it('gera chave UUID nova após falha se o cliente voltar e editar o carrinho', async () => {
+    mockNucleo.criarPedidoTotem
+      .mockRejectedValueOnce(new FalhaDoNucleo('SEM_REDE', 'Sem conexão com o caixa.'))
+      .mockResolvedValueOnce(ACEITO());
+
+    await montar();
+
+    await fireEvent.press(await screen.findByLabelText('Adicionar X-Salada'));
+    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+
+    expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Voltar ao cardápio'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar Suco Natural'));
+    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+
+    expect(await screen.findByText('T-017')).toBeTruthy();
+    expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledTimes(2);
+    const chave1 = mockNucleo.criarPedidoTotem.mock.calls[0][1].chave;
+    const chave2 = mockNucleo.criarPedidoTotem.mock.calls[1][1].chave;
+    expect(chave1).toBeTruthy();
+    expect(chave2).toBeTruthy();
+    expect(chave2).not.toBe(chave1);
+  });
+
   it('transita para FECHADO ao receber 409 "Não há caixa aberto" ao confirmar', async () => {
     mockNucleo.criarPedidoTotem.mockRejectedValueOnce(
       new FalhaDoNucleo('REGRA', 'Não há caixa aberto.'),

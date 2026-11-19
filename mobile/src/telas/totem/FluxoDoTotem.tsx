@@ -324,17 +324,21 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       carregandoPrevia={carregandoPrevia}
       aoAdicionar={(id) => {
         setErro(null);
+        envioRef.current.novoPedido();
         setCarrinho((atual) => adicionarItem(atual, id));
       }}
       aoAlterarQuantidade={(indice, delta) => {
         setErro(null);
+        envioRef.current.novoPedido();
         setCarrinho((atual) => alterarQuantidade(atual, indice, delta));
       }}
-      aoMudarObservacao={(indice, texto) =>
-        setCarrinho((atual) => definirObservacao(atual, indice, texto))
-      }
+      aoMudarObservacao={(indice, texto) => {
+        envioRef.current.novoPedido();
+        setCarrinho((atual) => definirObservacao(atual, indice, texto));
+      }}
       aoLimpar={() => {
         setErro(null);
+        envioRef.current.novoPedido();
         setCarrinho(limparCarrinho());
       }}
       aoRevisar={() => void revisarPedido()}
