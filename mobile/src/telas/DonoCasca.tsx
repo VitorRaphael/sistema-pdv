@@ -159,7 +159,11 @@ export function DonoCasca({
               style={[estilos.aba, acesa && estilos.abaAcesa]}
             >
               <Icone nome={aba.icone} cor={acesa ? cores.acentoTexto : cores.textoFraco} tamanho={21} espessura={acesa ? 2.1 : 1.8} />
-              {acesa ? <Text style={estilos.abaRotuloAceso}>{aba.rotulo}</Text> : null}
+              {acesa ? (
+                <Text style={estilos.abaRotuloAceso} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                  {aba.rotulo}
+                </Text>
+              ) : null}
             </Toque>
           );
         })}
@@ -205,5 +209,5 @@ const estilos = StyleSheet.create({
   },
   aba: { flex: 1, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, minHeight: 48, borderRadius: 999 },
   abaAcesa: { flex: 2.4, backgroundColor: cores.acento },
-  abaRotuloAceso: { color: cores.acentoTexto, fontSize: 14, fontWeight: '700' },
+  abaRotuloAceso: { color: cores.acentoTexto, fontSize: 14, fontWeight: '700', flexShrink: 1 },
 });

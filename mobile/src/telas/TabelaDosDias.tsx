@@ -39,9 +39,13 @@ function Cabecalho() {
     <View style={[estilos.linha, estilos.cabecalho]}>
       <Text style={[estilos.cel, estilos.dia, estilos.titulo]}>Dia</Text>
       <Text style={[estilos.cel, estilos.valor, estilos.titulo]}>Vendas R$</Text>
-      <Text style={[estilos.cel, estilos.pequeno, estilos.titulo]}>Mesas</Text>
+      <Text style={[estilos.cel, estilos.pequeno, estilos.titulo]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+        Mesas
+      </Text>
       <Text style={[estilos.cel, estilos.valor, estilos.titulo]}>Ticket</Text>
-      <Text style={[estilos.cel, estilos.pequeno, estilos.titulo]}>Canc.</Text>
+      <Text style={[estilos.cel, estilos.pequeno, estilos.titulo]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+        Canc.
+      </Text>
       <Text style={[estilos.cel, estilos.valor, estilos.titulo]}>Consumo</Text>
     </View>
   );
