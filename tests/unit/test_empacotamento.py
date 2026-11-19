@@ -55,3 +55,18 @@ def test_spec_e_instalador_apontam_para_o_icone_que_existe():
     assert '"app_icon.ico"' in spec
     assert r"SetupIconFile=..\resources\icons\app_icon.ico" in instalador
     assert recurso("resources/icons/app_icon.ico").is_file()
+
+
+def test_spec_inclui_hiddenimports_do_uvicorn_e_google_oauth2():
+    """R6: garante que o .exe empacota servidor local (uvicorn) e nuvem (google-auth)."""
+    spec = (RAIZ / "packaging" / "app.spec").read_text(encoding="utf-8")
+
+    for modulo in (
+        "uvicorn.loops.asyncio",
+        "uvicorn.protocols.http.h11_impl",
+        "uvicorn.protocols.websockets.auto",
+        "uvicorn.lifespan.on",
+        "google.oauth2.service_account",
+        "google.auth.crypt",
+    ):
+        assert f'"{modulo}"' in spec, f"hiddenimport ausente no app.spec: {modulo}"
