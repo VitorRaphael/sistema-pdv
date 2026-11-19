@@ -66,3 +66,9 @@ fotos cardapio/
 .claude/worktrees/
 .claude/settings.local.json
 .claude/agent-memory-local/
+
+# Material da faculdade (apresentação e entregas): fica só na máquina, fora do git
+docs/Detalhamento-Tecnico-2.6.pdf
+docs/mobile/apresentacao.md
+docs/mobile/entrega-04/
+fotos app dono mobile/
