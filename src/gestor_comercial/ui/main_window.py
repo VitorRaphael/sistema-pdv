@@ -490,11 +490,14 @@ class MainWindow(QMainWindow):
         impressora (que volta em `ResultadoImpressao`) nem erro de negócio.
         """
         try:
-            resultado = executar_impressao(lambda: self._impressao.imprimir_recibo(comanda_id))
+            resultados = executar_impressao(lambda: self._impressao.imprimir_ao_quitar(comanda_id))
         except _ERROS_SERVICE as erro:
             self._aviso_impressao.mostrar_falha(f"Recibo não impresso: {erro}")
             return
-        self._aviso_impressao.mostrar_um(resultado, contexto="Recibo do cliente")
+        if len(resultados) == 1:
+            self._aviso_impressao.mostrar_um(resultados[0], contexto="Recibo do cliente")
+        else:
+            self._aviso_impressao.mostrar(resultados)
 
     # ------------------------------------------------------------------
     # Sessão

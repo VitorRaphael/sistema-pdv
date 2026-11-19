@@ -509,3 +509,102 @@ def test_pedido_totem_reenvio_nao_reimprime_via_do_cliente(
     assert r1.status_code == 201
     assert r2.status_code == 200
     assert vias.call_count == 1
+
+
+def test_totem_cozinha_so_imprime_ao_quitar_e_nao_na_criacao_nem_no_parcial(
+    cabecalho_totem, cabecalho_atendente, caixa_aberto, produtos, impressora_padrao, uow
+):
+    """T6: TOTEM não imprime produção na criação nem no parcial; imprime produção + recibo ao quitar."""
+    import uuid
+    from unittest.mock import MagicMock
+    from gestor_comercial.services.impressao_service import ImpressaoService, ResultadoImpressao
+
+    p1, *_ = produtos
+    envios: list[str] = []
+
+    @contextmanager
+    def driver_gravador(_parametros):
+        class _Driver:
+            def imprimir(self, documento):
+                envios.append("\n".join(b.texto for b in documento))
+
+        yield _Driver()
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        object.__setattr__(
+            contexto,
+            "impressao",
+            ImpressaoService(uow, contexto.auth, abrir_driver=driver_gravador),
+        )
+        yield contexto
+
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        # 1. Criação do pedido no totem: sai SÓ a via do cliente; nada na cozinha
+        r_cria = cliente.post(
+            "/api/v1/totem/pedidos",
+            headers=cabecalho_totem,
+            json={"chave": str(uuid.uuid4()), "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+        )
+        assert r_cria.status_code == 201
+        comanda_id = r_cria.json()["comanda_id"]
+        assert len(envios) == 1
+        assert "PAGUE NO CAIXA" in envios[0]
+        itens_apos_criacao = uow.itens.listar_por_comanda(comanda_id)
+        assert all(i.impresso_em is None for i in itens_apos_criacao)
+
+        # 2. Fecha para conferência e paga PARCIAL (10 de 19): ainda não imprime produção nem recibo
+        assert (
+            cliente.post(
+                f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente
+            ).status_code
+            == 200
+        )
+        envios.clear()
+        r_parcial = cliente.post(
+            f"/api/v1/comandas/{comanda_id}/pagamentos",
+            headers=cabecalho_atendente,
+            json={"forma": "PIX", "valor": "10.00"},
+        )
+        assert r_parcial.status_code == 201
+        assert r_parcial.json()["comanda_fechada"] is False
+        assert envios == []
+        assert all(i.impresso_em is None for i in uow.itens.listar_por_comanda(comanda_id))
+
+        # 3. Quita o restante (9.00): sai PRODUÇÃO para a cozinha + RECIBO
+        r_quita = cliente.post(
+            f"/api/v1/comandas/{comanda_id}/pagamentos",
+            headers=cabecalho_atendente,
+            json={"forma": "PIX", "valor": "9.00"},
+        )
+        assert r_quita.status_code == 201
+        assert r_quita.json()["comanda_fechada"] is True
+        assert len(envios) == 2
+        assert any("Relatório para" in doc for doc in envios)
+        assert any("RECIBO" in doc or "RELATÓRIO DE CONSUMO" in doc for doc in envios)
+        assert all(i.impresso_em is not None for i in uow.itens.listar_por_comanda(comanda_id))
+
+
+def test_comanda_normal_ao_quitar_imprime_somente_recibo(uow, gerente, caixa_aberto, produtos, impressora_padrao):
+    """T6: comanda sem origem='TOTEM' continua imprimindo só o recibo ao quitar."""
+    from unittest.mock import MagicMock
+    from gestor_comercial.services.comanda_service import ComandaService
+    from gestor_comercial.services.impressao_service import ImpressaoService, ResultadoImpressao
+
+    p1, *_ = produtos
+    auth = AuthService(uow)
+    auth.assumir_operador_do_turno(gerente)
+    comandas = ComandaService(uow, auth)
+    comanda = comandas.abrir_balcao()
+    comandas.lancar_item(comanda.id, p1.id, 1)
+
+    impressao = ImpressaoService(uow, auth)
+    impressao.imprimir_comanda = MagicMock(return_value=[])
+    impressao.imprimir_recibo = MagicMock(return_value=ResultadoImpressao("Balcão", 1, True))
+
+    resultados = impressao.imprimir_ao_quitar(comanda.id)
+
+    assert len(resultados) == 1
+    impressao.imprimir_comanda.assert_not_called()
+    impressao.imprimir_recibo.assert_called_once_with(comanda.id)

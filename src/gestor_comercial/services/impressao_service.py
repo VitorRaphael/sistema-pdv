@@ -348,6 +348,20 @@ class ImpressaoService:
         documento = self._documento_recibo(comanda, itens, padrao, datetime.now())
         return self._enviar(padrao, documento, len(itens), "Recibo do cliente")
 
+    def imprimir_ao_quitar(self, comanda_id: int) -> list[ResultadoImpressao]:
+        """Caminho único de impressão após quitação (API de pagamento e tela do PDV).
+
+        Para comandas do totem (`origem == "TOTEM"`), envia primeiro a produção
+        pendente para a cozinha (D2: só produz depois de pago) e depois o recibo.
+        Para todas as outras comandas, imprime exatamente só o recibo como hoje.
+        """
+        comanda = self._buscar_comanda(comanda_id)
+        resultados: list[ResultadoImpressao] = []
+        if comanda.origem == "TOTEM":
+            resultados.extend(self.imprimir_comanda(comanda_id))
+        resultados.append(self.imprimir_recibo(comanda_id))
+        return resultados
+
     # ------------------------------------------------------------------
     # Pré-conta (fechamento para conferência)
     # ------------------------------------------------------------------

@@ -475,7 +475,7 @@ def registrar_pagamento(
         else:
             impressao = _imprimir_sem_levantar(
                 contexto,
-                lambda: [contexto.impressao.imprimir_recibo(comanda_id)],
+                lambda: contexto.impressao.imprimir_ao_quitar(comanda_id),
                 "O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.",
                 "Falha ao imprimir recibo vindo do app do atendente",
             )
