@@ -55,6 +55,23 @@ def qapp():
     app.processEvents()
 
 
+@pytest.fixture(autouse=True)
+def _limpar_widgets_ao_fim_do_teste(qapp):
+    """Destrói widgets órfãos pelo lado Qt antes do GC cíclico do Python.
+
+    No PySide6 6.12 / shiboken6 sob Python 3.14, deixar top-level `QWidget`
+    com ciclos de referência cair no `gc.collect()` sem `deleteLater()` +
+    `DeferredDelete` dispara segfault em `QtWidgets.abi3.so` durante
+    `_Py_Dealloc`. Limpar aqui isola os testes sem tocar em código de produção.
+    """
+    yield
+    for widget in list(qapp.topLevelWidgets()):
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+
+
 @pytest.fixture
 def assentar(qapp):
     """Dá ao Qt e ao Python toda chance de liberar o que puder ser liberado.
@@ -119,7 +136,7 @@ def todas_as_telas(
     duas varreduras saírem da mesma fonte. Tela nova entra num lugar só e passa
     a ser coberta pelas duas.
     """
-    return {
+    telas = {
         "Login": LoginView(auth),
         "Mesas": MesasView(comandas),
         "Detalhe da Mesa": MesaDetalheView(comandas, cardapio, impressao, funcionarios),
@@ -134,3 +151,9 @@ def todas_as_telas(
         "Configurações": ConfiguracoesView(auth),
         "Central de Loja": LojaHubView(),
     }
+    yield telas
+    for tela in telas.values():
+        tela.deleteLater()
+    telas.clear()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
