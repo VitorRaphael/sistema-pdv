@@ -14,11 +14,13 @@ olho humano e senha de gerente continua só no PDV.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
 from gestor_comercial.api import schemas
@@ -574,14 +576,45 @@ def criar_pedido_totem(
     )
 
 
+_TOTEM_SAIR_MAX_TENTATIVAS = 5
+_TOTEM_SAIR_BLOQUEIO_SEGUNDOS = 300.0
+
+
 @roteador.post("/totem/sair", status_code=204)
 def sair_totem(
     pedido: schemas.SaidaTotem,
+    request: Request,
     contexto: ContextoDaRequisicao = Depends(exigir_totem),
 ) -> Response:
-    """Confere senha Operacional ou Master (nível >= 2) para liberar a saída do modo totem."""
+    """Confere senha Operacional ou Master (nível >= 2) para liberar a saída do modo totem.
+
+    Após 5 senhas erradas seguidas, bloqueia por 5 minutos em memória (429),
+    mesmo que a senha correta seja enviada durante o bloqueio.
+    """
+    relogio = getattr(request.app.state, "relogio_totem_sair", time.monotonic)
+    agora = float(relogio())
+    bloqueado_ate = getattr(request.app.state, "totem_sair_bloqueado_ate", None)
+    if bloqueado_ate is not None:
+        if agora < bloqueado_ate:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "codigo": "MUITAS_TENTATIVAS",
+                    "mensagem": "Muitas tentativas. Aguarde 5 minutos.",
+                },
+            )
+        request.app.state.totem_sair_bloqueado_ate = None
+        request.app.state.totem_sair_tentativas = 0
+
     if not contexto.auth.validar_pin_nivel(pedido.senha, nivel_minimo=2):
+        tentativas = int(getattr(request.app.state, "totem_sair_tentativas", 0)) + 1
+        request.app.state.totem_sair_tentativas = tentativas
+        if tentativas >= _TOTEM_SAIR_MAX_TENTATIVAS:
+            request.app.state.totem_sair_bloqueado_ate = agora + _TOTEM_SAIR_BLOQUEIO_SEGUNDOS
         raise NaoAutorizadoError("Senha inválida.")
+
+    request.app.state.totem_sair_tentativas = 0
+    request.app.state.totem_sair_bloqueado_ate = None
     return Response(status_code=204)
 
 

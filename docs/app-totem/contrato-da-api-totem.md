@@ -131,9 +131,10 @@ Corpo:
 {"senha": "1234"}
 ```
 
-- **204 No Content**: senha Operacional ou Master confere (`validar_pin_nivel(senha, nivel_minimo=2)`).
+- **204 No Content**: senha Operacional ou Master confere (`validar_pin_nivel(senha, nivel_minimo=2)`); zera o contador de tentativas erradas.
 - **401** (`NaoAutorizadoError`): `"Senha inválida."` (inclui Senha de Login, nível 1).
 - **403**: token de atendente.
+- **429**: `"Muitas tentativas. Aguarde 5 minutos."` — após 5 senhas erradas seguidas, bloqueia novas tentativas (mesmo com a senha correta) por 5 minutos em memória.
 
 ## Impressão no Modo A
 

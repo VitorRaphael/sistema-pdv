@@ -709,3 +709,37 @@ def test_imprimir_comanda_recusa_totem_aberta_e_em_conferencia_e_aceita_fechada(
     resultados = impressao.imprimir_ao_quitar(comanda_id)
     assert len(resultados) == 2
     assert all(r.sucesso for r in resultados)
+
+
+def test_totem_sair_bloqueia_apos_5_erros_e_libera_apos_5_minutos(api, cabecalho_totem):
+    """F3b: 5 senhas erradas seguidas -> 6ª dá 429 mesmo com senha certa; após 5 min dá 204."""
+    from gestor_comercial.services.loja_config_service import SENHA_OPERACIONAL_PADRAO
+
+    agora = [1000.0]
+    api.app.state.relogio_totem_sair = lambda: agora[0]
+
+    for _ in range(5):
+        resp = api.post(
+            "/api/v1/totem/sair",
+            json={"senha": "99999999"},
+            headers=cabecalho_totem,
+        )
+        assert resp.status_code == 401
+
+    # 6ª tentativa com a senha certa ainda durante os 5 minutos -> 429
+    resp_bloqueado = api.post(
+        "/api/v1/totem/sair",
+        json={"senha": SENHA_OPERACIONAL_PADRAO},
+        headers=cabecalho_totem,
+    )
+    assert resp_bloqueado.status_code == 429
+    assert resp_bloqueado.json()["mensagem"] == "Muitas tentativas. Aguarde 5 minutos."
+
+    # Depois de 5 minutos (300 s), a senha certa volta a retornar 204
+    agora[0] += 300.0
+    resp_ok = api.post(
+        "/api/v1/totem/sair",
+        json={"senha": SENHA_OPERACIONAL_PADRAO},
+        headers=cabecalho_totem,
+    )
+    assert resp_ok.status_code == 204

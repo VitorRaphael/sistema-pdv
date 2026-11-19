@@ -9,7 +9,7 @@
  * - 409 "Não há caixa aberto" transita imediatamente para FECHADO.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { Cardapio, PedidoTotemAceito, PreviaTotem, Saude } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
@@ -303,5 +303,24 @@ describe('FluxoDoTotem', () => {
       expect(aoSair).toHaveBeenCalledTimes(1);
     });
     expect(mockNucleo.sairTotem).toHaveBeenLastCalledWith(CONEXAO, '1234');
+  });
+
+  it('volta à tela anterior após 20 s de inatividade na tela de saída', async () => {
+    jest.useFakeTimers();
+    try {
+      await montar();
+      await screen.findByLabelText('Adicionar X-Salada');
+
+      await fireEvent(screen.getByLabelText('Área administrativa'), 'longPress');
+      expect(await screen.findByText('Sair do modo totem')).toBeTruthy();
+
+      await act(async () => {
+        jest.advanceTimersByTime(20_000);
+      });
+
+      expect(await screen.findByLabelText('Adicionar X-Salada')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

@@ -24,6 +24,7 @@ import { criarEnvioDoTotem } from '../../totem/envio';
 import {
   INATIVIDADE_CARDAPIO_MS,
   INATIVIDADE_CONFIRMADO_MS,
+  INATIVIDADE_SAIDA_MS,
   POLL_SAUDE_FECHADO_MS,
   criarRelogioDeInatividade,
 } from '../../totem/inatividade';
@@ -41,14 +42,15 @@ type Props = {
   aoSair: () => void;
 };
 
-type Estado =
+type EstadoBase =
   | { nome: 'carregando' }
   | { nome: 'fechado' }
   | { nome: 'cardapio' }
   | { nome: 'revisao'; previa: PreviaTotem }
   | { nome: 'enviando'; previa: PreviaTotem }
-  | { nome: 'confirmado'; aceito: PedidoTotemAceito }
-  | { nome: 'saida'; anterior: 'fechado' | 'cardapio' | 'revisao' | 'confirmado' };
+  | { nome: 'confirmado'; aceito: PedidoTotemAceito };
+
+type Estado = EstadoBase | { nome: 'saida'; anterior: EstadoBase };
 
 function ehSemCaixaAberto(falha: unknown): boolean {
   return (
@@ -154,7 +156,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     return () => clearInterval(timer);
   }, [estado.nome, conexao.url, carregarCardapio]);
 
-  // Relógio de inatividade: 90 s em cardápio/revisão, 20 s em confirmado.
+  // Relógio de inatividade: 90 s em cardápio/revisão, 20 s em confirmado e saída.
   const relogioRef = useRef<ReturnType<typeof criarRelogioDeInatividade> | null>(null);
   useEffect(() => {
     relogioRef.current?.parar();
@@ -170,8 +172,18 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       relogio.reiniciar();
       return () => relogio.parar();
     }
+    if (estado.nome === 'saida') {
+      const anterior = estado.anterior;
+      const relogio = criarRelogioDeInatividade(INATIVIDADE_SAIDA_MS, () => {
+        setErroSaida(null);
+        setEstado(anterior);
+      });
+      relogioRef.current = relogio;
+      relogio.reiniciar();
+      return () => relogio.parar();
+    }
     return undefined;
-  }, [estado.nome, voltarAoInicio]);
+  }, [estado, voltarAoInicio]);
 
   const registrarInteracao = useCallback(() => {
     relogioRef.current?.reiniciar();
@@ -248,7 +260,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     }
   }
 
-  function abrirSaida(anterior: 'fechado' | 'cardapio' | 'revisao' | 'confirmado') {
+  function abrirSaida(anterior: EstadoBase) {
     setErroSaida(null);
     setEstado({ nome: 'saida', anterior });
   }
@@ -263,7 +275,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   }
 
   if (estado.nome === 'fechado') {
-    return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida('fechado')} />;
+    return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida(estado)} />;
   }
 
   if (estado.nome === 'saida') {
@@ -273,12 +285,10 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
         verificando={verificandoSaida}
         aoConfirmar={(senha) => void confirmarSaida(senha)}
         aoCancelar={() => {
-          if (estado.anterior === 'fechado') {
-            setEstado({ nome: 'fechado' });
-          } else {
-            voltarAoInicio();
-          }
+          setErroSaida(null);
+          setEstado(estado.anterior);
         }}
+        aoInteragir={registrarInteracao}
       />
     );
   }
@@ -288,7 +298,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       <TotemConfirmado
         aceito={estado.aceito}
         aoNovoPedido={voltarAoInicio}
-        aoPedirSaida={() => abrirSaida('confirmado')}
+        aoPedirSaida={() => abrirSaida(estado)}
       />
     );
   }
@@ -305,13 +315,13 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
         }}
         aoConfirmar={() => void confirmarPedido(estado.previa)}
         aoInteragir={registrarInteracao}
-        aoPedirSaida={() => abrirSaida('revisao')}
+        aoPedirSaida={() => abrirSaida(estado)}
       />
     );
   }
 
   if (!menu) {
-    return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida('fechado')} />;
+    return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida({ nome: 'fechado' })} />;
   }
 
   return (
@@ -343,7 +353,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       }}
       aoRevisar={() => void revisarPedido()}
       aoInteragir={registrarInteracao}
-      aoPedirSaida={() => abrirSaida('cardapio')}
+      aoPedirSaida={() => abrirSaida({ nome: 'cardapio' })}
     />
   );
 }

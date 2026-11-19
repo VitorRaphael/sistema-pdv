@@ -5,6 +5,7 @@
 
 export const INATIVIDADE_CARDAPIO_MS = 90_000;
 export const INATIVIDADE_CONFIRMADO_MS = 20_000;
+export const INATIVIDADE_SAIDA_MS = 20_000;
 export const POLL_SAUDE_FECHADO_MS = 15_000;
 
 export type RelogioDeInatividade = {

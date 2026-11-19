@@ -9,13 +9,14 @@ type Props = {
   verificando: boolean;
   aoConfirmar: (senha: string) => void;
   aoCancelar: () => void;
+  aoInteragir?: () => void;
 };
 
-export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar }: Props) {
+export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInteragir }: Props) {
   const [senha, setSenha] = useState('');
 
   return (
-    <View style={estilos.tela}>
+    <View style={estilos.tela} onTouchStart={aoInteragir}>
       <Text style={estilos.titulo}>Sair do modo totem</Text>
       <Text style={estilos.subtitulo}>Digite a Senha Operacional ou Master da loja</Text>
 
@@ -28,8 +29,14 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar }: Props
       <View style={estilos.tecladoContainer}>
         <TecladoNumerico
           desligado={verificando}
-          aoDigitar={(d) => setSenha((atual) => (atual.length < 12 ? atual + d : atual))}
-          aoApagar={() => setSenha((atual) => atual.slice(0, -1))}
+          aoDigitar={(d) => {
+            aoInteragir?.();
+            setSenha((atual) => (atual.length < 12 ? atual + d : atual));
+          }}
+          aoApagar={() => {
+            aoInteragir?.();
+            setSenha((atual) => atual.slice(0, -1));
+          }}
         />
       </View>
 
