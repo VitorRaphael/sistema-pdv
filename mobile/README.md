@@ -18,6 +18,14 @@ pela Wi-Fi da loja. Não há nuvem no meio: o contrato é
 [`../docs/mobile/contrato-da-api.md`](../docs/mobile/contrato-da-api.md), e é ele
 a verdade — mudar uma resposta lá é quebrar este app em campo.
 
+O atendente faz o atendimento inteiro pelo celular: escolhe a mesa, lança o
+pedido (que imprime na cozinha), consulta a conta, **fecha a conta** (o PDV
+imprime a pré-conta) e **recebe o pagamento** (dinheiro, Pix, débito, crédito
+ou consumo interno com assinatura; parcial ou total, e o recibo sai no papel ao
+quitar). **Cancelar** item ou conta é a única ação que pede senha. O que exige
+olho humano e PIN de gerente (reabrir conta, fechar com saldo, caixa) continua
+só no PDV.
+
 ## Como rodar (Expo Go)
 
 O ciclo de trabalho do dia a dia, decidido em 2026-09-25: o celular roda o app
@@ -47,7 +55,7 @@ PDV.
 ## Conferências
 
 ```bash
-npm test           # 56 testes (jest-expo): QR, conversa com o Núcleo, login e leitura da nuvem
+npm test           # 420 testes (jest-expo): QR, conversa com o Núcleo, pagamento, login e leitura da nuvem
 npx tsc --noEmit   # tipos
 npx expo lint      # regras do React e do TypeScript
 npx expo-doctor    # configuração e versões
@@ -61,6 +69,8 @@ npx expo-doctor    # configuração e versões
 | Salão | `src/telas/SalaoTela.tsx` | A grade de mesas, com as cores do PDV |
 | Pedido | `src/telas/PedidoTela.tsx` | Cardápio, carrinho e envio |
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
+| Conta | `src/telas/ContaTela.tsx` | A conta da mesa como está; fechar conta e cancelar item/conta (com senha) |
+| Pagamento | `src/telas/PagamentoTela.tsx` | Forma de pagamento, teclado numérico, parcial ou total, "por pessoa" e assinatura do consumo interno (`Assinatura.tsx`, `AssinaturaPad.tsx`) |
 | Entrada | `src/telas/EntradaTela.tsx` | Atendente ou dono |
 | Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`). Seguem a paleta do `ProvedorDeTema` mais próximo: escuro por padrão, claro no fluxo do dono |
 | Login do dono | `src/telas/DonoLoginTela.tsx` | E-mail e senha, ou o que falta configurar |
@@ -123,9 +133,9 @@ aplicativo peça acesso ao faturamento.
   o Android 9+ bloqueia HTTP sem TLS e o contrato não tem TLS, de propósito
   (rede fechada); e o ícone próprio, que hoje é o do template. No Expo Go nada
   disso aparece, porque o Expo Go já permite HTTP.
-- **Sem escolher o atendente.** O contrato prevê `funcionario_id` no pedido,
-  mas o v1 **não tem rota que liste funcionários**, então o app não manda o
-  campo e a comanda fica sem garçom vinculado. Resolver isso é mexer no
-  contrato primeiro.
-- **Sem pagamento, fechamento ou cancelamento.** Tudo que pede olho humano e
-  senha de gerente continua só no PDV, conforme o contrato.
+- **Pedido sem garçom vinculado.** A rota `GET /api/v1/funcionarios` já existe
+  (hoje serve ao consumo interno no pagamento), mas o app ainda não deixa
+  escolher o atendente ao lançar o pedido: o `funcionario_id` não é enviado e a
+  comanda vinda do celular fica sem garçom.
+- **Reabrir conta, fechar com saldo e caixa** seguem só no PDV: pedem olho
+  humano e PIN de gerente, conforme o contrato.
