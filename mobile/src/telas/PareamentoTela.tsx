@@ -18,7 +18,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 
 import { cores } from '../cores';
 import { FalhaDoNucleo, saude } from '../nucleo';
-import { Credenciais, lerEnderecoDigitado, lerQr } from '../pareamento';
+import { Credenciais, PapelDePareamento, lerEnderecoDigitado, lerQr } from '../pareamento';
 import { Botao, Campo, Cartao, batida } from '../ui';
 
 type Props = {
@@ -37,7 +37,7 @@ export function PareamentoTela({ aoParear }: Props) {
   const [urlDigitada, setUrlDigitada] = useState('');
   const [tokenDigitado, setTokenDigitado] = useState('');
 
-  async function concluir(url: string, token: string) {
+  async function concluir(url: string, token: string, papel: PapelDePareamento = 'atendente') {
     setErro(null);
     setConferindo(true);
     try {
@@ -49,7 +49,7 @@ export function PareamentoTela({ aoParear }: Props) {
         setErro('O caixa ainda não tem um código de pareamento. Peça para gerar um no PDV.');
         return;
       }
-      aoParear({ conexao: { url, token } }, resposta.loja);
+      aoParear({ conexao: { url, token }, papel }, resposta.loja);
     } catch (falha) {
       setErro(
         falha instanceof FalhaDoNucleo
@@ -70,7 +70,7 @@ export function PareamentoTela({ aoParear }: Props) {
     }
     setErro(null);
     batida('sucesso');
-    void concluir(lido.url, lido.token);
+    void concluir(lido.url, lido.token, lido.papel);
   }
 
   function confirmarDigitado() {

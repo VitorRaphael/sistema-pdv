@@ -20,7 +20,7 @@ import * as SecureStore from './cofre';
 
 const CHAVE = 'papel_do_aparelho';
 
-export type Papel = 'atendente' | 'dono';
+export type Papel = 'atendente' | 'dono' | 'totem';
 
 export async function guardarPapel(papel: Papel): Promise<void> {
   await SecureStore.setItemAsync(CHAVE, papel);
@@ -30,9 +30,8 @@ export async function guardarPapel(papel: Papel): Promise<void> {
 export async function papelGuardado(): Promise<Papel | null> {
   const bruto = await SecureStore.getItemAsync(CHAVE);
   // Valor desconhecido vira `null` em vez de confiar no que está na gaveta: um
-  // dia pode haver um terceiro papel, e um app antigo lendo a palavra nova não
-  // pode cair numa tela que ele não tem.
-  return bruto === 'atendente' || bruto === 'dono' ? bruto : null;
+  // app antigo lendo uma palavra nova não pode cair numa tela que ele não tem.
+  return bruto === 'atendente' || bruto === 'dono' || bruto === 'totem' ? bruto : null;
 }
 
 export async function esquecerPapel(): Promise<void> {

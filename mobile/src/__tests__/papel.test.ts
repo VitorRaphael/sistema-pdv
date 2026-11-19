@@ -28,12 +28,15 @@ it('aparelho novo não tem papel', async () => {
   await expect(papelGuardado()).resolves.toBeNull();
 });
 
-it('guarda e lê os dois papéis', async () => {
+it('guarda e lê os três papéis (atendente, dono e totem)', async () => {
   await guardarPapel('atendente');
   await expect(papelGuardado()).resolves.toBe('atendente');
 
   await guardarPapel('dono');
   await expect(papelGuardado()).resolves.toBe('dono');
+
+  await guardarPapel('totem');
+  await expect(papelGuardado()).resolves.toBe('totem');
 });
 
 it('esquecer devolve o aparelho à pergunta', async () => {

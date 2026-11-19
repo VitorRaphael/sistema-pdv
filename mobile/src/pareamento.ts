@@ -27,7 +27,9 @@ const CHAVE_URL = 'nucleo_url';
 const CHAVE_TOKEN = 'nucleo_token';
 const CHAVE_SENHA = 'nucleo_senha';
 
-export type Pareamento = Conexao;
+export type PapelDePareamento = 'atendente' | 'totem';
+
+export type Pareamento = Conexao & { papel: PapelDePareamento };
 
 /** O que o QR carrega. `null` quando o que foi lido não é um QR deste sistema. */
 export function lerQr(conteudo: string): Pareamento | null {
@@ -37,11 +39,19 @@ export function lerQr(conteudo: string): Pareamento | null {
   const token = decodeURIComponent(conteudo.match(/[?&]token=([^&]+)/)?.[1] ?? '');
   if (!url || !token) return null;
 
+  const papelMatch = conteudo.match(/[?&]papel=([^&]+)/);
+  let papel: PapelDePareamento = 'atendente';
+  if (papelMatch) {
+    const bruto = decodeURIComponent(papelMatch[1]);
+    if (bruto !== 'atendente' && bruto !== 'totem') return null;
+    papel = bruto;
+  }
+
   // A versão do QR não é conferida aqui de propósito: quem diz se o app
   // entende este PDV é a `versao_contrato` de toda resposta, que é uma verdade
   // só e vale para as quatro rotas. Conferir nos dois lugares abriria a porta
   // para eles discordarem.
-  return { url: semBarraNoFim(url), token };
+  return { url: semBarraNoFim(url), token, papel };
 }
 
 /** `http://ip:porta/` e `http://ip:porta` têm que virar a mesma coisa — as
@@ -66,6 +76,7 @@ export function lerEnderecoDigitado(texto: string): string | null {
 
 export type Credenciais = {
   conexao: Conexao;
+  papel?: PapelDePareamento;
 };
 
 export async function guardar(credenciais: Credenciais): Promise<void> {
