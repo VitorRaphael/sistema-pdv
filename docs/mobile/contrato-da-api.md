@@ -39,8 +39,18 @@ as chamadas no header:
 X-Token-Atendente: <token>
 ```
 
-Token ausente ou errado → **401**. `GET /api/v1/saude` é a única rota fora dessa
-regra, porque o app precisa poder pingar antes de parear.
+Token ausente ou errado → **401** (`NaoAutorizadoError`). Token válido mas de **papel sem permissão** para a rota → **403** (`AcessoNegadoError`). `GET /api/v1/saude` é a única rota fora dessa regra, porque o app precisa poder pingar antes de parear.
+
+### Papéis e matriz de acesso (2026-11-19)
+
+O Núcleo mantém dois tokens independentes em `preferencias` (`token_atendente` e `token_totem`), ambos enviados no mesmo header `X-Token-Atendente`. Gerar ou revogar o token de um papel não invalida o outro.
+
+| Rota | Atendente | Totem |
+|---|---|---|
+| `GET /api/v1/saude` | livre | livre |
+| `GET /api/v1/cardapio`, `GET /api/v1/cardapio/fotos` | ✔ | ✔ |
+| `GET /api/v1/mesas`, `POST /api/v1/pedidos`, `GET /api/v1/comandas/{id}`, cancelamentos, `GET /api/v1/comandas/{id}/pagamento`, `POST .../fechar-conta`, `GET /api/v1/funcionarios`, `POST .../pagamentos` | ✔ | **403** |
+| `POST /api/v1/totem/previa`, `POST /api/v1/totem/pedidos`, `POST /api/v1/totem/sair` | **403** | ✔ |
 
 ## Rotas
 
@@ -60,12 +70,13 @@ conhece, ele mostra "atualize o aplicativo" em vez de quebrar em campo.
 ### `GET /api/v1/saude`
 
 ```json
-{"versao_contrato": 1, "loja": "Food Truck do Zé", "pareado": true}
+{"versao_contrato": 1, "loja": "Food Truck do Zé", "pareado": true, "caixa_aberto": true}
 ```
 
 `pareado: false` significa que este PDV não tem token nenhum gravado — toda
 outra rota vai responder 401, e o app manda o garçom procurar o QR em vez de
-mostrar "erro de autenticação" para quem nunca pareou.
+mostrar "erro de autenticação" para quem nunca pareou. `caixa_aberto` (campo
+aditivo; `versao_contrato` continua 1) informa se há turno aberto no PDV.
 
 ### `GET /api/v1/cardapio`
 
@@ -109,11 +120,21 @@ que já está na mesa.
   "mesa_id": 12,
   "comanda_id": null,
   "funcionario_id": 3,
+  "chave": "550e8400-e29b-41d4-a716-446655440000",
   "itens": [
     {"produto_id": 88, "quantidade": 2, "observacao": "sem cebola"}
   ]
 }
 ```
+
+`chave` (opcional, UUID v4): quando informada, garante **idempotência no banco**
+(`chaves_idempotencia`). Reenviar a mesma `chave` para a mesma mesa/comanda devolve
+a resposta já gravada sem duplicar itens nem reimprimir. Reusar uma `chave` já
+gravada em outro escopo ou outra comanda responde **409** (`"Esta chave já foi usada em outra operação."`). Sem `chave`, o comportamento é o original.
+
+O lançamento de `itens` é **atômico (tudo ou nada)**: se qualquer item da lista
+for recusado (ex.: produto excluído/desativado), nenhum item é gravado e nenhuma
+comanda nova fica aberta.
 
 `mesa_id` **ou** `comanda_id`, nunca os dois e nunca nenhum: mandar os dois é um
 bug do app, e eleger um vencedor gravaria o pedido na conta errada de um cliente
@@ -235,12 +256,16 @@ Resposta: a conta (abaixo) + `impressao`.
 ### `POST /api/v1/comandas/{id}/pagamentos` → 201
 
 ```json
-{"forma": "PIX", "valor": "44,00", "funcionario_id": null, "assinatura": null}
+{"forma": "PIX", "valor": "44,00", "funcionario_id": null, "assinatura": null, "chave": "550e8400-e29b-41d4-a716-446655440000"}
 ```
 
 `forma`: `DINHEIRO | PIX | DEBITO | CREDITO | CONSUMO_INTERNO`. `valor` é texto e
 aceita vírgula. `CONSUMO_INTERNO` exige `funcionario_id` e `assinatura` (o JSON
-do traço, `{"v":1,"w","h","tracos":[[[x,y],...]]}`). Resposta:
+do traço, `{"v":1,"w","h","tracos":[[[x,y],...]]}`). `chave` é opcional (UUID v4):
+quando informada, pagamento, fechamento da comanda e chave entram num único commit;
+reenviar a mesma `chave` na mesma comanda devolve o pagamento já registrado sem
+cobrar nem imprimir duas vezes; reusar a `chave` em outro escopo ou outra comanda
+responde **409** (`"Esta chave já foi usada em outra operação."`). Resposta:
 `{comanda_id, total_conta, total_pago, restante, troco, comanda_fechada, impressao}`.
 `comanda_fechada: true` = quitou, mesa livre, e `impressao` é o **recibo**;
 parcial = `impressao: null` (sem papel). Só dinheiro acima do restante gera
@@ -270,8 +295,8 @@ exceção — para o app decidir comportamento sem ler português.
 
 | Status | Quando |
 |---|---|
-| 401 | token inválido (e, nas rotas de cancelamento, senha inválida) |
-| 403 | acesso negado |
+| 401 | token ausente/inválido (e, nas rotas de cancelamento, senha inválida) |
+| 403 | acesso negado (token válido, mas papel sem permissão para a rota) |
 | 404 | mesa, comanda ou produto inexistente |
 | 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada) |
 | 422 | corpo malformado |
