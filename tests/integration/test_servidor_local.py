@@ -78,13 +78,16 @@ def test_encerrar_derruba_a_thread(abrir_contexto):
 def test_porta_ocupada_faz_ele_pular_para_a_proxima(abrir_contexto):
     """Porta ocupada não pode significar "hoje o celular não funciona"."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as ocupada:
-        ocupada.bind((servidor_local.ENDERECO_DE_ESCUTA, servidor_local.PORTA_INICIAL))
+        ocupada.bind((servidor_local.ENDERECO_DE_ESCUTA, 0))
         ocupada.listen(1)
+        porta_ocupada = ocupada.getsockname()[1]
 
-        escolhida = servidor_local.primeira_porta_livre()
+        escolhida = servidor_local.primeira_porta_livre(
+            inicio=porta_ocupada, fim=porta_ocupada + 10
+        )
 
         assert escolhida is not None
-        assert escolhida > servidor_local.PORTA_INICIAL
+        assert escolhida > porta_ocupada
 
 
 def test_faixa_toda_ocupada_devolve_none_e_nao_levanta(abrir_contexto, monkeypatch):
