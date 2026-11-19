@@ -21,7 +21,7 @@
  *    recebimento sairia na forma errada no fechamento do caixa.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -39,6 +39,7 @@ import {
   FuncionarioDoConsumo,
   PagamentoAceito,
 } from '../contrato';
+import { criarControleDeChave } from '../idempotencia';
 import {
   Conexao,
   FalhaDoNucleo,
@@ -155,7 +156,10 @@ export function PagamentoTela({
       .catch((falha) => void tratar(falha, 'Não foi possível ler os funcionários.'));
   }, [forma, funcionarios.length, conexao, tratar]);
 
+  const chaveDoPagamento = useRef(criarControleDeChave());
+
   function escolher(nova: FormaDePagamento) {
+    chaveDoPagamento.current.limpar();
     setForma(nova);
     setErro(null);
     // Trocar de forma descarta quem consumia e o traço: a assinatura é de UMA retirada.
@@ -177,13 +181,16 @@ export function PagamentoTela({
     setEnviando(true);
     setErro(null);
     setParcial(null);
+    const chave = chaveDoPagamento.current.obter();
     try {
       const aceito = await registrarPagamento(conexao, comandaId, {
         forma,
         valor,
         funcionario_id: consumo ? funcionarioId : null,
         assinatura: consumo ? assinatura : null,
+        chave,
       });
+      chaveDoPagamento.current.limpar();
       aoMudar();
       if (aceito.comanda_fechada) {
         batida(aceito.impressao?.sucesso === false ? 'aviso' : 'sucesso');

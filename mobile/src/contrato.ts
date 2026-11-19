@@ -22,6 +22,7 @@ export type Saude = {
   loja: string;
   /** `false` = este PDV não tem token nenhum: procure o QR, não é erro de senha. */
   pareado: boolean;
+  caixa_aberto?: boolean;
 };
 
 export type SubcategoriaDoCardapio = {
@@ -85,6 +86,8 @@ export type Pedido = {
   mesa_id?: number | null;
   comanda_id?: number | null;
   funcionario_id?: number | null;
+  /** Chave UUID de idempotência: o mesmo valor devolve o pedido já gravado. */
+  chave?: string;
   itens: ItemDoPedido[];
 };
 
@@ -186,6 +189,8 @@ export type Pagamento = {
   funcionario_id?: number | null;
   /** O JSON do traço (`{"v":1,"w","h","tracos"}`); só no consumo interno. */
   assinatura?: string | null;
+  /** Chave UUID de idempotência: o mesmo valor devolve o pagamento já gravado. */
+  chave?: string;
 };
 
 export type PagamentoAceito = {
