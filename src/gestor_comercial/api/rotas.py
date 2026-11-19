@@ -203,7 +203,7 @@ def lancar_pedido(
         existente = contexto.uow.idempotencia.buscar_por_chave(pedido.chave)
         if existente is not None:
             response.status_code = 201
-            return _resposta_pedido_repetido(contexto, existente, len(pedido.itens))
+            return _resposta_pedido_repetido(contexto, existente, pedido)
 
     try:
         comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
@@ -238,7 +238,7 @@ def lancar_pedido(
             existente = contexto.uow.idempotencia.buscar_por_chave(pedido.chave)
             if existente is not None:
                 response.status_code = 201
-                return _resposta_pedido_repetido(contexto, existente, len(pedido.itens))
+                return _resposta_pedido_repetido(contexto, existente, pedido)
         raise
     except Exception:
         contexto.uow.rollback()
@@ -534,15 +534,21 @@ def _assumir_operador_do_turno(contexto: ContextoDaRequisicao) -> None:
 
 
 def _resposta_pedido_repetido(
-    contexto: ContextoDaRequisicao, registro: ChaveIdempotencia, itens_lancados: int
+    contexto: ContextoDaRequisicao, registro: ChaveIdempotencia, pedido: schemas.Pedido
 ) -> schemas.PedidoAceito:
     """Devolve o pedido já gravado para a mesma chave de idempotência, sem reimprimir."""
+    if registro.escopo != "PEDIDO":
+        raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+    if pedido.comanda_id is not None and registro.comanda_id != pedido.comanda_id:
+        raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
     comanda = contexto.comandas.buscar(registro.comanda_id)
+    if pedido.mesa_id is not None and comanda.mesa_id != pedido.mesa_id:
+        raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
     painel = contexto.comandas.painel_da_comanda(comanda.id)
     return schemas.PedidoAceito(
         comanda_id=comanda.id,
         origem="BALCAO" if comanda.mesa_id is None else "MESA",
-        itens_lancados=itens_lancados,
+        itens_lancados=len(pedido.itens),
         total=schemas.reais(painel.total),
         impressao=schemas.ResultadoDaImpressao(sucesso=True),
     )

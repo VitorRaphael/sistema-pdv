@@ -1146,3 +1146,103 @@ def test_saude_informa_caixa_aberto_sem_exigir_token(api, uow, gerente):
     aberto = api.get("/api/v1/saude")
     assert aberto.status_code == 200
     assert aberto.json()["caixa_aberto"] is True
+
+
+def test_chave_de_pedido_reusada_em_pagamento_da_409_sem_gravar(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """F1a: chave já usada em /pedidos não pode ser reaproveitada em /pagamentos."""
+    import uuid
+
+    chave = str(uuid.uuid4())
+    r_pedido = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "chave": chave,
+            "mesa_id": mesa.id,
+            "itens": [{"produto_id": produto.id, "quantidade": 1}],
+        },
+    )
+    assert r_pedido.status_code == 201
+    comanda_id = r_pedido.json()["comanda_id"]
+    _fechar(api, cabecalho, comanda_id)
+
+    r_pag = api.post(
+        f"/api/v1/comandas/{comanda_id}/pagamentos",
+        headers=cabecalho,
+        json={"chave": chave, "forma": "PIX", "valor": "10.00"},
+    )
+    assert r_pag.status_code == 409
+    assert r_pag.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+    assert uow.pagamentos.listar_por_comanda(comanda_id) == []
+
+
+def test_chave_de_pagamento_da_comanda_a_reusada_na_comanda_b_da_409_sem_gravar(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """F1a: chave de pagamento da comanda A não pode ser reusada na comanda B."""
+    import uuid
+    from gestor_comercial.domain.mesa import Mesa
+
+    mesa_b = uow.mesas.salvar(Mesa(numero=99))
+    uow.commit()
+
+    comanda_a = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_a)
+    comanda_b = _pedir(api, cabecalho, mesa_b, produto)
+    _fechar(api, cabecalho, comanda_b)
+
+    chave = str(uuid.uuid4())
+    r_a = api.post(
+        f"/api/v1/comandas/{comanda_a}/pagamentos",
+        headers=cabecalho,
+        json={"chave": chave, "forma": "PIX", "valor": "10.00"},
+    )
+    assert r_a.status_code == 201
+
+    r_b = api.post(
+        f"/api/v1/comandas/{comanda_b}/pagamentos",
+        headers=cabecalho,
+        json={"chave": chave, "forma": "PIX", "valor": "10.00"},
+    )
+    assert r_b.status_code == 409
+    assert r_b.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+    assert uow.pagamentos.listar_por_comanda(comanda_b) == []
+
+
+def test_chave_de_pedido_da_comanda_a_reusada_na_comanda_b_da_409(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """F1a: chave usada em /pedidos de uma comanda não pode ser reusada noutra comanda."""
+    import uuid
+    from gestor_comercial.domain.mesa import Mesa
+
+    mesa_b = uow.mesas.salvar(Mesa(numero=98))
+    uow.commit()
+    comanda_b = _pedir(api, cabecalho, mesa_b, produto)
+
+    chave = str(uuid.uuid4())
+    r_a = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "chave": chave,
+            "mesa_id": mesa.id,
+            "itens": [{"produto_id": produto.id, "quantidade": 1}],
+        },
+    )
+    assert r_a.status_code == 201
+
+    r_b = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "chave": chave,
+            "comanda_id": comanda_b,
+            "itens": [{"produto_id": produto.id, "quantidade": 1}],
+        },
+    )
+    assert r_b.status_code == 409
+    assert r_b.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+    assert len(uow.itens.listar_por_comanda(comanda_b)) == 1

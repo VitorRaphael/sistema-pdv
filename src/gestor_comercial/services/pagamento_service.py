@@ -214,7 +214,7 @@ class PagamentoService:
         if chave_idempotencia is not None:
             existente = self.uow.idempotencia.buscar_por_chave(chave_idempotencia)
             if existente is not None:
-                return self._resumo_da_chave_existente(existente)
+                return self._resumo_da_chave_existente(existente, comanda_id)
 
         comanda = self.comandas.buscar(comanda_id)
         if comanda.status is StatusComanda.ABERTA:
@@ -325,7 +325,7 @@ class PagamentoService:
             if chave_idempotencia is not None:
                 existente = self.uow.idempotencia.buscar_por_chave(chave_idempotencia)
                 if existente is not None:
-                    return self._resumo_da_chave_existente(existente)
+                    return self._resumo_da_chave_existente(existente, comanda_id)
             raise
 
         return ResumoPagamento(
@@ -339,7 +339,11 @@ class PagamentoService:
             ja_existia=False,
         )
 
-    def _resumo_da_chave_existente(self, registro: ChaveIdempotencia) -> ResumoPagamento:
+    def _resumo_da_chave_existente(
+        self, registro: ChaveIdempotencia, comanda_id: int
+    ) -> ResumoPagamento:
+        if registro.escopo != "PAGAMENTO" or registro.comanda_id != comanda_id:
+            raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
         comanda = self.comandas.buscar(registro.comanda_id)
         total_conta = self.comandas.calcular_total_a_pagar(comanda.id)
         total_pago = self.calcular_total_pago(comanda.id)
