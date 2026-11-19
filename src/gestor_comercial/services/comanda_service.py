@@ -8,7 +8,7 @@ vivem no mesmo arquivo porque toda regra de item depende do status da comanda
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -18,6 +18,7 @@ from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusComanda, StatusMesa
 from gestor_comercial.domain.item_comanda import ItemComanda
 from gestor_comercial.domain.mesa import Mesa
+from gestor_comercial.domain.produto import Produto
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
@@ -27,6 +28,15 @@ from gestor_comercial.services.exceptions import (
     RegraDeNegocioError,
 )
 from gestor_comercial.services.transacao import transacional
+
+@dataclass(frozen=True, slots=True)
+class ItemParaLancar:
+    """Um item a ser lançado em lote por `ComandaService.lancar_itens`."""
+
+    produto_id: int
+    quantidade: int
+    observacao: str | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class PreviaDeConferencia:
@@ -182,7 +192,7 @@ class ComandaService:
     # Abertura (porte de ComandaService.abrir / abrirBalcao)
     # ------------------------------------------------------------------
 
-    def abrir_por_mesa(self, mesa_id: int) -> Comanda:
+    def abrir_por_mesa(self, mesa_id: int, *, confirmar: bool = True) -> Comanda:
         """Abre a comanda da mesa, ou devolve a que já estiver aberta nela."""
         mesa = self.uow.mesas.buscar_por_id(mesa_id)
         if mesa is None:
@@ -195,7 +205,7 @@ class ComandaService:
         if existente is not None:
             return existente
 
-        return self._criar(mesa_id=mesa_id)
+        return self._criar(mesa_id=mesa_id) if confirmar else self._criar_sem_commit(mesa_id=mesa_id)
 
     def abrir_balcao(self) -> Comanda:
         """Abre uma comanda de balcão (sem mesa), reaproveitando uma vazia se houver."""
@@ -208,7 +218,7 @@ class ComandaService:
 
         return self._criar(mesa_id=None)
 
-    def _criar(self, mesa_id: int | None) -> Comanda:
+    def _criar_sem_commit(self, mesa_id: int | None) -> Comanda:
         # DIVERGÊNCIA do Java: aqui `Comanda.caixa_id` é NOT NULL, porque é o
         # vínculo que o fechamento de caixa usa para saber quais vendas são
         # dele. Sem caixa aberto não há onde pendurar a venda.
@@ -227,10 +237,16 @@ class ComandaService:
             caixa_id=caixa.id,
         )
         self.uow.comandas.salvar(comanda)
+        return comanda
+
+    def _criar(self, mesa_id: int | None) -> Comanda:
+        comanda = self._criar_sem_commit(mesa_id=mesa_id)
         self.uow.commit()
         return comanda
 
-    def definir_atendente(self, comanda_id: int, funcionario_id: int | None) -> Comanda:
+    def definir_atendente(
+        self, comanda_id: int, funcionario_id: int | None, *, confirmar: bool = True
+    ) -> Comanda:
         """Define/troca qual `Funcionario` (garçom/atendente) atendeu a comanda.
 
         Independente de quem está logado (`usuario_id`, obrigatório e
@@ -248,7 +264,8 @@ class ComandaService:
                 )
         comanda.atendente_id = funcionario_id
         self.uow.comandas.salvar(comanda)
-        self.uow.commit()
+        if confirmar:
+            self.uow.commit()
         return comanda
 
     # ------------------------------------------------------------------
@@ -389,16 +406,7 @@ class ComandaService:
     # Itens (porte de ItemComandaService.java)
     # ------------------------------------------------------------------
 
-    def lancar_item(
-        self,
-        comanda_id: int,
-        produto_id: int,
-        quantidade: int,
-        observacao: str | None = None,
-    ) -> ItemComanda:
-        comanda = self.buscar(comanda_id)
-        self._exigir_aberta(comanda, "lançar novos itens")
-
+    def _validar_produto_vendavel(self, produto_id: int, quantidade: int) -> Produto:
         produto = self.uow.produtos.buscar_por_id(produto_id)
         if produto is None:
             raise RecursoNaoEncontradoError(f"Produto não encontrado (código {produto_id}).")
@@ -419,15 +427,18 @@ class ComandaService:
             raise RegraDeNegocioError("Informe a quantidade em número inteiro.")
         if quantidade <= 0:
             raise RegraDeNegocioError("A quantidade deve ser maior que zero.")
+        return produto
 
-        # A comanda existe desde o clique na mesa (precisa de linha própria
-        # pra pendurar item nela), mas pro operador ela só "começa" quando o
-        # primeiro item é de fato lançado — é o que marca `aberta_em` (e por
-        # tabela o relógio mostrado na tela) e ocupa a mesa (`_ocupar_mesa`).
-        primeiro_item = not self.uow.itens.existe_na_comanda(comanda.id)
-
-        item = ItemComanda(
-            comanda_id=comanda.id,
+    def _montar_item(
+        self,
+        comanda_id: int,
+        produto: Produto,
+        quantidade: int,
+        observacao: str | None,
+        agora: datetime,
+    ) -> ItemComanda:
+        return ItemComanda(
+            comanda_id=comanda_id,
             produto_id=produto.id,
             quantidade=quantidade,
             # Preço congelado: se o cardápio subir de preço no meio do
@@ -442,19 +453,71 @@ class ComandaService:
             # `None` passa direto como `None`: produto sem custo informado gera
             # item sem custo conhecido, e não item que custou zero.
             custo_unit_congelado=dinheiro(produto.custo) if produto.custo is not None else None,
-            lancado_em=datetime.now(),
+            lancado_em=agora,
             observacao=self._limpar_texto(observacao),
             cancelado=False,
         )
-        self.uow.itens.salvar(item)
+
+    def _lancar_itens_sem_commit(
+        self, comanda: Comanda, itens: Sequence[ItemParaLancar]
+    ) -> list[ItemComanda]:
+        self._exigir_aberta(comanda, "lançar novos itens")
+        if not itens:
+            raise RegraDeNegocioError("Informe ao menos um item para lançar.")
+
+        # Valida todos os itens ANTES de gravar qualquer um: se o último falhar,
+        # nenhum flush parcial acontece.
+        validados = [
+            (self._validar_produto_vendavel(entrada.produto_id, entrada.quantidade), entrada)
+            for entrada in itens
+        ]
+
+        # A comanda existe desde o clique na mesa (precisa de linha própria
+        # pra pendurar item nela), mas pro operador ela só "começa" quando o
+        # primeiro item é de fato lançado — é o que marca `aberta_em` (e por
+        # tabela o relógio mostrado na tela) e ocupa a mesa (`_ocupar_mesa`).
+        primeiro_item = not self.uow.itens.existe_na_comanda(comanda.id)
+        agora = datetime.now()
+        lancados: list[ItemComanda] = []
+        for produto, entrada in validados:
+            item = self._montar_item(
+                comanda.id, produto, entrada.quantidade, entrada.observacao, agora
+            )
+            self.uow.itens.salvar(item)
+            lancados.append(item)
 
         if primeiro_item:
-            comanda.aberta_em = datetime.now()
+            comanda.aberta_em = agora
             self.uow.comandas.salvar(comanda)
 
         self._ocupar_mesa(comanda)
-        self.uow.commit()
-        return item
+        return lancados
+
+    def lancar_itens(
+        self,
+        comanda_id: int,
+        itens: Sequence[ItemParaLancar],
+        *,
+        confirmar: bool = True,
+    ) -> list[ItemComanda]:
+        """Lança um lote de itens na comanda de forma atômica (tudo ou nada)."""
+        comanda = self.buscar(comanda_id)
+        lancados = self._lancar_itens_sem_commit(comanda, itens)
+        if confirmar:
+            self.uow.commit()
+        return lancados
+
+    def lancar_item(
+        self,
+        comanda_id: int,
+        produto_id: int,
+        quantidade: int,
+        observacao: str | None = None,
+    ) -> ItemComanda:
+        return self.lancar_itens(
+            comanda_id,
+            [ItemParaLancar(produto_id=produto_id, quantidade=quantidade, observacao=observacao)],
+        )[0]
 
     def remover_item(self, item_id: int) -> None:
         """Apaga o item de vez — erro de digitação, só enquanto não foi impresso."""

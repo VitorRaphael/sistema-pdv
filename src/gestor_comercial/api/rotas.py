@@ -23,6 +23,7 @@ from gestor_comercial.api import schemas
 from gestor_comercial.api.avisos import avisar_sem_quebrar
 from gestor_comercial.api.contexto import ContextoDaRequisicao
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
+from gestor_comercial.services.comanda_service import ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
 from gestor_comercial.services.exceptions import (
     NaoAutorizadoError,
@@ -178,17 +179,26 @@ def lancar_pedido(
     """
     _assumir_operador_do_turno(contexto)
 
-    comanda = _comanda_do_pedido(contexto, pedido)
-    if pedido.funcionario_id is not None:
-        contexto.comandas.definir_atendente(comanda.id, pedido.funcionario_id)
+    try:
+        comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
+        if pedido.funcionario_id is not None:
+            contexto.comandas.definir_atendente(comanda.id, pedido.funcionario_id, confirmar=False)
 
-    for item in pedido.itens:
-        contexto.comandas.lancar_item(
-            comanda_id=comanda.id,
-            produto_id=item.produto_id,
-            quantidade=item.quantidade,
-            observacao=item.observacao,
+        contexto.comandas.lancar_itens(
+            comanda.id,
+            [
+                ItemParaLancar(
+                    produto_id=item.produto_id,
+                    quantidade=item.quantidade,
+                    observacao=item.observacao,
+                )
+                for item in pedido.itens
+            ],
+            confirmar=True,
         )
+    except Exception:
+        contexto.uow.rollback()
+        raise
 
     impressao = _imprimir_a_producao(contexto, comanda.id)
 
@@ -474,7 +484,9 @@ def _assumir_operador_do_turno(contexto: ContextoDaRequisicao) -> None:
     contexto.auth.assumir_operador_do_turno(operador)
 
 
-def _comanda_do_pedido(contexto: ContextoDaRequisicao, pedido: schemas.Pedido):
+def _comanda_do_pedido(
+    contexto: ContextoDaRequisicao, pedido: schemas.Pedido, *, confirmar: bool = True
+):
     """Mesa ou comanda — uma das duas, nunca as duas, nunca nenhuma.
 
     Recusar a combinação em vez de eleger um vencedor é proposital: "mandei
@@ -485,7 +497,7 @@ def _comanda_do_pedido(contexto: ContextoDaRequisicao, pedido: schemas.Pedido):
         raise RegraDeNegocioError("Informe a mesa OU a comanda do pedido, nunca as duas.")
 
     if pedido.mesa_id is not None:
-        return contexto.comandas.abrir_por_mesa(pedido.mesa_id)
+        return contexto.comandas.abrir_por_mesa(pedido.mesa_id, confirmar=confirmar)
 
     # Sem conferir o status aqui: quem recusa comanda fechada, em conferência
     # ou cancelada é `lancar_item`, com a mesma frase que o operador lê na tela

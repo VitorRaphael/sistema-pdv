@@ -898,3 +898,78 @@ def test_falha_do_papel_no_recibo_nao_desfaz_o_pagamento(
     assert resposta.json()["comanda_fechada"] is True
     assert resposta.json()["impressao"]["sucesso"] is False
     assert uow.comandas.buscar_por_id(comanda_id).status.value == "FECHADA"
+
+
+def test_pedido_de_tres_itens_com_terceiro_arquivado_e_atomico(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """R1: falha no 3º item não grava os 2 primeiros nem deixa comanda órfã."""
+    from gestor_comercial.domain.produto import Produto
+
+    segundo = uow.produtos.salvar(
+        Produto(nome="Batata", preco=Decimal("15.00"), categoria_id=produto.categoria_id, ativo=True)
+    )
+    arquivado = uow.produtos.salvar(
+        Produto(
+            nome="Lanche Velho",
+            preco=Decimal("25.00"),
+            categoria_id=produto.categoria_id,
+            ativo=False,
+            arquivado=True,
+        )
+    )
+    uow.commit()
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "mesa_id": mesa.id,
+            "itens": [
+                {"produto_id": produto.id, "quantidade": 1},
+                {"produto_id": segundo.id, "quantidade": 2},
+                {"produto_id": arquivado.id, "quantidade": 1},
+            ],
+        },
+    )
+
+    assert resposta.status_code == 409
+    assert "foi excluído do cardápio e não pode ser vendido" in resposta.json()["mensagem"]
+    assert uow.comandas.buscar_aberta_por_mesa(mesa.id) is None
+    assert uow.mesas.buscar_por_id(mesa.id).status.value == "LIVRE"
+
+
+def test_pedido_em_comanda_existente_com_terceiro_arquivado_nao_adiciona_nada(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """R1: numa comanda já aberta, 3º item arquivado mantém exatamente os itens anteriores."""
+    from gestor_comercial.domain.produto import Produto
+
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    arquivado = uow.produtos.salvar(
+        Produto(
+            nome="Refrigerante Antigo",
+            preco=Decimal("8.00"),
+            categoria_id=produto.categoria_id,
+            ativo=False,
+            arquivado=True,
+        )
+    )
+    uow.commit()
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "comanda_id": comanda_id,
+            "itens": [
+                {"produto_id": produto.id, "quantidade": 1},
+                {"produto_id": produto.id, "quantidade": 2},
+                {"produto_id": arquivado.id, "quantidade": 1},
+            ],
+        },
+    )
+
+    assert resposta.status_code == 409
+    itens = uow.itens.listar_por_comanda(comanda_id)
+    assert len(itens) == 1
