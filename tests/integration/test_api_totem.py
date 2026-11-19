@@ -218,3 +218,226 @@ def test_previa_bloqueia_atendente_com_403_e_sem_token_com_401(
     assert (
         api.post("/api/v1/totem/previa", headers=cabecalho_atendente, json=corpo).status_code == 403
     )
+
+
+def test_criar_pedido_totem_bate_com_previa_cria_comandas_novas_e_numera_por_turno(
+    api, cabecalho_totem, caixa_aberto, produtos, uow, gerente
+):
+    import uuid
+    from gestor_comercial.services.comanda_service import ComandaService
+
+    p1, p2, _, _ = produtos
+    itens = [
+        {"produto_id": p1.id, "quantidade": 2, "observacao": "sem cebola"},
+        {"produto_id": p2.id, "quantidade": 1},
+    ]
+
+    r_previa = api.post("/api/v1/totem/previa", headers=cabecalho_totem, json={"itens": itens})
+    assert r_previa.status_code == 200
+
+    r1 = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": str(uuid.uuid4()), "itens": itens},
+    )
+    r2 = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": str(uuid.uuid4()), "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+    )
+    r3 = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": str(uuid.uuid4()), "itens": [{"produto_id": p2.id, "quantidade": 1}]},
+    )
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    assert r3.status_code == 201
+    assert r1.json()["total"] == r_previa.json()["total"]
+    assert [r1.json()["numero"], r2.json()["numero"], r3.json()["numero"]] == [
+        "T-001",
+        "T-002",
+        "T-003",
+    ]
+    assert len({r1.json()["comanda_id"], r2.json()["comanda_id"], r3.json()["comanda_id"]}) == 3
+
+    c1 = uow.comandas.buscar_por_id(r1.json()["comanda_id"])
+    assert c1.origem == "TOTEM"
+    assert c1.mesa_id is None
+    assert c1.numero_pedido == 1
+
+    # Fecha o caixa atual (ignorando comandas abertas) e abre novo turno → volta para T-001
+    auth = AuthService(uow)
+    auth.assumir_operador_do_turno(gerente)
+    caixa_srv = CaixaService(uow, auth)
+    caixa_srv.fechar(
+        caixa_aberto.id,
+        Decimal("0"),
+        Decimal("0"),
+        "050727",
+        ignorar_comandas_abertas=True,
+    )
+    caixa_srv.abrir(Decimal("100.00"))
+
+    r_novo_turno = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": str(uuid.uuid4()), "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+    )
+    assert r_novo_turno.status_code == 201
+    assert r_novo_turno.json()["numero"] == "T-001"
+
+
+def test_pedido_totem_reenvio_com_mesma_chave_devolve_200_sem_duplicar(
+    api, cabecalho_totem, caixa_aberto, produtos, uow
+):
+    import uuid
+
+    p1, *_ = produtos
+    chave = str(uuid.uuid4())
+    corpo = {"chave": chave, "itens": [{"produto_id": p1.id, "quantidade": 2}]}
+
+    r1 = api.post("/api/v1/totem/pedidos", headers=cabecalho_totem, json=corpo)
+    r2 = api.post("/api/v1/totem/pedidos", headers=cabecalho_totem, json=corpo)
+
+    assert r1.status_code == 201
+    assert r2.status_code == 200
+    assert r2.json()["comanda_id"] == r1.json()["comanda_id"]
+    assert r2.json()["numero"] == r1.json()["numero"] == "T-001"
+    assert r2.json()["total"] == r1.json()["total"]
+    assert len(uow.comandas.listar_todos()) == 1
+    assert len(uow.itens.listar_por_comanda(r1.json()["comanda_id"])) == 1
+
+
+def test_pedido_totem_falha_no_ultimo_item_nao_grava_comanda_item_nem_chave(
+    api, cabecalho_totem, caixa_aberto, produtos, uow
+):
+    import uuid
+
+    p1, p2, _, arquivado = produtos
+    chave = str(uuid.uuid4())
+
+    r = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={
+            "chave": chave,
+            "itens": [
+                {"produto_id": p1.id, "quantidade": 1},
+                {"produto_id": p2.id, "quantidade": 1},
+                {"produto_id": arquivado.id, "quantidade": 1},
+            ],
+        },
+    )
+
+    assert r.status_code == 409
+    assert uow.comandas.listar_todos() == []
+    assert uow.itens.listar_todos() == []
+    assert uow.idempotencia.buscar_por_chave(chave) is None
+
+
+def test_pedido_totem_sem_caixa_409_e_chave_invalida_422_e_reuso_escopo_409(
+    api, cabecalho_totem, cabecalho_atendente, produtos, uow, gerente
+):
+    import uuid
+    from gestor_comercial.domain.mesa import Mesa
+
+    p1, *_ = produtos
+    sem_caixa = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": str(uuid.uuid4()), "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+    )
+    assert sem_caixa.status_code == 409
+    assert "Não há caixa aberto" in sem_caixa.json()["mensagem"]
+
+    invalida = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": "nao-e-uuid4", "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+    )
+    assert invalida.status_code == 422
+
+    # Abre caixa e grava chave no escopo PEDIDO (atendente), depois tenta reusar no totem → 409
+    auth = AuthService(uow)
+    auth.assumir_operador_do_turno(gerente)
+    CaixaService(uow, auth).abrir(Decimal("50.00"))
+    mesa = uow.mesas.salvar(Mesa(numero=1))
+    uow.commit()
+
+    chave = str(uuid.uuid4())
+    r_atend = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho_atendente,
+        json={"chave": chave, "mesa_id": mesa.id, "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+    )
+    assert r_atend.status_code == 201
+
+    r_totem = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={"chave": chave, "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+    )
+    assert r_totem.status_code == 409
+    assert r_totem.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+
+
+def test_pedido_totem_concorrencia_em_arquivo_temporario_gera_numeros_distintos(tmp_path):
+    """T4: dois pedidos simultâneos em SQLite em arquivo (tmp_path) recebem números diferentes."""
+    import threading
+    import uuid
+    from gestor_comercial.services.comanda_service import ComandaService, ItemParaLancar
+
+    arquivo = tmp_path / "concorrencia_totem.db"
+    engine = create_engine(f"sqlite:///{arquivo}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    Fabrica = sessionmaker(bind=engine)
+
+    with UnitOfWork(session=Fabrica()) as uow_setup:
+        gerente = uow_setup.usuarios.salvar(
+            Usuario(nome="Gerente", perfil=PerfilUsuario.GERENTE, ativo=True)
+        )
+        cat = uow_setup.categorias.salvar(Categoria(nome="Lanches", ativo=True))
+        prod = uow_setup.produtos.salvar(
+            Produto(nome="X-Burger", preco=Decimal("20.00"), categoria_id=cat.id, ativo=True)
+        )
+        uow_setup.commit()
+        auth_setup = AuthService(uow_setup)
+        auth_setup.assumir_operador_do_turno(gerente)
+        CaixaService(uow_setup, auth_setup).abrir(Decimal("100.00"))
+        gerente_id = gerente.id
+        prod_id = prod.id
+
+    barreira = threading.Barrier(2)
+    numeros: list[str] = []
+    erros: list[Exception] = []
+    trava = threading.Lock()
+
+    def trabalhador():
+        try:
+            with UnitOfWork(session=Fabrica()) as uow_t:
+                auth_t = AuthService(uow_t)
+                op = uow_t.usuarios.buscar_por_id(gerente_id)
+                auth_t.assumir_operador_do_turno(op)
+                srv = ComandaService(uow_t, auth_t)
+                barreira.wait(timeout=5.0)
+                criado = srv.criar_pedido_totem(
+                    [ItemParaLancar(prod_id, 1)], str(uuid.uuid4())
+                )
+                with trava:
+                    numeros.append(criado.comanda.numero_totem)
+        except Exception as exc:  # noqa: BLE001
+            with trava:
+                erros.append(exc)
+
+    t1 = threading.Thread(target=trabalhador)
+    t2 = threading.Thread(target=trabalhador)
+    t1.start()
+    t2.start()
+    t1.join(timeout=10.0)
+    t2.join(timeout=10.0)
+    engine.dispose()
+
+    assert erros == [], f"Erros na concorrência: {erros}"
+    assert set(numeros) == {"T-001", "T-002"}

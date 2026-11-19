@@ -15,8 +15,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Literal
+import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from gestor_comercial.services.dinheiro import dinheiro
 
@@ -305,3 +306,26 @@ class LinhaDaPreviaTotem(BaseModel):
 class PreviaTotem(RespostaBase):
     linhas: list[LinhaDaPreviaTotem]
     total: str
+
+
+class PedidoTotem(BaseModel):
+    chave: str
+    itens: list[ItemDoTotem] = Field(min_length=1, max_length=30)
+
+    @field_validator("chave")
+    @classmethod
+    def _chave_deve_ser_uuid4(cls, valor: str) -> str:
+        try:
+            analisado = uuid.UUID(valor)
+        except ValueError as exc:
+            raise ValueError("Chave de idempotência deve ser um UUID v4 válido.") from exc
+        if analisado.version != 4 or str(analisado) != valor.lower():
+            raise ValueError("Chave de idempotência deve ser um UUID v4 válido.")
+        return valor.lower()
+
+
+class PedidoTotemAceito(RespostaBase):
+    comanda_id: int
+    numero: str
+    total: str
+    impressao: ResultadoDaImpressao

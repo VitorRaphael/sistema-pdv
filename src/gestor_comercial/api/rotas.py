@@ -525,6 +525,49 @@ def previa_totem(
     )
 
 
+@roteador.post("/totem/pedidos", response_model=schemas.PedidoTotemAceito, status_code=201)
+def criar_pedido_totem(
+    pedido: schemas.PedidoTotem,
+    request: Request,
+    response: Response,
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> schemas.PedidoTotemAceito:
+    """Cria pedido do totem (Modo A): comanda nova, número por turno, idempotência e via do cliente."""
+    _assumir_operador_do_turno(contexto)
+
+    criado = contexto.comandas.criar_pedido_totem(
+        [
+            ItemParaLancar(
+                produto_id=item.produto_id,
+                quantidade=item.quantidade,
+                observacao=item.observacao,
+            )
+            for item in pedido.itens
+        ],
+        pedido.chave,
+    )
+    comanda = criado.comanda
+    total = contexto.comandas.calcular_total(comanda.id)
+
+    if criado.ja_existia:
+        response.status_code = 200
+        return schemas.PedidoTotemAceito(
+            comanda_id=comanda.id,
+            numero=comanda.numero_totem or f"T-{comanda.id:03d}",
+            total=schemas.reais(total),
+            impressao=schemas.ResultadoDaImpressao(sucesso=True),
+        )
+
+    avisar_sem_quebrar(request.app.state.avisar_pedido, comanda.id)
+    response.status_code = 201
+    return schemas.PedidoTotemAceito(
+        comanda_id=comanda.id,
+        numero=comanda.numero_totem or f"T-{comanda.id:03d}",
+        total=schemas.reais(total),
+        impressao=schemas.ResultadoDaImpressao(sucesso=True),
+    )
+
+
 def _autorizar_cancelamento(contexto: ContextoDaRequisicao, senha: str):
     """Confere a senha (Nível 1: Login, Operacional ou Master) e devolve quem responde.
 

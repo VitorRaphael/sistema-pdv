@@ -35,6 +35,23 @@ class ComandaRepository(Repository[Comanda]):
         )
         return list(self.session.scalars(stmt))
 
+    def listar_balcao_em_uso(self) -> list[Comanda]:
+        """Comandas sem mesa ainda em aberto ou em conferência (inclui pedidos do totem)."""
+        stmt = (
+            select(Comanda)
+            .where(
+                Comanda.mesa_id.is_(None),
+                Comanda.status.in_([StatusComanda.ABERTA, StatusComanda.EM_CONFERENCIA]),
+            )
+            .order_by(Comanda.id)
+        )
+        return list(self.session.scalars(stmt))
+
+    def maior_numero_pedido_do_caixa(self, caixa_id: int) -> int:
+        """Maior `numero_pedido` já emitido neste turno, ou 0 se nenhum."""
+        stmt = select(func.max(Comanda.numero_pedido)).where(Comanda.caixa_id == caixa_id)
+        return int(self.session.scalar(stmt) or 0)
+
     def listar_por_caixa(self, caixa_id: int) -> list[Comanda]:
         stmt = select(Comanda).where(Comanda.caixa_id == caixa_id).order_by(Comanda.id)
         return list(self.session.scalars(stmt))

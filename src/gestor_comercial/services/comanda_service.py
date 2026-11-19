@@ -14,6 +14,9 @@ from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
 
+from sqlalchemy.exc import IntegrityError
+
+from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusComanda, StatusMesa
 from gestor_comercial.domain.item_comanda import ItemComanda
@@ -56,6 +59,14 @@ class Previa:
 
     linhas: tuple[LinhaDaPrevia, ...]
     total: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PedidoTotemCriado:
+    """Resultado de `criar_pedido_totem`: a comanda e se veio de reenvio (idempotência)."""
+
+    comanda: Comanda
+    ja_existia: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +244,8 @@ class ComandaService:
         # desistência do cliente deixava lixo aberto na tela. Reaproveitar a
         # vazia mantém a lista de comandas abertas limpa.
         for comanda in self.uow.comandas.listar_balcao_abertas():
+            if comanda.origem == "TOTEM":
+                continue
             if not self.uow.itens.existe_na_comanda(comanda.id):
                 return comanda
 
@@ -551,6 +564,68 @@ class ComandaService:
                 )
             )
         return Previa(linhas=tuple(linhas), total=total)
+
+    def criar_pedido_totem(
+        self, itens: Sequence[ItemParaLancar], chave: str
+    ) -> PedidoTotemCriado:
+        """Cria um pedido do totem numa única transação, com número por turno e idempotência.
+
+        Sempre abre comanda nova (`origem="TOTEM"`, `mesa_id=None`). Em colisão
+        concorrente no número do turno (`IntegrityError`), faz rollback explícito
+        e tenta novamente até 3 vezes. Em colisão na chave de idempotência,
+        devolve a comanda já gravada (ou 409 se a chave pertencer a outro escopo).
+        """
+        existente = self.uow.idempotencia.buscar_por_chave(chave)
+        if existente is not None:
+            return self._pedido_totem_existente(existente)
+
+        for _tentativa in range(3):
+            try:
+                caixa = self.uow.caixas.buscar_aberto()
+                if caixa is None:
+                    raise RegraDeNegocioError(
+                        "Não há caixa aberto. Abra o caixa antes de iniciar uma comanda."
+                    )
+                usuario = self.auth.usuario_atual()
+                numero_pedido = self.uow.comandas.maior_numero_pedido_do_caixa(caixa.id) + 1
+                comanda = Comanda(
+                    status=StatusComanda.ABERTA,
+                    aberta_em=datetime.now(),
+                    mesa_id=None,
+                    usuario_id=usuario.id,
+                    caixa_id=caixa.id,
+                    origem="TOTEM",
+                    numero_pedido=numero_pedido,
+                )
+                self.uow.comandas.salvar(comanda)
+                self._lancar_itens_sem_commit(comanda, itens)
+                self.uow.idempotencia.salvar(
+                    ChaveIdempotencia(
+                        chave=chave,
+                        escopo="PEDIDO_TOTEM",
+                        comanda_id=comanda.id,
+                        criada_em=datetime.now(),
+                    )
+                )
+                self.uow.commit()
+                return PedidoTotemCriado(comanda=comanda, ja_existia=False)
+            except IntegrityError:
+                self.uow.rollback()
+                existente = self.uow.idempotencia.buscar_por_chave(chave)
+                if existente is not None:
+                    return self._pedido_totem_existente(existente)
+            except Exception:
+                self.uow.rollback()
+                raise
+
+        raise RegraDeNegocioError(
+            "Não foi possível gerar o número do pedido agora. Tente novamente."
+        )
+
+    def _pedido_totem_existente(self, registro: ChaveIdempotencia) -> PedidoTotemCriado:
+        if registro.escopo != "PEDIDO_TOTEM":
+            raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+        return PedidoTotemCriado(comanda=self.buscar(registro.comanda_id), ja_existia=True)
 
     def lancar_itens(
         self,
