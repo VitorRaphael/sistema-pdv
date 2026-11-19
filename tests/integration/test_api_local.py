@@ -1041,3 +1041,90 @@ def test_pagamento_com_mesma_chave_duas_vezes_e_idempotente(
     assert r2.json() == r1.json()
     assert len(uow.pagamentos.listar_por_comanda(comanda_id)) == 1
     assert recibos.call_count == 1
+
+
+def test_gerar_e_revogar_token_totem_nao_afeta_atendente(uow):
+    """R3: tokens de atendente e totem são independentes."""
+    from gestor_comercial.services.pareamento_service import Papel
+
+    servico = PareamentoService(uow)
+    token_atendente = servico.gerar(Papel.ATENDENTE)
+    token_totem = servico.gerar(Papel.TOTEM)
+
+    assert token_atendente != token_totem
+    assert servico.papel_do_token(token_atendente) is Papel.ATENDENTE
+    assert servico.papel_do_token(token_totem) is Papel.TOTEM
+    assert servico.papel_do_token("invalido") is None
+    assert servico.papel_do_token(None) is None
+
+    servico.revogar(Papel.TOTEM)
+    assert servico.papel_do_token(token_totem) is None
+    assert servico.papel_do_token(token_atendente) is Papel.ATENDENTE
+
+    token_totem_novo = servico.gerar(Papel.TOTEM)
+    servico.revogar(Papel.ATENDENTE)
+    assert servico.papel_do_token(token_atendente) is None
+    assert servico.papel_do_token(token_totem_novo) is Papel.TOTEM
+
+
+def test_matriz_de_papeis_cobre_todas_as_rotas_e_bloqueia_totem_com_403(
+    api, uow, mesa, produto, caixa_do_gerente
+):
+    """R3: toda rota /api/v1 exceto /saude declara papéis; totem leva 403 nas do atendente."""
+    from fastapi.routing import APIRoute
+
+    from gestor_comercial.services.pareamento_service import Papel
+
+    servico = PareamentoService(uow)
+    token_totem = servico.gerar(Papel.TOTEM)
+    cabecalho_totem = {"X-Token-Atendente": token_totem}
+
+    def _coletar_rotas(rotas):
+        achadas = []
+        for item in rotas:
+            if isinstance(item, APIRoute):
+                achadas.append(item)
+            elif hasattr(item, "original_router"):
+                achadas.extend(_coletar_rotas(item.original_router.routes))
+        return achadas
+
+    rotas_v1 = [
+        rota
+        for rota in _coletar_rotas(api.app.routes)
+        if rota.path.startswith("/api/v1")
+    ]
+    assert len(rotas_v1) >= 12
+
+    for rota in rotas_v1:
+        if rota.path == "/api/v1/saude":
+            continue
+        papeis_declarados = [
+            getattr(dep.call, "papeis_permitidos", None)
+            for dep in rota.dependant.dependencies
+            if getattr(dep.call, "papeis_permitidos", None) is not None
+        ]
+        assert papeis_declarados, f"Rota {rota.methods} {rota.path} não declara exigir_papel"
+
+    # Totem pode acessar cardápio e fotos
+    assert api.get("/api/v1/cardapio", headers=cabecalho_totem).status_code == 200
+    assert api.get("/api/v1/cardapio/fotos", headers=cabecalho_totem).status_code == 200
+
+    # Totem leva 403 em TODAS as rotas exclusivas do atendente
+    rotas_atendente = [
+        ("GET", "/api/v1/mesas", None),
+        ("POST", "/api/v1/pedidos", {"mesa_id": mesa.id, "itens": [{"produto_id": produto.id, "quantidade": 1}]}),
+        ("GET", "/api/v1/comandas/1", None),
+        ("POST", "/api/v1/comandas/1/itens/1/cancelar", {"motivo": "x", "senha": "123"}),
+        ("POST", "/api/v1/comandas/1/cancelar", {"motivo": "x", "senha": "123"}),
+        ("GET", "/api/v1/comandas/1/pagamento", None),
+        ("POST", "/api/v1/comandas/1/fechar-conta", None),
+        ("GET", "/api/v1/funcionarios", None),
+        ("POST", "/api/v1/comandas/1/pagamentos", {"forma": "PIX", "valor": "10.00"}),
+    ]
+    for metodo, caminho, corpo in rotas_atendente:
+        sem_token = api.request(metodo, caminho, json=corpo)
+        assert sem_token.status_code == 401, f"{metodo} {caminho} sem token devia dar 401"
+
+        com_totem = api.request(metodo, caminho, headers=cabecalho_totem, json=corpo)
+        assert com_totem.status_code == 403, f"{metodo} {caminho} com totem devia dar 403"
+        assert com_totem.json()["codigo"] == "AcessoNegadoError"

@@ -28,6 +28,7 @@ token protege é a rede, não o disco.
 
 from __future__ import annotations
 
+from enum import Enum
 import hmac
 import secrets
 
@@ -39,55 +40,76 @@ from gestor_comercial.services.transacao import transacional
 # QR sem escapar nada. Cabe folgado nos 255 de `preferencias.valor`.
 BYTES_DO_TOKEN = 32
 
-# A chave na tabela `preferencias`. Constante e não literal solto, pelo mesmo
-# motivo das outras (ver `preferencia_repository.py`): o nome digitado errado
-# de um lado não daria erro — a leitura devolveria `None` e o servidor se
-# comportaria como se ninguém nunca tivesse pareado, calado.
+# As chaves na tabela `preferencias`. Constantes e não literais soltos, pelo
+# mesmo motivo das outras (ver `preferencia_repository.py`): o nome digitado
+# errado de um lado não daria erro — a leitura devolveria `None` e o servidor
+# se comportaria como se ninguém nunca tivesse pareado, calado.
 TOKEN_ATENDENTE = "token_atendente"
+TOKEN_TOTEM = "token_totem"
+
+
+class Papel(str, Enum):
+    """Papel do aparelho pareado na rede local."""
+
+    ATENDENTE = "atendente"
+    TOTEM = "totem"
+
+
+_CHAVE_POR_PAPEL: dict[Papel, str] = {
+    Papel.ATENDENTE: TOKEN_ATENDENTE,
+    Papel.TOTEM: TOKEN_TOTEM,
+}
 
 
 @transacional
 class PareamentoService:
-    """Gera, revoga e confere o token do app do atendente."""
+    """Gera, revoga e confere os tokens dos aparelhos pareados por papel."""
 
     def __init__(self, uow: UnitOfWork) -> None:
         self.uow = uow
 
-    def token_atual(self) -> str | None:
-        """O token em vigor, ou `None` se nunca foi gerado (ou foi revogado)."""
-        return self.uow.preferencias.obter(TOKEN_ATENDENTE)
+    def token_atual(self, papel: Papel = Papel.ATENDENTE) -> str | None:
+        """O token em vigor do papel, ou `None` se nunca foi gerado (ou foi revogado)."""
+        return self.uow.preferencias.obter(_CHAVE_POR_PAPEL[papel])
 
-    def existe_token(self) -> bool:
-        return self.token_atual() is not None
+    def existe_token(self, papel: Papel | None = None) -> bool:
+        """`True` se existe token para o papel (ou para qualquer papel quando `papel=None`)."""
+        if papel is not None:
+            return self.token_atual(papel) is not None
+        return any(self.token_atual(p) is not None for p in Papel)
 
-    def gerar(self) -> str:
-        """Cria um token novo e **descarta o anterior** na mesma gravação.
+    def gerar(self, papel: Papel = Papel.ATENDENTE) -> str:
+        """Cria um token novo para `papel` e **descarta o anterior** desse papel.
 
         Devolve o valor para a tela desenhar o QR. Commit próprio: gerar token
         não faz parte de nenhuma outra operação, e o QR não pode ser mostrado
         antes de o servidor já aceitar aquele valor.
         """
         token = secrets.token_urlsafe(BYTES_DO_TOKEN)
-        self.uow.preferencias.definir(TOKEN_ATENDENTE, token)
+        self.uow.preferencias.definir(_CHAVE_POR_PAPEL[papel], token)
         self.uow.commit()
         return token
 
-    def revogar(self) -> None:
-        """Apaga o token. Daqui em diante toda rota protegida responde 401.
-
-        Revogar sem nunca ter gerado não é erro — é o estado que o dono queria.
-        """
-        self.uow.preferencias.remover_chave(TOKEN_ATENDENTE)
+    def revogar(self, papel: Papel = Papel.ATENDENTE) -> None:
+        """Apaga o token de `papel` sem afetar os outros papéis."""
+        self.uow.preferencias.remover_chave(_CHAVE_POR_PAPEL[papel])
         self.uow.commit()
 
-    def confere(self, token: str | None) -> bool:
-        """`True` só se o token existir e bater.
+    def papel_do_token(self, token: str | None) -> Papel | None:
+        """Descobre o papel dono do token, ou `None` se ausente/inválido.
 
-        `compare_digest` e não `==`: sem ele, o tempo da comparação conta
-        quantos caracteres já bateram, e quem está na mesma Wi-Fi pode
-        adivinhar o token um caractere por vez.
+        `compare_digest` em todos os papéis: evita vazar por tempo qual papel
+        ou quantos caracteres já bateram.
         """
-        atual = self.token_atual()
-        if atual is None or not token:
-            return False
-        return hmac.compare_digest(atual, token)
+        if not token:
+            return None
+        encontrado: Papel | None = None
+        for papel in Papel:
+            atual = self.token_atual(papel)
+            if atual is not None and hmac.compare_digest(atual, token):
+                encontrado = papel
+        return encontrado
+
+    def confere(self, token: str | None) -> bool:
+        """Atalho legado: `True` só se o token bater com o do atendente."""
+        return self.papel_do_token(token) is Papel.ATENDENTE

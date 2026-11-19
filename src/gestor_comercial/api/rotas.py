@@ -29,11 +29,13 @@ from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
 from gestor_comercial.services.comanda_service import ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
 from gestor_comercial.services.exceptions import (
+    AcessoNegadoError,
     NaoAutorizadoError,
     RecursoNaoEncontradoError,
     RegraDeNegocioError,
 )
 from gestor_comercial.services.impressao_service import ResultadoImpressao
+from gestor_comercial.services.pareamento_service import Papel
 
 # O header do contrato. O app o manda em toda chamada protegida.
 HEADER_DO_TOKEN = "X-Token-Atendente"
@@ -57,21 +59,33 @@ def contexto_da(request: Request) -> Iterator[ContextoDaRequisicao]:
         yield contexto
 
 
-def exigir_token(
-    x_token_atendente: str | None = Header(default=None),
-    contexto: ContextoDaRequisicao = Depends(contexto_da),
-) -> ContextoDaRequisicao:
-    """Barra quem não tem o token do pareamento.
+def exigir_papel(*permitidos: Papel) -> Callable[..., ContextoDaRequisicao]:
+    """Dependência que confere o token e restringe a rota aos papéis permitidos.
 
-    Devolve o contexto para a rota não precisar pedi-lo duas vezes. Ausente e
-    errado dão o mesmo 401 com a mesma mensagem, de propósito: distinguir os
-    dois contaria a quem está na Wi-Fi se já existe pareamento neste PDV.
+    401 se o token não existe ou não confere com nenhum papel; 403
+    (`AcessoNegadoError`) se o papel do token não está em `permitidos`.
     """
-    if not contexto.pareamento.confere(x_token_atendente):
-        raise NaoAutorizadoError(
-            "Este aparelho não está pareado com o caixa. Leia o QR de pareamento."
-        )
-    return contexto
+    conjunto = frozenset(permitidos)
+
+    def _dependencia(
+        x_token_atendente: str | None = Header(default=None),
+        contexto: ContextoDaRequisicao = Depends(contexto_da),
+    ) -> ContextoDaRequisicao:
+        papel = contexto.pareamento.papel_do_token(x_token_atendente)
+        if papel is None:
+            raise NaoAutorizadoError(
+                "Este aparelho não está pareado com o caixa. Leia o QR de pareamento."
+            )
+        if papel not in conjunto:
+            raise AcessoNegadoError("Este aparelho não tem permissão para esta operação.")
+        return contexto
+
+    _dependencia.papeis_permitidos = conjunto  # type: ignore[attr-defined]
+    return _dependencia
+
+
+exigir_atendente = exigir_papel(Papel.ATENDENTE)
+exigir_atendente_ou_totem = exigir_papel(Papel.ATENDENTE, Papel.TOTEM)
 
 
 @roteador.get("/saude", response_model=schemas.Saude)
@@ -85,7 +99,9 @@ def saude(contexto: ContextoDaRequisicao = Depends(contexto_da)) -> schemas.Saud
 
 
 @roteador.get("/cardapio", response_model=schemas.Cardapio)
-def cardapio(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.Cardapio:
+def cardapio(
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente_ou_totem),
+) -> schemas.Cardapio:
     """O cardápio vendável agora, com as categorias e subdivisões para agrupar.
 
     As categorias saem da lista de produtos, e não de `listar_categorias_ativas()`:
@@ -129,7 +145,7 @@ def cardapio(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.
 
 @roteador.get("/cardapio/fotos", response_model=schemas.FotosDoCardapio)
 def fotos_do_cardapio(
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente_ou_totem),
 ) -> schemas.FotosDoCardapio:
     """As fotos que o dono já cadastrou no PDV, por id de produto. Só leitura."""
     from gestor_comercial.nuvem.cardapio import foto_em_base64
@@ -145,7 +161,7 @@ def fotos_do_cardapio(
 
 
 @roteador.get("/mesas", response_model=schemas.Mesas)
-def mesas(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.Mesas:
+def mesas(contexto: ContextoDaRequisicao = Depends(exigir_atendente)) -> schemas.Mesas:
     """O salão como o PDV o vê: número, situação, e a conta em aberto de cada uma."""
     em_uso = contexto.comandas.comandas_em_uso_por_mesa()
     salao = []
@@ -171,7 +187,7 @@ def lancar_pedido(
     pedido: schemas.Pedido,
     request: Request,
     response: Response,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.PedidoAceito:
     """Lança os itens numa comanda e manda o que for novo para a produção.
 
@@ -249,7 +265,7 @@ def lancar_pedido(
 @roteador.get("/comandas/{comanda_id}", response_model=schemas.ComandaDetalhada)
 def ver_comanda(
     comanda_id: int,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ComandaDetalhada:
     """A conta como está: o que o garçom precisa ver para cancelar um item."""
     comanda = contexto.comandas.buscar(comanda_id)
@@ -283,7 +299,7 @@ def cancelar_item(
     comanda_id: int,
     item_id: int,
     pedido: schemas.Cancelamento,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.CancelamentoAceito:
     """Cancela UM item. Pede a senha: é a única ação do atendente que pede.
 
@@ -316,7 +332,7 @@ def cancelar_item(
 def cancelar_pedido(
     comanda_id: int,
     pedido: schemas.Cancelamento,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.CancelamentoAceito:
     """Cancela a conta inteira (todos os itens e a comanda). Pede a senha."""
     autorizador = _autorizar_cancelamento(contexto, pedido.senha)
@@ -371,7 +387,7 @@ def _conta(contexto: ContextoDaRequisicao, comanda_id: int) -> schemas.ContaPara
 @roteador.get("/comandas/{comanda_id}/pagamento", response_model=schemas.ContaParaPagamento)
 def ver_conta_para_pagamento(
     comanda_id: int,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ContaParaPagamento:
     """A tela "Receber pagamento": itens, total, o que já foi pago e o que falta."""
     return _conta(contexto, comanda_id)
@@ -381,7 +397,7 @@ def ver_conta_para_pagamento(
 def fechar_conta(
     comanda_id: int,
     request: Request,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ContaFechada:
     """"Fechar conta": trava os itens e imprime a pré-conta — o "Gerar conta" do PDV.
 
@@ -410,7 +426,7 @@ def fechar_conta(
 
 @roteador.get("/funcionarios", response_model=schemas.FuncionariosDoConsumo)
 def funcionarios_do_consumo(
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.FuncionariosDoConsumo:
     """Quem pode consumir na conta: os funcionários ativos, como no PDV."""
     return schemas.FuncionariosDoConsumo(
@@ -430,7 +446,7 @@ def registrar_pagamento(
     comanda_id: int,
     pagamento: schemas.Pagamento,
     request: Request,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.PagamentoAceito:
     """"Registrar pagamento": o `PagamentoService` do PDV, sem regra nova.
 
