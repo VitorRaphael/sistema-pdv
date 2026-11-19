@@ -71,3 +71,36 @@ def test_comanda_do_totem_aparece_na_lista_e_abre_ao_clicar(
 
     assert len(abertas) == 1
     assert abertas[0].id == criado.comanda.id
+
+
+def test_mesa_detalhe_totem_nao_pago_desliga_envio_e_sai_sem_pergunta(
+    qapp, uow, comandas, cardapio, impressao, funcionarios, gerente, caixa_aberto
+):
+    """F2a: comanda TOTEM não paga mostra 'Aguardando pagamento', desliga envio/atalhos e sai sem pergunta."""
+    import uuid
+    from decimal import Decimal
+
+    from gestor_comercial.domain.categoria import Categoria
+    from gestor_comercial.domain.produto import Produto
+    from gestor_comercial.services.comanda_service import ItemParaLancar
+    from gestor_comercial.ui.views.mesa_detalhe_view import MesaDetalheView
+
+    cat = uow.categorias.salvar(Categoria(nome="Lanches", ativo=True))
+    prod = uow.produtos.salvar(
+        Produto(nome="X-Burger", preco=Decimal("20.00"), categoria_id=cat.id, ativo=True)
+    )
+    uow.commit()
+
+    criado = comandas.criar_pedido_totem([ItemParaLancar(prod.id, 1)], str(uuid.uuid4()))
+
+    tela = MesaDetalheView(comandas, cardapio, impressao, funcionarios)
+    tela.carregar_comanda(criado.comanda)
+
+    assert tela._cartao_pendentes._titulo.text() == "Aguardando pagamento"
+    assert not tela._botao_enviar.isEnabled()
+    assert not tela._atalho_enviar_f5.isEnabled()
+    assert not tela._atalho_enviar_ctrl_enter.isEnabled()
+    assert tela.possui_itens_pendentes() is False
+    saiu: list[bool] = []
+    tela.tentar_sair(lambda: saiu.append(True))
+    assert saiu == [True]

@@ -160,6 +160,12 @@ class PainelDaComanda:
     # Já foram: agrupados por produto e preço, cancelados com PIN.
     enviados: tuple[LinhaDoPainel, ...]
     total_pago: Decimal
+    origem_comanda: str | None = None
+
+    @property
+    def totem_aguardando_pagamento(self) -> bool:
+        """Comanda do totem ainda não quitada: produção bloqueada até o pagamento."""
+        return self.origem_comanda == "TOTEM" and self.status is not StatusComanda.FECHADA
 
     @property
     def origem(self) -> str:
@@ -389,6 +395,7 @@ class ComandaService:
             pendentes=pendentes,
             enviados=enviados,
             total_pago=dinheiro(pago),
+            origem_comanda=comanda.origem,
         )
 
     @staticmethod

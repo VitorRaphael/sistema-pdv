@@ -40,7 +40,7 @@ from decimal import Decimal
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.domain.caixa import Caixa
 from gestor_comercial.domain.comanda import Comanda
-from gestor_comercial.domain.enums import FormaPagamento, StatusCaixa
+from gestor_comercial.domain.enums import FormaPagamento, StatusCaixa, StatusComanda
 from gestor_comercial.domain.fila_impressao import ItemFilaImpressao
 from gestor_comercial.domain.impressora import Impressora
 from gestor_comercial.domain.item_comanda import ItemComanda
@@ -234,6 +234,10 @@ class ImpressaoService:
         clica em Imprimir duas vezes seguidas, não um erro.
         """
         comanda = self._buscar_comanda(comanda_id)
+        if comanda.origem == "TOTEM" and comanda.status is not StatusComanda.FECHADA:
+            raise RegraDeNegocioError(
+                "Pedido do totem vai para a cozinha quando o pagamento for registrado."
+            )
         itens = self.uow.itens.listar_nao_impressos_por_comanda(comanda.id)
         if not itens:
             return []
