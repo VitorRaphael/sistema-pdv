@@ -61,6 +61,7 @@ def _com_rollback(metodo: Callable[..., Any]) -> Callable[..., Any]:
                 uow.rollback()
             raise
 
+    envolvido._transacional = True  # type: ignore[attr-defined]
     return envolvido
 
 

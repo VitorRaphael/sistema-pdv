@@ -149,7 +149,6 @@ class SessaoDeRetirada:
         return sum(item.quantidade for item in self.itens)
 
 
-@transacional
 @dataclass(frozen=True)
 class ResultadoDaQuitacao:
     """O que uma baixa de consumo fez: quanto abateu, o saldo que ficou e o registro."""
@@ -159,6 +158,7 @@ class ResultadoDaQuitacao:
     quitacao_id: int
 
 
+@transacional
 class PagamentoService:
     """Pagamento parcial/múltiplo, troco e quitação de consumo interno (§3.7, §3.8)."""
 

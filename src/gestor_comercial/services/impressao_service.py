@@ -161,7 +161,6 @@ class _GrupoDeImpressao:
     motivos: list[str] = field(default_factory=list)
 
 
-@transacional
 def _tamanhos_do_cupom(impressora: Impressora) -> tuple[int, "Fraction", int, int]:
     """(largura do corpo, razão destaque/corpo, escala do corpo, escala do destaque).
 
@@ -192,6 +191,7 @@ def _aplicar_tamanho(documento: Documento, corpo: int, destaque: int) -> Documen
     return saida
 
 
+@transacional
 class ImpressaoService:
     """Roteia e imprime comanda de produção, recibo do cliente e fechamento (§3.12)."""
 

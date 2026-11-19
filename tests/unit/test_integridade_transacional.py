@@ -199,3 +199,44 @@ def test_erro_de_regra_nao_descarta_o_que_ja_foi_comitado(uow, cardapio, gerente
 
     uow.session.expire_all()
     assert {c.nome for c in cardapio.listar_categorias()} == {"Lanches", "Bebidas"}
+
+
+def test_todo_service_tem_metodos_publicos_embrulhados_por_transacional():
+    """Guarda: nenhum `*Service` pode ficar sem `@transacional` por distração.
+
+    Se `@transacional` escorregar para um dataclass ou função auxiliar acima da
+    classe, nenhum teste isolado acusa o problema — este teste percorre todas
+    as classes `*Service` em `services/` e exige o embrulho em todo método
+    público de instância.
+    """
+    import importlib
+    import pkgutil
+
+    import gestor_comercial.services as pacote_services
+
+    services_encontrados = []
+    sem_transacional = []
+
+    for modulo_info in pkgutil.iter_modules(pacote_services.__path__):
+        modulo = importlib.import_module(f"{pacote_services.__name__}.{modulo_info.name}")
+        for nome_cls, obj in vars(modulo).items():
+            if not isinstance(obj, type):
+                continue
+            if not nome_cls.endswith("Service") or obj.__module__ != modulo.__name__:
+                continue
+            services_encontrados.append(f"{modulo_info.name}.{nome_cls}")
+            for nome_attr, attr in vars(obj).items():
+                if nome_attr.startswith("_"):
+                    continue
+                if isinstance(attr, (staticmethod, classmethod, property)):
+                    continue
+                if not callable(attr):
+                    continue
+                if not getattr(attr, "_transacional", False):
+                    sem_transacional.append(f"{nome_cls}.{nome_attr}")
+
+    assert services_encontrados, "Nenhum *Service encontrado em gestor_comercial.services"
+    assert not sem_transacional, (
+        "Métodos públicos sem @transacional (rollback automático): "
+        + ", ".join(sorted(sem_transacional))
+    )

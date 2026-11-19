@@ -32,6 +32,7 @@ import hmac
 import secrets
 
 from gestor_comercial.repository.unit_of_work import UnitOfWork
+from gestor_comercial.services.transacao import transacional
 
 # `token_urlsafe(32)` devolve 43 caracteres de A-Z, a-z, 0-9, `-` e `_` — 256
 # bits de entropia, e todos eles seguros dentro da URL `gestorcomercial://` do
@@ -45,6 +46,7 @@ BYTES_DO_TOKEN = 32
 TOKEN_ATENDENTE = "token_atendente"
 
 
+@transacional
 class PareamentoService:
     """Gera, revoga e confere o token do app do atendente."""
 
