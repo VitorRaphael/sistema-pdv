@@ -45,6 +45,7 @@ class Saude(RespostaBase):
     # mandar o garçom procurar o QR, em vez de mostrar "erro de autenticação"
     # para quem nunca pareou.
     pareado: bool = False
+    caixa_aberto: bool = False
 
 
 class SubcategoriaDoCardapio(BaseModel):

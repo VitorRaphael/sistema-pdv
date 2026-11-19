@@ -1128,3 +1128,21 @@ def test_matriz_de_papeis_cobre_todas_as_rotas_e_bloqueia_totem_com_403(
         com_totem = api.request(metodo, caminho, headers=cabecalho_totem, json=corpo)
         assert com_totem.status_code == 403, f"{metodo} {caminho} com totem devia dar 403"
         assert com_totem.json()["codigo"] == "AcessoNegadoError"
+
+
+def test_saude_informa_caixa_aberto_sem_exigir_token(api, uow, gerente):
+    """R4: GET /saude responde sem token com caixa_aberto=false/true."""
+    from gestor_comercial.services.auth_service import AuthService
+    from gestor_comercial.services.caixa_service import CaixaService
+
+    fechado = api.get("/api/v1/saude")
+    assert fechado.status_code == 200
+    assert fechado.json()["caixa_aberto"] is False
+
+    auth = AuthService(uow)
+    auth.assumir_operador_do_turno(gerente)
+    CaixaService(uow, auth).abrir(Decimal("100.00"))
+
+    aberto = api.get("/api/v1/saude")
+    assert aberto.status_code == 200
+    assert aberto.json()["caixa_aberto"] is True

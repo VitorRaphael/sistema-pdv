@@ -95,6 +95,7 @@ def saude(contexto: ContextoDaRequisicao = Depends(contexto_da)) -> schemas.Saud
     return schemas.Saude(
         loja=contexto.loja.dados_da_loja().nome,
         pareado=contexto.pareamento.existe_token(),
+        caixa_aberto=contexto.uow.caixas.buscar_aberto() is not None,
     )
 
 
