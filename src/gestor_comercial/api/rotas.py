@@ -85,6 +85,7 @@ def exigir_papel(*permitidos: Papel) -> Callable[..., ContextoDaRequisicao]:
 
 
 exigir_atendente = exigir_papel(Papel.ATENDENTE)
+exigir_totem = exigir_papel(Papel.TOTEM)
 exigir_atendente_ou_totem = exigir_papel(Papel.ATENDENTE, Papel.TOTEM)
 
 
@@ -489,6 +490,38 @@ def registrar_pagamento(
         troco=None if resumo.troco is None else schemas.reais(resumo.troco),
         comanda_fechada=resumo.comanda_fechada,
         impressao=impressao,
+    )
+
+
+@roteador.post("/totem/previa", response_model=schemas.PreviaTotem)
+def previa_totem(
+    pedido: schemas.PedidoTotemPrevia,
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> schemas.PreviaTotem:
+    """Calcula linhas e total do carrinho do totem em Decimal, sem gravar nada."""
+    previa = contexto.comandas.previa(
+        [
+            ItemParaLancar(
+                produto_id=item.produto_id,
+                quantidade=item.quantidade,
+                observacao=item.observacao,
+            )
+            for item in pedido.itens
+        ]
+    )
+    return schemas.PreviaTotem(
+        linhas=[
+            schemas.LinhaDaPreviaTotem(
+                produto_id=linha.produto_id,
+                nome=linha.nome,
+                quantidade=linha.quantidade,
+                unitario=schemas.reais(linha.unitario),
+                subtotal=schemas.reais(linha.subtotal),
+                observacao=linha.observacao,
+            )
+            for linha in previa.linhas
+        ],
+        total=schemas.reais(previa.total),
     )
 
 

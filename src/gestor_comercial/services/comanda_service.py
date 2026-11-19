@@ -39,6 +39,26 @@ class ItemParaLancar:
 
 
 @dataclass(frozen=True, slots=True)
+class LinhaDaPrevia:
+    """Uma linha calculada pela prévia do totem, sem gravar no banco."""
+
+    produto_id: int
+    nome: str
+    quantidade: int
+    unitario: Decimal
+    subtotal: Decimal
+    observacao: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Previa:
+    """Prévia de preço do pedido do totem: linhas e total em Decimal."""
+
+    linhas: tuple[LinhaDaPrevia, ...]
+    total: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class PreviaDeConferencia:
     """O que o cartão "Fechar conta para conferência" mostra antes de fechar.
 
@@ -429,6 +449,11 @@ class ComandaService:
             raise RegraDeNegocioError("A quantidade deve ser maior que zero.")
         return produto
 
+    @staticmethod
+    def _preco_congelado(produto: Produto) -> Decimal:
+        """Regra única de preço congelado — usada na prévia e na gravação."""
+        return dinheiro(produto.preco)
+
     def _montar_item(
         self,
         comanda_id: int,
@@ -443,7 +468,7 @@ class ComandaService:
             quantidade=quantidade,
             # Preço congelado: se o cardápio subir de preço no meio do
             # atendimento, a conta do cliente continua a que ele viu.
-            preco_unit_congelado=dinheiro(produto.preco),
+            preco_unit_congelado=self._preco_congelado(produto),
             # Custo congelado NO MESMO instante que o preço, e não no fechamento
             # da conta: são as duas metades da mesma comparação, e tiradas em
             # instantes diferentes elas comparariam o preço de segunda com o
@@ -492,6 +517,40 @@ class ComandaService:
 
         self._ocupar_mesa(comanda)
         return lancados
+
+    def previa(self, itens: Sequence[ItemParaLancar]) -> Previa:
+        """Calcula linhas e total do pedido do totem sem gravar nada no banco.
+
+        Usa a mesma validação (`_validar_produto_vendavel`) e a mesma função de
+        preço (`_preco_congelado`) da gravação, garantindo que a revisão mostre
+        o valor exato que será gravado.
+        """
+        caixa = self.uow.caixas.buscar_aberto()
+        if caixa is None:
+            raise RegraDeNegocioError(
+                "Não há caixa aberto. Abra o caixa antes de iniciar uma comanda."
+            )
+        if not itens:
+            raise RegraDeNegocioError("Informe ao menos um item para lançar.")
+
+        linhas: list[LinhaDaPrevia] = []
+        total = ZERO
+        for entrada in itens:
+            produto = self._validar_produto_vendavel(entrada.produto_id, entrada.quantidade)
+            unitario = self._preco_congelado(produto)
+            subtotal = dinheiro(unitario * entrada.quantidade)
+            total = dinheiro(total + subtotal)
+            linhas.append(
+                LinhaDaPrevia(
+                    produto_id=produto.id,
+                    nome=produto.nome,
+                    quantidade=entrada.quantidade,
+                    unitario=unitario,
+                    subtotal=subtotal,
+                    observacao=self._limpar_texto(entrada.observacao),
+                )
+            )
+        return Previa(linhas=tuple(linhas), total=total)
 
     def lancar_itens(
         self,

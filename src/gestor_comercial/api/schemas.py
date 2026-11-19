@@ -279,3 +279,29 @@ class PagamentoAceito(RespostaBase):
     comanda_fechada: bool
     # O recibo de pagamento. `None` enquanto a conta não quitou (parcial não tem papel).
     impressao: ResultadoDaImpressao | None = None
+
+
+class ItemDoTotem(BaseModel):
+    """Uma linha enviada pelo totem, com os limites do contrato v1."""
+
+    produto_id: int
+    quantidade: int = Field(ge=1, le=20)
+    observacao: str | None = Field(default=None, max_length=80)
+
+
+class PedidoTotemPrevia(BaseModel):
+    itens: list[ItemDoTotem] = Field(min_length=1, max_length=30)
+
+
+class LinhaDaPreviaTotem(BaseModel):
+    produto_id: int
+    nome: str
+    quantidade: int
+    unitario: str
+    subtotal: str
+    observacao: str | None = None
+
+
+class PreviaTotem(RespostaBase):
+    linhas: list[LinhaDaPreviaTotem]
+    total: str
