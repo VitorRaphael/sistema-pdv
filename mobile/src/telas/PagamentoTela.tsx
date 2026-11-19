@@ -159,7 +159,6 @@ export function PagamentoTela({
   const chaveDoPagamento = useRef(criarControleDeChave());
 
   function escolher(nova: FormaDePagamento) {
-    chaveDoPagamento.current.limpar();
     setForma(nova);
     setErro(null);
     // Trocar de forma descarta quem consumia e o traço: a assinatura é de UMA retirada.
