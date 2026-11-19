@@ -329,3 +329,7 @@ class PedidoTotemAceito(RespostaBase):
     numero: str
     total: str
     impressao: ResultadoDaImpressao
+
+
+class SaidaTotem(BaseModel):
+    senha: str

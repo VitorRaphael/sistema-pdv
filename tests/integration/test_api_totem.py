@@ -608,3 +608,49 @@ def test_comanda_normal_ao_quitar_imprime_somente_recibo(uow, gerente, caixa_abe
     assert len(resultados) == 1
     impressao.imprimir_comanda.assert_not_called()
     impressao.imprimir_recibo.assert_called_once_with(comanda.id)
+
+
+def test_totem_sair_aceita_operacional_e_master_recusa_login_e_bloqueia_atendente(
+    api, uow, cabecalho_totem, cabecalho_atendente
+):
+    """T7: nível 1 (login) → 401; nível 2 (operacional) e 3 (master) → 204; atendente → 403."""
+    from gestor_comercial.services.loja_config_service import (
+        LojaConfigService,
+        SENHA_MASTER_PADRAO,
+        SENHA_OPERACIONAL_PADRAO,
+    )
+
+    # Por padrão login e operacional nascem iguais ("26407200"); define login distinta para testar nível 1.
+    LojaConfigService(uow).alterar_senha_login(SENHA_OPERACIONAL_PADRAO, "1111")
+
+    assert api.post("/api/v1/totem/sair", json={"senha": SENHA_OPERACIONAL_PADRAO}).status_code == 401
+    assert (
+        api.post(
+            "/api/v1/totem/sair",
+            headers=cabecalho_atendente,
+            json={"senha": SENHA_OPERACIONAL_PADRAO},
+        ).status_code
+        == 403
+    )
+
+    r_login = api.post(
+        "/api/v1/totem/sair", headers=cabecalho_totem, json={"senha": "1111"}
+    )
+    assert r_login.status_code == 401
+    assert r_login.json()["mensagem"] == "Senha inválida."
+
+    r_errada = api.post(
+        "/api/v1/totem/sair", headers=cabecalho_totem, json={"senha": "9999"}
+    )
+    assert r_errada.status_code == 401
+    assert r_errada.json()["mensagem"] == "Senha inválida."
+
+    r_oper = api.post(
+        "/api/v1/totem/sair", headers=cabecalho_totem, json={"senha": SENHA_OPERACIONAL_PADRAO}
+    )
+    assert r_oper.status_code == 204
+
+    r_master = api.post(
+        "/api/v1/totem/sair", headers=cabecalho_totem, json={"senha": SENHA_MASTER_PADRAO}
+    )
+    assert r_master.status_code == 204

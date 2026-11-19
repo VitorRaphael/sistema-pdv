@@ -574,6 +574,17 @@ def criar_pedido_totem(
     )
 
 
+@roteador.post("/totem/sair", status_code=204)
+def sair_totem(
+    pedido: schemas.SaidaTotem,
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> Response:
+    """Confere senha Operacional ou Master (nível >= 2) para liberar a saída do modo totem."""
+    if not contexto.auth.validar_pin_nivel(pedido.senha, nivel_minimo=2):
+        raise NaoAutorizadoError("Senha inválida.")
+    return Response(status_code=204)
+
+
 def _autorizar_cancelamento(contexto: ContextoDaRequisicao, senha: str):
     """Confere a senha (Nível 1: Login, Operacional ou Master) e devolve quem responde.
 
