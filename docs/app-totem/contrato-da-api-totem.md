@@ -1,66 +1,153 @@
-# Contrato da API local — Núcleo ↔ App do Totem (PROPOSTA, 2026-11-18)
+# Contrato da API local — Núcleo ↔ App do Totem (v1 — implementado, 2026-11-19)
 
-> **Nada aqui existe no código.** Segue a regra do projeto: mudança de contrato
-> entra **neste documento primeiro**, depois no código. O contrato publicado
-> continua sendo [[docs/mobile/contrato-da-api]]; este só descreve o que o totem
-> acrescentaria. Tudo marcado **(a confirmar)** depende de ler o código antes.
+> Parte do [[Projeto Turing]]. Complementa o contrato publicado em
+> [[docs/mobile/contrato-da-api]] com as rotas exclusivas do **Totem (Modo A:
+> o cliente monta o pedido no tablet e paga no caixa)**.
+> `versao_contrato` continua `1` (rotas e campos exclusivamente aditivos).
 
-## Pareamento e escopo
+## Pareamento e matriz de acesso
 
-O totem pareia como o atendente (QR + token no header), mas com um **token de
-papel TOTEM**. Hoje o token do atendente tem acesso amplo; o do totem só pode:
+O totem usa um token independente (`token_totem` em `preferencias`), enviado no
+mesmo header `X-Token-Atendente`. Gerar ou revogar o token do totem não afeta o
+token do atendente (`token_atendente`) e vice-versa.
 
-| Pode | Não pode |
-|---|---|
-| `GET /cardapio` | ver ou cancelar comanda de outra pessoa |
-| criar pedido de balcão | cancelar item ou conta |
-| consultar e pagar o **próprio** pedido | fechar conta de mesa, ver caixa, funcionários |
+- Token ausente ou inválido → **401** (`NaoAutorizadoError`).
+- Token válido de papel não autorizado → **403** (`AcessoNegadoError`).
 
-Token revogável pela mesma tela de Configurações; gerar novo invalida o anterior.
-Um token por papel, para revogar o totem sem derrubar o atendente.
-
-## Rotas propostas
-
-| Método | Rota | Para quê |
+| Rota | Atendente | Totem |
 |---|---|---|
-| POST | `/api/v1/totem/pedidos` | cria o pedido de balcão e devolve o **número** |
-| GET | `/api/v1/totem/pedidos/{id}` | situação do próprio pedido (aguardando pagamento, pago, em produção) |
-| POST | `/api/v1/totem/pedidos/{id}/pagamento` | inicia a cobrança (modo B ou C) ou confirma (modo A) |
-| GET | `/api/v1/saude` | já existe; informar `caixa_aberto` para o totem mostrar "fechado" (não confirmado se já informa) |
+| `GET /api/v1/saude` | livre | livre |
+| `GET /api/v1/cardapio`, `GET /api/v1/cardapio/fotos` | ✔ | ✔ |
+| `GET /api/v1/mesas`, `POST /api/v1/pedidos`, `GET /api/v1/comandas/{id}`, cancelamentos, `GET /api/v1/comandas/{id}/pagamento`, `POST .../fechar-conta`, `GET /api/v1/funcionarios`, `POST .../pagamentos` | ✔ | **403** |
+| `POST /api/v1/totem/previa`, `POST /api/v1/totem/pedidos`, `POST /api/v1/totem/sair` | **403** | ✔ |
+
+QR do totem:
+
+```text
+gestorcomercial://parear?v=1&papel=totem&url=<url>&token=<token_totem>
+```
+
+## Limites de validação (Pydantic — 422)
+
+Aplicados aos corpos das rotas de prévia e pedido do totem:
+
+- `itens`: mínimo **1**, máximo **30** linhas.
+- `quantidade`: inteiro de **1** a **20**.
+- `observacao`: opcional, máximo **80** caracteres.
+- `chave` (em `/totem/pedidos`): obrigatória, **UUID v4** válido.
+
+## Rotas do Totem
+
+### `GET /api/v1/saude`
+
+```json
+{"versao_contrato": 1, "loja": "Food Truck do Zé", "pareado": true, "caixa_aberto": true}
+```
+
+Campo aditivo `caixa_aberto: bool` para o totem alternar entre a tela de
+cardápio e a tela de fechado sem exigir token.
+
+### `POST /api/v1/totem/previa`
+
+Calcula linhas e total em `Decimal` **sem gravar nada no banco**, usando a mesma
+função de preço congelado da gravação.
+
+Corpo:
+
+```json
+{
+  "itens": [
+    {"produto_id": 88, "quantidade": 2, "observacao": "sem cebola"}
+  ]
+}
+```
+
+Resposta **200**:
+
+```json
+{
+  "versao_contrato": 1,
+  "linhas": [
+    {
+      "produto_id": 88,
+      "nome": "X-Burger",
+      "quantidade": 2,
+      "unitario": "19.00",
+      "subtotal": "38.00",
+      "observacao": "sem cebola"
+    }
+  ],
+  "total": "38.00"
+}
+```
+
+- **409**: sem caixa aberto (mesma frase do PDV) ou produto desativado/arquivado (frase do PDV).
+- **404**: produto inexistente.
+- **422**: violação dos limites acima.
 
 ### `POST /api/v1/totem/pedidos`
 
+Cria sempre uma **comanda nova** de balcão com `origem = "TOTEM"` e
+`numero_pedido` sequencial por turno (`caixa_id`), começando em `1` a cada
+abertura de caixa e exibido como `"T-001"` (prefixo `T`, 3 dígitos). Tudo ou
+nada numa única transação (comanda + itens + chave de idempotência).
+
+Corpo:
+
 ```json
-{"chave": "uuid-gerado-pelo-totem", "itens": [{"produto_id": 88, "quantidade": 2, "observacao": "sem cebola"}]}
+{
+  "chave": "550e8400-e29b-41d4-a716-446655440000",
+  "itens": [
+    {"produto_id": 88, "quantidade": 2, "observacao": "sem cebola"}
+  ]
+}
 ```
 
-Resposta 201: `{pedido_id, numero: "A-017", total: "38.00", impressao: {...}}`.
+Resposta **201** (criação):
 
-- `chave` é a **idempotência**: o mesmo `chave` devolve o mesmo pedido, nunca outro.
-  O contrato v1 deixou isso de fora de propósito; o totem exige.
-- `numero` é único por turno, gerado pelo Núcleo. O totem nunca o calcula.
-- Sem caixa aberto: 409 com a frase do PDV, e o totem mostra "fechado".
-- Produto desativado ou arquivado: 409, como hoje.
+```json
+{
+  "versao_contrato": 1,
+  "comanda_id": 412,
+  "numero": "T-017",
+  "total": "38.00",
+  "impressao": {"sucesso": true, "enfileirado": false, "mensagem": null}
+}
+```
 
-### Impressão
+- **200** (reenvio com a mesma `chave` do escopo `PEDIDO_TOTEM`): devolve o mesmo
+  corpo (`comanda_id`, `numero`, `total`, `impressao`) e **NÃO reimprime**.
+- **409**: `chave` já usada em outro escopo (`"Esta chave já foi usada em outra operação."`),
+  sem caixa aberto ou produto desativado/arquivado.
+- **422**: violação dos limites acima ou `chave` fora do formato UUID v4.
 
-Na confirmação o Núcleo dispara duas coisas pela fila de impressão que já existe:
-o **ticket da cozinha** (como o pedido do atendente) e a **via do cliente** com o
-número, os itens, o total e o rótulo **"COMPROVANTE SEM VALOR FISCAL"**. Falha
-de impressão continua sendo 201 com `enfileirado: true`; o totem mostra o número
-na tela de qualquer jeito.
+### `POST /api/v1/totem/sair`
 
-## O que o Núcleo precisa ganhar
+Valida a senha para sair do modo quiosque no tablet.
 
-1. **Abrir comanda de balcão pela API.** A comanda de balcão já existe (`mesa_id` nulo, `abrir_balcao`, e `origem` já devolve `BALCAO`), mas nenhuma rota a abre. E `abrir_balcao` **reaproveita a vazia** que estiver aberta: para o totem isso daria a mesma comanda a dois clientes, então o totem usa um método que **sempre cria uma nova** (conferido no código em 2026-11-18).
-   Número do pedido: hoje é o id da comanda (global). Por turno ("A-017") exigiria coluna e migração; **decisão em aberto**.
-2. Papel de token (ATENDENTE, TOTEM) e a checagem de escopo em cada rota.
-3. Tabela de idempotência (padrão da `pedidos_remotos`: o banco recusa o duplicado, não um `if`). Hoje **não existe** nas rotas locais.
-3b. Campo de **identificador de transação** em `pagamentos` (hoje não existe), para conciliar com a maquininha ou o PSP.
-4. Formatador da via do cliente (ao lado do `recibo_formatter`). Hoje há comanda, pré-conta e recibo; o recibo só sai ao quitar, então a via com número antes do pagamento é documento novo (ou a pré-conta com outro título).
-5. Segundo token (`token_totem`) ao lado do `token_atendente`, que hoje é único e sem papel.
+Corpo:
 
-## Fora deste contrato, de propósito
+```json
+{"senha": "1234"}
+```
 
-Sem WebSocket (o totem pergunta a situação do pedido a cada poucos segundos) ·
-sem cancelamento pelo totem · sem desconto · sem dado de cartão em nenhum campo.
+- **204 No Content**: senha Operacional ou Master confere (`validar_pin_nivel(senha, nivel_minimo=2)`).
+- **401** (`NaoAutorizadoError`): `"Senha inválida."` (inclui Senha de Login, nível 1).
+- **403**: token de atendente.
+
+## Impressão no Modo A
+
+1. **Na criação (`POST /api/v1/totem/pedidos`)**: grava primeiro e depois
+   imprime **somente a via do cliente** (na impressora padrão, com o número
+   `T-017`, itens, total, `"PAGUE NO CAIXA"` e `"COMPROVANTE SEM VALOR FISCAL"`).
+   **Nada sai na cozinha ainda.** Falha de impressora vai para a fila de
+   contingência e a resposta continua **201** com `impressao.sucesso = false`.
+2. **Na quitação (no PDV ou na API de pagamento)**: `imprimir_ao_quitar` envia a
+   **produção pendente para a cozinha** (somente para comandas `origem = "TOTEM"`)
+   e o **recibo** para a impressora padrão. Pagamento parcial não envia para a
+   cozinha. Comandas normais mantêm exatamente o comportamento atual (só recibo).
+
+## Fora deste contrato (v1 — Modo A)
+
+Cobrança Pix (Modo B) e maquininha (Modo C) · `GET /api/v1/totem/pedidos/{id}` ·
+cancelamento pelo totem · desconto · WebSocket · dado de cartão em qualquer campo.
