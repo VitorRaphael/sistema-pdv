@@ -856,6 +856,15 @@ class ImpressaoService:
             BlocoTexto(linha, negrito=True, centralizado=True)
             for linha in cupom.quebrar(f"Relatório para {impressora.nome}", largura)
         ]
+        if comanda.origem == "TOTEM":
+            documento.append(
+                BlocoTexto(
+                    self._destino_da_comanda(comanda),
+                    negrito=True,
+                    centralizado=True,
+                    ampliado=True,
+                )
+            )
         if segunda_via:
             documento.append(BlocoTexto("2ª VIA", negrito=True, centralizado=True))
 
@@ -1000,6 +1009,16 @@ class ImpressaoService:
                 despedida="Obrigado e volte sempre!",
             )
         )
+        if comanda.origem == "TOTEM":
+            documento.insert(
+                0,
+                BlocoTexto(
+                    self._destino_da_comanda(comanda),
+                    negrito=True,
+                    centralizado=True,
+                    ampliado=True,
+                ),
+            )
         return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_pre_conta(
@@ -1050,6 +1069,16 @@ class ImpressaoService:
                 despedida="Pague na mesa ou no caixa",
             )
         )
+        if comanda.origem == "TOTEM":
+            documento.insert(
+                0,
+                BlocoTexto(
+                    self._destino_da_comanda(comanda),
+                    negrito=True,
+                    centralizado=True,
+                    ampliado=True,
+                ),
+            )
         return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_fechamento(
@@ -1453,16 +1482,19 @@ class ImpressaoService:
 
     @staticmethod
     def _destino_da_comanda(comanda: Comanda) -> str:
-        """'MESA 12' ou 'BALCÃO' — para onde o pedido vai.
+        """'MESA 12', 'TOTEM T-017' ou 'BALCÃO' — para onde o pedido vai.
 
         Sem dois-pontos porque quem a usa é o rodapé do cupom do cliente, que
         já a prefixa com "LOCAL: " — o cupom de produção, que precisa do
         rótulo pontuado, usa `_destino_rotulado`.
         """
         mesa = getattr(comanda, "mesa", None)
-        if mesa is None:
-            return "BALCÃO"
-        return f"MESA {mesa.numero}"
+        if mesa is not None:
+            return f"MESA {mesa.numero}"
+        if getattr(comanda, "origem", None) == "TOTEM":
+            numero = getattr(comanda, "numero_totem", None) or f"T-{comanda.id:03d}"
+            return f"TOTEM {numero}"
+        return "BALCÃO"
 
     @classmethod
     def _destino_rotulado(cls, comanda: Comanda) -> str:

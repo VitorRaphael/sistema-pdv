@@ -54,3 +54,79 @@ def test_montar_via_cliente_58mm_e_80mm_contem_campos_e_respeita_largura(largura
     for bloco in doc:
         if not bloco.ampliado:
             assert len(bloco.texto) <= largura, f"Linha excedeu {largura}: {bloco.texto!r}"
+
+
+def test_cupom_cozinha_e_recibo_mostram_totem_em_destaque_sem_alterar_balcao_normal(
+    uow, auth, gerente, caixa_aberto
+):
+    """F2b: cozinha e recibo de comanda TOTEM mostram 'TOTEM T-017' em destaque; normal não muda."""
+    import uuid
+    from contextlib import contextmanager
+    from gestor_comercial.domain.categoria import Categoria
+    from gestor_comercial.domain.enums import FormaPagamento, TipoConexaoImpressora
+    from gestor_comercial.domain.impressora import Impressora
+    from gestor_comercial.domain.produto import Produto
+    from gestor_comercial.services.comanda_service import ComandaService, ItemParaLancar
+    from gestor_comercial.services.funcionario_service import FuncionarioService
+    from gestor_comercial.services.impressao_service import ImpressaoService
+    from gestor_comercial.services.pagamento_service import PagamentoService
+
+    imp = uow.impressoras.salvar(
+        Impressora(
+            nome="Cozinha",
+            tipo_conexao=TipoConexaoImpressora.ARQUIVO,
+            caminho_arquivo="/tmp/teste_f2b.txt",
+            ativa=True,
+            padrao=True,
+        )
+    )
+    cat = uow.categorias.salvar(Categoria(nome="Lanches", ativo=True, impressora_id=imp.id))
+    prod = uow.produtos.salvar(
+        Produto(nome="X-Burger", preco=Decimal("20.00"), categoria_id=cat.id, ativo=True)
+    )
+    uow.commit()
+
+    comandas = ComandaService(uow, auth)
+    funcionarios = FuncionarioService(uow, auth)
+    pagamentos = PagamentoService(uow, auth, comandas, funcionarios)
+
+    docs: list[list] = []
+
+    @contextmanager
+    def driver_gravador(_parametros):
+        class _Driver:
+            def imprimir(self, documento):
+                docs.append(list(documento))
+
+        yield _Driver()
+
+    impressao = ImpressaoService(uow, auth, abrir_driver=driver_gravador)
+
+    # 1. Comanda TOTEM quitada → cozinha e recibo mostram "TOTEM T-001" em destaque, sem "BALCÃO"
+    criado = comandas.criar_pedido_totem([ItemParaLancar(prod.id, 1)], str(uuid.uuid4()))
+    comandas.fechar_para_conferencia(criado.comanda.id)
+    pagamentos.registrar(criado.comanda.id, FormaPagamento.PIX, Decimal("20.00"))
+    impressao.imprimir_ao_quitar(criado.comanda.id)
+
+    assert len(docs) == 2
+    cozinha_totem, recibo_totem = docs[0], docs[1]
+    assert any(b.texto == "TOTEM T-001" and b.negrito for b in cozinha_totem)
+    assert "BALCÃO" not in "\n".join(b.texto for b in cozinha_totem)
+    assert any("TOTEM T-001" in b.texto for b in recibo_totem)
+    assert any(b.texto == "TOTEM T-001" and b.negrito for b in recibo_totem)
+    assert "BALCÃO" not in "\n".join(b.texto for b in recibo_totem)
+
+    # 2. Comanda de balcão normal → continua com "BALCÃO", sem "TOTEM"
+    docs.clear()
+    normal = comandas.abrir_balcao()
+    comandas.lancar_item(normal.id, prod.id, 1)
+    impressao.imprimir_comanda(normal.id)
+    comandas.fechar_para_conferencia(normal.id)
+    pagamentos.registrar(normal.id, FormaPagamento.PIX, Decimal("20.00"))
+    impressao.imprimir_ao_quitar(normal.id)
+
+    assert len(docs) == 2
+    texto_cozinha_normal = "\n".join(b.texto for b in docs[0])
+    texto_recibo_normal = "\n".join(b.texto for b in docs[1])
+    assert "BALCÃO" in texto_cozinha_normal and "TOTEM" not in texto_cozinha_normal
+    assert "BALCÃO" in texto_recibo_normal and "TOTEM" not in texto_recibo_normal
