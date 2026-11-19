@@ -441,3 +441,71 @@ def test_pedido_totem_concorrencia_em_arquivo_temporario_gera_numeros_distintos(
 
     assert erros == [], f"Erros na concorrência: {erros}"
     assert set(numeros) == {"T-001", "T-002"}
+
+
+def test_pedido_totem_falha_de_impressora_devolve_201_e_enfileira_via_do_cliente(
+    cabecalho_totem, caixa_aberto, produtos, impressora_padrao, uow
+):
+    """T5: falha de papel não derruba pedido (201, impressao.sucesso=False, enfileirado=True)."""
+    import uuid
+    from gestor_comercial.hardware.impressora_escpos import ErroDeImpressao
+    from gestor_comercial.services.impressao_service import ImpressaoService
+
+    p1, *_ = produtos
+
+    @contextmanager
+    def driver_que_falha(_parametros):
+        raise ErroDeImpressao("Impressora sem papel")
+        yield  # pragma: no cover
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        object.__setattr__(
+            contexto,
+            "impressao",
+            ImpressaoService(uow, contexto.auth, abrir_driver=driver_que_falha),
+        )
+        yield contexto
+
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        resposta = cliente.post(
+            "/api/v1/totem/pedidos",
+            headers=cabecalho_totem,
+            json={"chave": str(uuid.uuid4()), "itens": [{"produto_id": p1.id, "quantidade": 1}]},
+        )
+
+    assert resposta.status_code == 201
+    corpo = resposta.json()
+    assert corpo["numero"] == "T-001"
+    assert corpo["impressao"]["sucesso"] is False
+    assert corpo["impressao"]["enfileirado"] is True
+    assert len(uow.fila_impressao.listar_pendentes()) == 1
+
+
+def test_pedido_totem_reenvio_nao_reimprime_via_do_cliente(
+    cabecalho_totem, caixa_aberto, produtos, impressora_padrao, uow
+):
+    """T5: reenvio com a mesma chave devolve 200 e NÃO chama imprimir_via_do_cliente novamente."""
+    import uuid
+    from unittest.mock import MagicMock
+    from gestor_comercial.services.impressao_service import ResultadoImpressao
+
+    p1, *_ = produtos
+    chave = str(uuid.uuid4())
+    vias = MagicMock(return_value=ResultadoImpressao("Balcão", 1, True))
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        contexto.impressao.imprimir_via_do_cliente = vias
+        yield contexto
+
+    corpo = {"chave": chave, "itens": [{"produto_id": p1.id, "quantidade": 1}]}
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        r1 = cliente.post("/api/v1/totem/pedidos", headers=cabecalho_totem, json=corpo)
+        r2 = cliente.post("/api/v1/totem/pedidos", headers=cabecalho_totem, json=corpo)
+
+    assert r1.status_code == 201
+    assert r2.status_code == 200
+    assert vias.call_count == 1

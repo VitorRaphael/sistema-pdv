@@ -63,6 +63,7 @@ from gestor_comercial.hardware.impressora_escpos import abrir_driver as abrir_dr
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services import formatador_cupom as cupom
 from gestor_comercial.services import recibo_formatter as recibo
+from gestor_comercial.services import via_cliente_formatter as via_cliente
 from gestor_comercial.services.auth_service import AuthService
 from gestor_comercial.services.caixa_service import (
     FORMAS_MAQUININHA,
@@ -290,6 +291,44 @@ class ImpressaoService:
         if not itens:
             return []
         return self._imprimir_grupos(comanda, itens, datetime.now(), False, cancelamento=True)
+
+    # ------------------------------------------------------------------
+    # Via do cliente (Totem — Modo A)
+    # ------------------------------------------------------------------
+
+    def imprimir_via_do_cliente(self, comanda_id: int) -> ResultadoImpressao:
+        """Via do cliente com número do pedido do totem, na impressora padrão."""
+        comanda = self._buscar_comanda(comanda_id)
+        itens = [
+            item for item in self.uow.itens.listar_por_comanda(comanda.id) if not item.cancelado
+        ]
+
+        padrao = self.uow.impressoras.buscar_padrao()
+        if padrao is None:
+            return self._sem_impressora_padrao("a via do cliente", len(itens))
+
+        largura, _razao, corpo, destaque = _tamanhos_do_cupom(padrao)
+        config = self.uow.loja_config.obter()
+        nome_loja = getattr(config, "nome_loja", None) if config is not None else None
+        numero = comanda.numero_totem or f"T-{comanda.id:03d}"
+        total = self._comandas.calcular_total(comanda.id)
+        documento = via_cliente.montar_via_cliente(
+            nome_loja=nome_loja,
+            numero=numero,
+            quando=datetime.now(),
+            itens=[
+                via_cliente.ItemViaCliente(
+                    quantidade=item.quantidade,
+                    nome=item.produto.nome,
+                    observacao=item.observacao,
+                )
+                for item in itens
+            ],
+            total=total,
+            largura=largura,
+        )
+        documento = _aplicar_tamanho(documento, corpo, destaque)
+        return self._enviar(padrao, documento, len(itens), f"Via do cliente {numero}")
 
     # ------------------------------------------------------------------
     # Recibo do cliente

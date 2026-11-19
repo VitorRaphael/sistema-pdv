@@ -558,13 +558,19 @@ def criar_pedido_totem(
             impressao=schemas.ResultadoDaImpressao(sucesso=True),
         )
 
+    impressao = _imprimir_sem_levantar(
+        contexto,
+        lambda: [contexto.impressao.imprimir_via_do_cliente(comanda.id)],
+        "O pedido foi registrado, mas a via do cliente não saiu. Anote seu número na tela.",
+        "Falha ao imprimir via do cliente do totem",
+    )
     avisar_sem_quebrar(request.app.state.avisar_pedido, comanda.id)
     response.status_code = 201
     return schemas.PedidoTotemAceito(
         comanda_id=comanda.id,
         numero=comanda.numero_totem or f"T-{comanda.id:03d}",
         total=schemas.reais(total),
-        impressao=schemas.ResultadoDaImpressao(sucesso=True),
+        impressao=impressao,
     )
 
 
