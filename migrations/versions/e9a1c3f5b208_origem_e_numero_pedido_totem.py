@@ -22,16 +22,17 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table("comandas") as batch:
-        batch.add_column(sa.Column("origem", sa.String(length=10), nullable=True))
-        batch.add_column(sa.Column("numero_pedido", sa.Integer(), nullable=True))
-        batch.create_unique_constraint(
-            "uq_comandas_caixa_numero_pedido", ["caixa_id", "numero_pedido"]
-        )
+    op.add_column("comandas", sa.Column("origem", sa.String(length=10), nullable=True))
+    op.add_column("comandas", sa.Column("numero_pedido", sa.Integer(), nullable=True))
+    op.create_index(
+        "uq_comandas_caixa_numero_pedido",
+        "comandas",
+        ["caixa_id", "numero_pedido"],
+        unique=True,
+    )
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("comandas") as batch:
-        batch.drop_constraint("uq_comandas_caixa_numero_pedido", type_="unique")
-        batch.drop_column("numero_pedido")
-        batch.drop_column("origem")
+    op.drop_index("uq_comandas_caixa_numero_pedido", table_name="comandas")
+    op.drop_column("comandas", "numero_pedido")
+    op.drop_column("comandas", "origem")

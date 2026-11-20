@@ -65,8 +65,11 @@ def test_upgrade_adiciona_colunas_e_unique_e_downgrade_remove(banco):
     assert "origem" in colunas and colunas["origem"]["nullable"] is True
     assert "numero_pedido" in colunas and colunas["numero_pedido"]["nullable"] is True
 
-    unicas = inspetor.get_unique_constraints("comandas")
-    assert any(u["column_names"] == ["caixa_id", "numero_pedido"] for u in unicas)
+    indices = inspetor.get_indexes("comandas")
+    assert any(
+        idx["unique"] and idx["column_names"] == ["caixa_id", "numero_pedido"]
+        for idx in indices
+    )
 
     # Múltiplos NULLs no mesmo caixa não colidem
     with engine.begin() as conn:
