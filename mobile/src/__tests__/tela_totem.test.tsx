@@ -3,10 +3,14 @@
  *
  * Cobre a máquina de estados inteira vista pelo cliente:
  * - FECHADO quando saude.caixa_aberto === false;
- * - CARDÁPIO -> REVISÃO exibindo exatamente os valores devolvidos por /totem/previa;
+ * - NOME -> CONSUMO (local/viagem) -> CARDÁPIO (categorias laterais, subcategorias no topo, sacola flutuante);
+ * - REVISÃO exibindo exatamente os valores formatados de /totem/previa (R$ 38,00);
  * - CONFIRMADO com número ("T-017") e "Pague no caixa" (e aviso âmbar sem impressão);
  * - erro de rede ao confirmar reenvia com a MESMA chave UUID;
- * - 409 "Não há caixa aberto" transita imediatamente para FECHADO.
+ * - falha + voltar + editar carrinho gera chave UUID NOVA;
+ * - 409 "Não há caixa aberto" transita imediatamente para FECHADO;
+ * - quiosque ativa ao montar e desativa ao desmontar;
+ * - saída só ocorre após 204 de POST /totem/sair e volta à tela anterior após 20 s de inatividade.
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -55,22 +59,32 @@ const CONEXAO = { url: 'http://192.168.0.12:8000', token: 'tok-totem' };
 
 const SAUDE_ABERTA: Saude = {
   versao_contrato: 1,
-  loja: 'Lanchonete Turing',
+  loja: 'Scooby Lanches',
   pareado: true,
   caixa_aberto: true,
 };
 
 const CARDAPIO: Cardapio = {
   versao_contrato: 1,
-  categorias: [{ id: 1, nome: 'Lanches', subcategorias: [] }],
+  categorias: [
+    {
+      id: 1,
+      nome: 'Lanches',
+      subcategorias: [
+        { id: 101, nome: 'Tradicionais' },
+        { id: 102, nome: 'Artesanais' },
+      ],
+    },
+    { id: 2, nome: 'Bebidas', subcategorias: [] },
+  ],
   produtos: [
     {
       id: 10,
       nome: 'X-Salada',
-      preco: '22.50',
+      preco: '19.00',
       descricao: null,
       categoria_id: 1,
-      subcategoria_id: null,
+      subcategoria_id: 101,
       is_combo: false,
     },
     {
@@ -79,7 +93,7 @@ const CARDAPIO: Cardapio = {
       preco: '9.00',
       descricao: null,
       categoria_id: 1,
-      subcategoria_id: null,
+      subcategoria_id: 102,
       is_combo: false,
     },
   ],
@@ -112,13 +126,27 @@ const ACEITO = (extra: Partial<PedidoTotemAceito> = {}): PedidoTotemAceito => ({
 async function montar(extra = {}) {
   const props = {
     conexao: CONEXAO,
-    lojaInicial: 'Lanchonete Turing',
+    lojaInicial: 'Scooby Lanches',
     aoFalhar: jest.fn(),
     aoSair: jest.fn(),
     ...extra,
   };
   const resultado = await render(<FluxoDoTotem {...props} />);
   return { ...props, unmount: resultado.unmount };
+}
+
+async function irParaCardapio(nome = 'Vitor', tipo: 'Consumir no local' | 'Para levar' = 'Consumir no local') {
+  const campoNome = await screen.findByLabelText('Digite seu nome');
+  await fireEvent.changeText(campoNome, nome);
+  await fireEvent.press(screen.getByLabelText('Continuar'));
+  await fireEvent.press(await screen.findByLabelText(tipo));
+  await screen.findByLabelText('Adicionar X-Salada');
+}
+
+async function abrirSacolaERevisar(qtdEsperada: number) {
+  const rotulo = `Abrir sacola (${qtdEsperada} ${qtdEsperada === 1 ? 'item' : 'itens'})`;
+  await fireEvent.press(screen.getByLabelText(rotulo));
+  await fireEvent.press(await screen.findByLabelText('Revisar pedido'));
 }
 
 beforeEach(() => {
@@ -140,16 +168,23 @@ describe('FluxoDoTotem', () => {
     expect(mockNucleo.cardapio).not.toHaveBeenCalled();
   });
 
-  it('mostra REVISÃO com os textos exatos da prévia e CONFIRMADO com número e Pague no caixa', async () => {
+  it('percorre NOME -> CONSUMO -> CARDÁPIO (com subcategorias e sacola) -> REVISÃO (R$ 38,00) -> CONFIRMADO', async () => {
     await montar();
+    await irParaCardapio('Vitor', 'Para levar');
 
-    const addXSalada = await screen.findByLabelText('Adicionar X-Salada');
+    // Filtra por subcategoria "Tradicionais" no topo
+    await fireEvent.press(screen.getByLabelText('Subcategoria Tradicionais'));
+    expect(screen.getByLabelText('Adicionar X-Salada')).toBeTruthy();
+    expect(screen.queryByLabelText('Adicionar Suco Natural')).toBeNull();
+
+    const addXSalada = screen.getByLabelText('Adicionar X-Salada');
     await fireEvent.press(addXSalada);
     await fireEvent.press(addXSalada);
 
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await abrirSacolaERevisar(2);
 
     expect(await screen.findByText('Revise seu pedido')).toBeTruthy();
+    expect(screen.getByText('Vitor · Para levar')).toBeTruthy();
     expect(screen.getByText('2x X-Salada')).toBeTruthy();
     expect(screen.getByText('Unitário: R$ 19,00')).toBeTruthy();
     expect(screen.getAllByText('R$ 38,00')).toHaveLength(2);
@@ -167,9 +202,10 @@ describe('FluxoDoTotem', () => {
     );
 
     await montar();
+    await irParaCardapio();
 
-    await fireEvent.press(await screen.findByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await abrirSacolaERevisar(1);
     await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
@@ -183,9 +219,10 @@ describe('FluxoDoTotem', () => {
       .mockResolvedValueOnce(ACEITO());
 
     await montar();
+    await irParaCardapio();
 
-    await fireEvent.press(await screen.findByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await abrirSacolaERevisar(1);
     await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
@@ -206,16 +243,17 @@ describe('FluxoDoTotem', () => {
       .mockResolvedValueOnce(ACEITO());
 
     await montar();
+    await irParaCardapio();
 
-    await fireEvent.press(await screen.findByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await abrirSacolaERevisar(1);
     await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Voltar ao cardápio'));
     await fireEvent.press(await screen.findByLabelText('Adicionar Suco Natural'));
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await abrirSacolaERevisar(2);
     await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
@@ -233,9 +271,10 @@ describe('FluxoDoTotem', () => {
     );
 
     await montar();
+    await irParaCardapio();
 
-    await fireEvent.press(await screen.findByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await abrirSacolaERevisar(1);
     await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
 
     await waitFor(() => {
@@ -249,9 +288,10 @@ describe('FluxoDoTotem', () => {
     );
 
     await montar();
+    await irParaCardapio();
 
-    await fireEvent.press(await screen.findByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Revisar pedido'));
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await abrirSacolaERevisar(1);
 
     await waitFor(() => {
       expect(screen.getByText('Totem fechado no momento')).toBeTruthy();
@@ -260,7 +300,7 @@ describe('FluxoDoTotem', () => {
 
   it('ativa o modo quiosque ao montar e desativa ao desmontar', async () => {
     const { unmount } = await montar();
-    await screen.findByLabelText('Adicionar X-Salada');
+    await screen.findByLabelText('Digite seu nome');
 
     expect(mockQuiosque.ativarQuiosque).toHaveBeenCalledTimes(1);
     expect(mockQuiosque.desativarQuiosque).not.toHaveBeenCalled();
@@ -276,7 +316,7 @@ describe('FluxoDoTotem', () => {
       .mockResolvedValueOnce(undefined);
 
     const { aoSair, aoFalhar } = await montar();
-    await screen.findByLabelText('Adicionar X-Salada');
+    await screen.findByLabelText('Digite seu nome');
 
     await fireEvent(screen.getByLabelText('Área administrativa'), 'longPress');
     expect(await screen.findByText('Sair do modo totem')).toBeTruthy();
@@ -286,18 +326,15 @@ describe('FluxoDoTotem', () => {
     await fireEvent.press(screen.getByLabelText('3'));
     await fireEvent.press(screen.getByLabelText('4'));
 
-    // 1ª tentativa: 401 Senha inválida — não sai e não derruba pareamento.
     await fireEvent.press(screen.getByLabelText('Confirmar saída'));
     expect(await screen.findByText('Senha inválida.')).toBeTruthy();
     expect(aoSair).not.toHaveBeenCalled();
     expect(aoFalhar).not.toHaveBeenCalled();
 
-    // 2ª tentativa: erro de rede — não sai.
     await fireEvent.press(screen.getByLabelText('Confirmar saída'));
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
     expect(aoSair).not.toHaveBeenCalled();
 
-    // 3ª tentativa: 204 No Content — só agora sai do modo totem.
     await fireEvent.press(screen.getByLabelText('Confirmar saída'));
     await waitFor(() => {
       expect(aoSair).toHaveBeenCalledTimes(1);
@@ -309,7 +346,7 @@ describe('FluxoDoTotem', () => {
     jest.useFakeTimers();
     try {
       await montar();
-      await screen.findByLabelText('Adicionar X-Salada');
+      await screen.findByLabelText('Digite seu nome');
 
       await fireEvent(screen.getByLabelText('Área administrativa'), 'longPress');
       expect(await screen.findByText('Sair do modo totem')).toBeTruthy();
@@ -318,7 +355,7 @@ describe('FluxoDoTotem', () => {
         jest.advanceTimersByTime(20_000);
       });
 
-      expect(await screen.findByLabelText('Adicionar X-Salada')).toBeTruthy();
+      expect(await screen.findByLabelText('Digite seu nome')).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }

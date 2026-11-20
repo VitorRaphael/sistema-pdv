@@ -133,8 +133,14 @@ export default function App() {
     <SafeAreaProvider>
       {/* O dono usa o tema claro (2026-11-01): a faixa da barra de status
           acompanha o cabeçalho branco dele, e os ícones do sistema ficam escuros. */}
-      <SafeAreaView style={[estilos.raiz, tela.nome === 'dono' && estilos.raizDoDono]}>
-        <StatusBar style="light" hidden={tela.nome === 'totem'} />
+      <SafeAreaView
+        style={[
+          estilos.raiz,
+          tela.nome === 'dono' && estilos.raizDoDono,
+          tela.nome === 'totem' && estilos.raizDoTotem,
+        ]}
+      >
+        <StatusBar style={tela.nome === 'totem' ? 'dark' : 'light'} hidden={tela.nome === 'totem'} />
         {tela.nome === 'abrindo' ? (
           <View style={estilos.centro}>
             <ActivityIndicator color={cores.acento} size="large" />
@@ -310,6 +316,7 @@ export default function App() {
 const estilos = StyleSheet.create({
   raiz: { flex: 1, backgroundColor: cores.fundo },
   raizDoDono: { backgroundColor: coresDoDono.superficie },
+  raizDoTotem: { backgroundColor: '#F7F8FA' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 12 },
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 16, textAlign: 'center', lineHeight: 22 },

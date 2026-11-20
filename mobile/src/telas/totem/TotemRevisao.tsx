@@ -1,10 +1,12 @@
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../../cores';
 import { PreviaTotem } from '../../contrato';
 import { formatarReais } from '../../totem/formato';
+import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
 
 type Props = {
+  nomeCliente: string;
+  tipoConsumo: TipoConsumoTotem;
   previa: PreviaTotem;
   enviando: boolean;
   erro: string | null;
@@ -15,6 +17,8 @@ type Props = {
 };
 
 export function TotemRevisao({
+  nomeCliente,
+  tipoConsumo,
   previa,
   enviando,
   erro,
@@ -23,6 +27,8 @@ export function TotemRevisao({
   aoInteragir,
   aoPedirSaida,
 }: Props) {
+  const rotuloConsumo = tipoConsumo === 'LOCAL' ? 'Consumir no local' : 'Para levar';
+
   return (
     <View style={estilos.tela} onTouchStart={aoInteragir}>
       <Pressable
@@ -32,7 +38,14 @@ export function TotemRevisao({
         style={estilos.cantoSecreto}
       />
 
-      <Text style={estilos.titulo}>Revise seu pedido</Text>
+      <View style={estilos.cabecalho}>
+        <Text style={estilos.titulo}>Revise seu pedido</Text>
+        <View style={estilos.seloCliente}>
+          <Text style={estilos.textoSelo}>
+            {nomeCliente} · {rotuloConsumo}
+          </Text>
+        </View>
+      </View>
 
       <ScrollView style={estilos.lista} contentContainerStyle={estilos.listaConteudo}>
         {previa.linhas.map((linha, indice) => (
@@ -55,7 +68,11 @@ export function TotemRevisao({
           <Text style={estilos.valorTotal}>{formatarReais(previa.total)}</Text>
         </View>
 
-        {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+        {erro ? (
+          <View style={estilos.bannerErro}>
+            <Text style={estilos.erro}>{erro}</Text>
+          </View>
+        ) : null}
 
         <View style={estilos.acoes}>
           <Pressable
@@ -68,7 +85,7 @@ export function TotemRevisao({
             }}
             style={[estilos.botaoSecundario, enviando && estilos.desligado]}
           >
-            <Text style={estilos.textoSecundario}>Voltar ao cardápio</Text>
+            <Text style={estilos.textoSecundario}>← Voltar ao cardápio</Text>
           </Pressable>
 
           <Pressable
@@ -82,7 +99,7 @@ export function TotemRevisao({
             style={[estilos.botaoConfirmar, enviando && estilos.desligado]}
           >
             {enviando ? (
-              <ActivityIndicator color="#111111" size="large" />
+              <ActivityIndicator color="#FFFFFF" size="large" />
             ) : (
               <Text style={estilos.textoConfirmar}>
                 {erro ? 'Tentar novamente' : 'Confirmar pedido'}
@@ -96,58 +113,80 @@ export function TotemRevisao({
 }
 
 const estilos = StyleSheet.create({
-  tela: { flex: 1, backgroundColor: cores.fundo, padding: 24, gap: 16 },
-  cantoSecreto: { position: 'absolute', top: 0, left: 0, width: 80, height: 80 },
-  titulo: { color: cores.texto, fontSize: 32, fontWeight: '900', textAlign: 'center' },
+  tela: { flex: 1, backgroundColor: temaTotem.fundo, padding: 28, gap: 18 },
+  cantoSecreto: { position: 'absolute', top: 0, left: 0, width: 96, height: 96 },
+  cabecalho: { alignItems: 'center', gap: 10 },
+  titulo: { color: temaTotem.texto, fontSize: 34, fontWeight: '900', textAlign: 'center' },
+  seloCliente: {
+    backgroundColor: temaTotem.azulSuave,
+    borderColor: temaTotem.azul,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  textoSelo: { color: temaTotem.azul, fontSize: 16, fontWeight: '800' },
   lista: { flex: 1 },
   listaConteudo: { gap: 12, maxWidth: 820, width: '100%', alignSelf: 'center' },
   linha: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: cores.superficie,
-    borderRadius: 14,
-    padding: 16,
+    backgroundColor: temaTotem.superficie,
+    borderRadius: 18,
+    padding: 18,
     borderWidth: 1,
-    borderColor: cores.borda,
+    borderColor: temaTotem.borda,
   },
   info: { flex: 1, gap: 4 },
-  nome: { color: cores.texto, fontSize: 22, fontWeight: '800' },
-  unitario: { color: cores.textoFraco, fontSize: 16 },
-  obs: { color: cores.acento, fontSize: 16, fontWeight: '600' },
-  subtotal: { color: cores.texto, fontSize: 22, fontWeight: '900' },
-  rodape: { maxWidth: 820, width: '100%', alignSelf: 'center', gap: 14 },
+  nome: { color: temaTotem.texto, fontSize: 22, fontWeight: '800' },
+  unitario: { color: temaTotem.textoSecundario, fontSize: 16 },
+  obs: { color: temaTotem.laranja, fontSize: 16, fontWeight: '700' },
+  subtotal: { color: temaTotem.roxoEscuro, fontSize: 22, fontWeight: '900' },
+  rodape: {
+    maxWidth: 820,
+    width: '100%',
+    alignSelf: 'center',
+    gap: 14,
+    backgroundColor: temaTotem.superficie,
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
+  },
   linhaTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderColor: cores.borda,
   },
-  rotuloTotal: { color: cores.texto, fontSize: 26, fontWeight: '900' },
-  valorTotal: { color: cores.acento, fontSize: 34, fontWeight: '900' },
-  erro: { color: cores.perigo, fontSize: 18, fontWeight: '700', textAlign: 'center' },
+  rotuloTotal: { color: temaTotem.texto, fontSize: 26, fontWeight: '900' },
+  valorTotal: { color: temaTotem.roxo, fontSize: 36, fontWeight: '900' },
+  bannerErro: {
+    backgroundColor: temaTotem.perigoSuave,
+    borderColor: temaTotem.perigo,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+  },
+  erro: { color: temaTotem.perigo, fontSize: 17, fontWeight: '700', textAlign: 'center' },
   acoes: { flexDirection: 'row', gap: 16 },
   botaoSecundario: {
     flex: 1,
     minHeight: 68,
-    borderRadius: 14,
-    backgroundColor: cores.superficie,
-    borderWidth: 1,
-    borderColor: cores.borda,
+    borderRadius: 16,
+    backgroundColor: temaTotem.superficieSuave,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  textoSecundario: { color: cores.texto, fontSize: 20, fontWeight: '800' },
+  textoSecundario: { color: temaTotem.texto, fontSize: 20, fontWeight: '800' },
   botaoConfirmar: {
     flex: 2,
     minHeight: 68,
-    borderRadius: 14,
-    backgroundColor: cores.acento,
+    borderRadius: 16,
+    backgroundColor: temaTotem.roxo,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  textoConfirmar: { color: '#111111', fontSize: 24, fontWeight: '900' },
+  textoConfirmar: { color: '#FFFFFF', fontSize: 24, fontWeight: '900' },
   desligado: { opacity: 0.45 },
 });

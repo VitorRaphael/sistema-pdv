@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../../cores';
 import { Cardapio, PedidoTotemAceito, PreviaTotem } from '../../contrato';
 import { Conexao, FalhaDoNucleo } from '../../nucleo';
 import {
@@ -29,9 +28,12 @@ import {
   criarRelogioDeInatividade,
 } from '../../totem/inatividade';
 import { ativarQuiosque, desativarQuiosque } from '../../totem/quiosque';
+import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
 import { TotemCardapio } from './TotemCardapio';
 import { TotemConfirmado } from './TotemConfirmado';
+import { TotemConsumo } from './TotemConsumo';
 import { TotemFechado } from './TotemFechado';
+import { TotemNome } from './TotemNome';
 import { TotemRevisao } from './TotemRevisao';
 import { TotemSaida } from './TotemSaida';
 
@@ -45,6 +47,8 @@ type Props = {
 type EstadoBase =
   | { nome: 'carregando' }
   | { nome: 'fechado' }
+  | { nome: 'nome' }
+  | { nome: 'consumo' }
   | { nome: 'cardapio' }
   | { nome: 'revisao'; previa: PreviaTotem }
   | { nome: 'enviando'; previa: PreviaTotem }
@@ -65,6 +69,8 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   const [estado, setEstado] = useState<Estado>({ nome: 'carregando' });
   const [menu, setMenu] = useState<Cardapio | null>(null);
   const [fotos, setFotos] = useState<Record<string, string>>({});
+  const [nomeCliente, setNomeCliente] = useState('');
+  const [tipoConsumo, setTipoConsumo] = useState<TipoConsumoTotem>('LOCAL');
   const [carrinho, setCarrinho] = useState<ItemDoCarrinho[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [carregandoPrevia, setCarregandoPrevia] = useState(false);
@@ -75,10 +81,12 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   const fotosCarregadasRef = useRef(false);
 
   const voltarAoInicio = useCallback(() => {
+    setNomeCliente('');
+    setTipoConsumo('LOCAL');
     setCarrinho(limparCarrinho());
     setErro(null);
     envioRef.current.novoPedido();
-    setEstado({ nome: 'cardapio' });
+    setEstado({ nome: 'nome' });
   }, []);
 
   const carregarCardapio = useCallback(async () => {
@@ -93,7 +101,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
             // Fotos são enfeite: falha não impede o totem de vender.
           });
       }
-      setEstado({ nome: 'cardapio' });
+      setEstado({ nome: 'nome' });
     } catch (falha) {
       if (falha instanceof FalhaDoNucleo && (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO')) {
         aoFalhar(falha);
@@ -156,11 +164,11 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     return () => clearInterval(timer);
   }, [estado.nome, conexao.url, carregarCardapio]);
 
-  // Relógio de inatividade: 90 s em cardápio/revisão, 20 s em confirmado e saída.
+  // Relógio de inatividade: 90 s em consumo/cardápio/revisão, 20 s em confirmado e saída.
   const relogioRef = useRef<ReturnType<typeof criarRelogioDeInatividade> | null>(null);
   useEffect(() => {
     relogioRef.current?.parar();
-    if (estado.nome === 'cardapio' || estado.nome === 'revisao') {
+    if (estado.nome === 'consumo' || estado.nome === 'cardapio' || estado.nome === 'revisao') {
       const relogio = criarRelogioDeInatividade(INATIVIDADE_CARDAPIO_MS, voltarAoInicio);
       relogioRef.current = relogio;
       relogio.reiniciar();
@@ -268,7 +276,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   if (estado.nome === 'carregando') {
     return (
       <View style={estilos.centro}>
-        <ActivityIndicator color={cores.acento} size="large" />
+        <ActivityIndicator color={temaTotem.roxo} size="large" />
         <Text style={estilos.carregando}>Abrindo totem...</Text>
       </View>
     );
@@ -293,9 +301,41 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     );
   }
 
+  if (estado.nome === 'nome') {
+    return (
+      <TotemNome
+        loja={loja}
+        nomeInicial={nomeCliente}
+        aoAvancar={(nome) => {
+          setNomeCliente(nome);
+          setEstado({ nome: 'consumo' });
+        }}
+        aoPedirSaida={() => abrirSaida(estado)}
+      />
+    );
+  }
+
+  if (estado.nome === 'consumo') {
+    return (
+      <TotemConsumo
+        loja={loja}
+        nomeCliente={nomeCliente}
+        aoEscolher={(tipo) => {
+          setTipoConsumo(tipo);
+          setEstado({ nome: 'cardapio' });
+        }}
+        aoVoltar={() => setEstado({ nome: 'nome' })}
+        aoInteragir={registrarInteracao}
+        aoPedirSaida={() => abrirSaida(estado)}
+      />
+    );
+  }
+
   if (estado.nome === 'confirmado') {
     return (
       <TotemConfirmado
+        nomeCliente={nomeCliente}
+        tipoConsumo={tipoConsumo}
         aceito={estado.aceito}
         aoNovoPedido={voltarAoInicio}
         aoPedirSaida={() => abrirSaida(estado)}
@@ -306,6 +346,8 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   if (estado.nome === 'revisao' || estado.nome === 'enviando') {
     return (
       <TotemRevisao
+        nomeCliente={nomeCliente}
+        tipoConsumo={tipoConsumo}
         previa={estado.previa}
         enviando={estado.nome === 'enviando'}
         erro={erro}
@@ -327,6 +369,8 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   return (
     <TotemCardapio
       loja={loja}
+      nomeCliente={nomeCliente}
+      tipoConsumo={tipoConsumo}
       cardapio={menu}
       fotos={fotos}
       carrinho={carrinho}
@@ -361,10 +405,10 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
 const estilos = StyleSheet.create({
   centro: {
     flex: 1,
-    backgroundColor: cores.fundo,
+    backgroundColor: temaTotem.fundo,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
   },
-  carregando: { color: cores.textoFraco, fontSize: 20 },
+  carregando: { color: temaTotem.textoSecundario, fontSize: 20, fontWeight: '700' },
 });

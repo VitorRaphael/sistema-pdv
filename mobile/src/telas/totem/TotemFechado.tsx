@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { cores } from '../../cores';
+import { temaTotem } from '../../totem/tema';
 
 type Props = {
   loja: string;
@@ -16,11 +16,15 @@ export function TotemFechado({ loja, aoPedirSaida }: Props) {
         onLongPress={aoPedirSaida}
         style={estilos.cantoSecreto}
       />
-      <Text style={estilos.loja}>{loja}</Text>
-      <Text style={estilos.titulo}>Totem fechado no momento</Text>
-      <Text style={estilos.subtitulo}>
-        Aguardando a abertura do caixa. Assim que o atendimento começar, o cardápio aparecerá aqui.
-      </Text>
+      <View style={estilos.cartao}>
+        <View style={estilos.selo}>
+          <Text style={estilos.loja}>{loja}</Text>
+        </View>
+        <Text style={estilos.titulo}>Totem fechado no momento</Text>
+        <Text style={estilos.subtitulo}>
+          Aguardando a abertura do caixa. Assim que o atendimento começar, o cardápio aparecerá aqui.
+        </Text>
+      </View>
     </View>
   );
 }
@@ -28,37 +32,54 @@ export function TotemFechado({ loja, aoPedirSaida }: Props) {
 const estilos = StyleSheet.create({
   tela: {
     flex: 1,
-    backgroundColor: cores.fundo,
+    backgroundColor: temaTotem.fundo,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 40,
-    gap: 16,
   },
   cantoSecreto: {
     position: 'absolute',
     top: 0,
     left: 0,
-    width: 80,
-    height: 80,
+    width: 96,
+    height: 96,
+  },
+  cartao: {
+    width: '100%',
+    maxWidth: 680,
+    backgroundColor: temaTotem.superficie,
+    borderRadius: 28,
+    padding: 40,
+    alignItems: 'center',
+    gap: 18,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
+  },
+  selo: {
+    backgroundColor: temaTotem.laranjaSuave,
+    borderColor: temaTotem.laranja,
+    borderWidth: 1.5,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   loja: {
-    color: cores.acento,
-    fontSize: 22,
-    fontWeight: '800',
+    color: temaTotem.roxoEscuro,
+    fontSize: 20,
+    fontWeight: '900',
     letterSpacing: 1,
     textTransform: 'uppercase',
   },
   titulo: {
-    color: cores.texto,
-    fontSize: 38,
+    color: temaTotem.texto,
+    fontSize: 36,
     fontWeight: '900',
     textAlign: 'center',
   },
   subtitulo: {
-    color: cores.textoFraco,
+    color: temaTotem.textoSecundario,
     fontSize: 20,
     textAlign: 'center',
-    maxWidth: 640,
     lineHeight: 28,
   },
 });
