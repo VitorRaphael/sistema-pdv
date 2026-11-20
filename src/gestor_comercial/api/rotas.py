@@ -547,6 +547,8 @@ def criar_pedido_totem(
             for item in pedido.itens
         ],
         pedido.chave,
+        nome_cliente=pedido.nome_cliente,
+        tipo_consumo=pedido.tipo_consumo,
     )
     comanda = criado.comanda
     total = contexto.comandas.calcular_total(comanda.id)

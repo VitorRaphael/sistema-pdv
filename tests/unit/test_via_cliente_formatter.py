@@ -102,19 +102,39 @@ def test_cupom_cozinha_e_recibo_mostram_totem_em_destaque_sem_alterar_balcao_nor
 
     impressao = ImpressaoService(uow, auth, abrir_driver=driver_gravador)
 
-    # 1. Comanda TOTEM quitada → cozinha e recibo mostram "TOTEM T-001" em destaque, sem "BALCÃO"
-    criado = comandas.criar_pedido_totem([ItemParaLancar(prod.id, 1)], str(uuid.uuid4()))
+    # 1. Comanda TOTEM quitada → cozinha e recibo mostram "TOTEM T-001" em destaque uma única vez,
+    # sem "BALCÃO", com nome do cliente e tipo de consumo.
+    criado = comandas.criar_pedido_totem(
+        [ItemParaLancar(prod.id, 1)],
+        str(uuid.uuid4()),
+        nome_cliente="Vitor",
+        tipo_consumo="VIAGEM",
+    )
+    impressao.imprimir_via_do_cliente(criado.comanda.id)
+    via_cliente_doc = docs.pop()
+    texto_via = "\n".join(b.texto for b in via_cliente_doc)
+    assert "Cliente: Vitor" in texto_via
+    assert "PARA LEVAR" in texto_via
+
     comandas.fechar_para_conferencia(criado.comanda.id)
     pagamentos.registrar(criado.comanda.id, FormaPagamento.PIX, Decimal("20.00"))
     impressao.imprimir_ao_quitar(criado.comanda.id)
 
     assert len(docs) == 2
     cozinha_totem, recibo_totem = docs[0], docs[1]
+    texto_cozinha = "\n".join(b.texto for b in cozinha_totem)
+    texto_recibo = "\n".join(b.texto for b in recibo_totem)
     assert any(b.texto == "TOTEM T-001" and b.negrito for b in cozinha_totem)
-    assert "BALCÃO" not in "\n".join(b.texto for b in cozinha_totem)
-    assert any("TOTEM T-001" in b.texto for b in recibo_totem)
+    assert texto_cozinha.count("TOTEM T-001") == 1
+    assert "Cliente: Vitor" in texto_cozinha
+    assert "PARA LEVAR" in texto_cozinha
+    assert "BALCÃO" not in texto_cozinha
+
     assert any(b.texto == "TOTEM T-001" and b.negrito for b in recibo_totem)
-    assert "BALCÃO" not in "\n".join(b.texto for b in recibo_totem)
+    assert texto_recibo.count("TOTEM T-001") == 1
+    assert "Cliente: Vitor" in texto_recibo
+    assert "PARA LEVAR" in texto_recibo
+    assert "BALCÃO" not in texto_recibo
 
     # 2. Comanda de balcão normal → continua com "BALCÃO", sem "TOTEM"
     docs.clear()

@@ -97,11 +97,17 @@ Corpo:
 ```json
 {
   "chave": "550e8400-e29b-41d4-a716-446655440000",
+  "nome_cliente": "Vitor",
+  "tipo_consumo": "VIAGEM",
   "itens": [
     {"produto_id": 88, "quantidade": 2, "observacao": "sem cebola"}
   ]
 }
 ```
+
+Campos opcionais no corpo:
+- `nome_cliente`: string até 40 caracteres (impresso na via do cliente, cozinha e recibo quando informado).
+- `tipo_consumo`: `"LOCAL"` (`"CONSUMIR NO LOCAL"`) ou `"VIAGEM"` (`"PARA LEVAR"`), impresso nos cupons do pedido quando informado.
 
 Resposta **201** (criação):
 

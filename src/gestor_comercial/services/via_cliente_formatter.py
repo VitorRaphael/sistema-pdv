@@ -19,6 +19,18 @@ from gestor_comercial.services.dinheiro import dinheiro
 INSTRUCAO_PAGAMENTO = "PAGUE NO CAIXA"
 AVISO_NAO_FISCAL = "COMPROVANTE SEM VALOR FISCAL"
 
+_ROTULOS_CONSUMO = {
+    "LOCAL": "CONSUMIR NO LOCAL",
+    "VIAGEM": "PARA LEVAR",
+}
+
+
+def rotulo_tipo_consumo(tipo_consumo: str | None) -> str | None:
+    """Traduz `'LOCAL'`/`'VIAGEM'` para o rótulo impresso nos cupons."""
+    if not tipo_consumo:
+        return None
+    return _ROTULOS_CONSUMO.get(tipo_consumo.upper())
+
 
 @dataclass(frozen=True, slots=True)
 class ItemViaCliente:
@@ -37,6 +49,8 @@ def montar_via_cliente(
     itens: Sequence[ItemViaCliente],
     total: Decimal,
     largura: int,
+    nome_cliente: str | None = None,
+    tipo_consumo: str | None = None,
 ) -> Documento:
     """Monta o cupom da via do cliente com destaque no número do pedido."""
     documento: Documento = []
@@ -48,6 +62,13 @@ def montar_via_cliente(
 
     documento.append(BlocoTexto("PEDIDO", negrito=True, centralizado=True, ampliado=True))
     documento.append(BlocoTexto(numero, negrito=True, centralizado=True, ampliado=True))
+    consumo = rotulo_tipo_consumo(tipo_consumo)
+    if consumo:
+        documento.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+    cliente = (nome_cliente or "").strip()
+    if cliente:
+        for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+            documento.append(BlocoTexto(linha, negrito=True, centralizado=True))
     documento.append(BlocoTexto(cupom.data_hora(quando)))
     documento.append(BlocoTexto(cupom.separador(largura)))
 

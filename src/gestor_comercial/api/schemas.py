@@ -311,6 +311,8 @@ class PreviaTotem(RespostaBase):
 class PedidoTotem(BaseModel):
     chave: str
     itens: list[ItemDoTotem] = Field(min_length=1, max_length=30)
+    nome_cliente: str | None = Field(default=None, max_length=40)
+    tipo_consumo: Literal["LOCAL", "VIAGEM"] | None = None
 
     @field_validator("chave")
     @classmethod

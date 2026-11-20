@@ -581,7 +581,12 @@ class ComandaService:
         return Previa(linhas=tuple(linhas), total=total)
 
     def criar_pedido_totem(
-        self, itens: Sequence[ItemParaLancar], chave: str
+        self,
+        itens: Sequence[ItemParaLancar],
+        chave: str,
+        *,
+        nome_cliente: str | None = None,
+        tipo_consumo: str | None = None,
     ) -> PedidoTotemCriado:
         """Cria um pedido do totem numa única transação, com número por turno e idempotência.
 
@@ -593,6 +598,11 @@ class ComandaService:
         existente = self.uow.idempotencia.buscar_por_chave(chave)
         if existente is not None:
             return self._pedido_totem_existente(existente)
+
+        nome_limpo = self._limpar_texto(nome_cliente)
+        if nome_limpo is not None:
+            nome_limpo = nome_limpo[:40]
+        consumo_limpo = tipo_consumo if tipo_consumo in ("LOCAL", "VIAGEM") else None
 
         for _tentativa in range(3):
             try:
@@ -611,6 +621,8 @@ class ComandaService:
                     caixa_id=caixa.id,
                     origem="TOTEM",
                     numero_pedido=numero_pedido,
+                    nome_cliente=nome_limpo,
+                    tipo_consumo=consumo_limpo,
                 )
                 self.uow.comandas.salvar(comanda)
                 self._lancar_itens_sem_commit(comanda, itens)

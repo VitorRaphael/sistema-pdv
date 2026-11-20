@@ -194,6 +194,13 @@ describe('FluxoDoTotem', () => {
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(screen.getByText('Pague no caixa')).toBeTruthy();
     expect(screen.getByText('Total: R$ 38,00')).toBeTruthy();
+    expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledWith(
+      CONEXAO,
+      expect.objectContaining({
+        nome_cliente: 'Vitor',
+        tipo_consumo: 'VIAGEM',
+      }),
+    );
   });
 
   it('mostra aviso âmbar em CONFIRMADO quando a via do cliente não imprimiu', async () => {

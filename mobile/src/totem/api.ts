@@ -27,8 +27,14 @@ export function criarPedido(
   conexao: Conexao,
   chave: string,
   itens: ItemDoPedido[],
+  extra?: { nome_cliente?: string; tipo_consumo?: 'LOCAL' | 'VIAGEM' },
 ): Promise<PedidoTotemAceito> {
-  return criarPedidoTotem(conexao, { chave, itens });
+  return criarPedidoTotem(conexao, {
+    chave,
+    itens,
+    ...(extra?.nome_cliente ? { nome_cliente: extra.nome_cliente } : {}),
+    ...(extra?.tipo_consumo ? { tipo_consumo: extra.tipo_consumo } : {}),
+  });
 }
 
 export function sair(conexao: Conexao, senha: string): Promise<void> {

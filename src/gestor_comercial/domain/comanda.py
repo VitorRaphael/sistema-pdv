@@ -36,6 +36,8 @@ class Comanda(Base):
     caixa_id: Mapped[int] = mapped_column(ForeignKey("caixas.id"), nullable=False, index=True)
     origem: Mapped[str | None] = mapped_column(String(10), nullable=True)
     numero_pedido: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    nome_cliente: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    tipo_consumo: Mapped[str | None] = mapped_column(String(10), nullable=True)
 
     @property
     def numero_totem(self) -> str | None:

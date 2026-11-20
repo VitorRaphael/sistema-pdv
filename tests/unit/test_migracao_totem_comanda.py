@@ -109,3 +109,19 @@ def test_upgrade_adiciona_colunas_e_unique_e_downgrade_remove(banco):
     colunas_depois = {c["name"] for c in sa.inspect(engine).get_columns("comandas")}
     assert "origem" not in colunas_depois
     assert "numero_pedido" not in colunas_depois
+
+
+def test_upgrade_e_downgrade_nome_cliente_e_tipo_consumo(banco):
+    """Migração f3c8d2a1b904 adiciona nome_cliente e tipo_consumo sem rebuild e reverte limpo."""
+    from alembic import command
+
+    config, engine = banco
+    command.upgrade(config, "f3c8d2a1b904")
+    colunas = {c["name"]: c for c in sa.inspect(engine).get_columns("comandas")}
+    assert "nome_cliente" in colunas and colunas["nome_cliente"]["nullable"] is True
+    assert "tipo_consumo" in colunas and colunas["tipo_consumo"]["nullable"] is True
+
+    command.downgrade(config, REVISAO)
+    colunas_depois = {c["name"] for c in sa.inspect(engine).get_columns("comandas")}
+    assert "nome_cliente" not in colunas_depois
+    assert "tipo_consumo" not in colunas_depois

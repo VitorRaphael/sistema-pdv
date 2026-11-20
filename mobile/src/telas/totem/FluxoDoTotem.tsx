@@ -226,7 +226,10 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     setEstado({ nome: 'enviando', previa: previaAtual });
     const chave = envioRef.current.chaveDaTentativa();
     try {
-      const aceito = await criarPedido(conexao, chave, paraItensDoPedido(carrinho));
+      const aceito = await criarPedido(conexao, chave, paraItensDoPedido(carrinho), {
+        nome_cliente: nomeCliente || undefined,
+        tipo_consumo: tipoConsumo,
+      });
       envioRef.current.novoPedido();
       setCarrinho(limparCarrinho());
       setEstado({ nome: 'confirmado', aceito });

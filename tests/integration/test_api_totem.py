@@ -743,3 +743,27 @@ def test_totem_sair_bloqueia_apos_5_erros_e_libera_apos_5_minutos(api, cabecalho
         headers=cabecalho_totem,
     )
     assert resp_ok.status_code == 204
+
+
+def test_pedido_totem_persiste_nome_cliente_e_tipo_consumo(
+    api, cabecalho_totem, caixa_aberto, produtos, uow
+):
+    """POST /totem/pedidos aceita nome_cliente e tipo_consumo opcionais e grava na comanda."""
+    import uuid
+
+    p1 = produtos[0]
+    resp = api.post(
+        "/api/v1/totem/pedidos",
+        json={
+            "chave": str(uuid.uuid4()),
+            "nome_cliente": "Vitor",
+            "tipo_consumo": "VIAGEM",
+            "itens": [{"produto_id": p1.id, "quantidade": 1}],
+        },
+        headers=cabecalho_totem,
+    )
+    assert resp.status_code == 201
+    comanda = uow.comandas.buscar_por_id(resp.json()["comanda_id"])
+    assert comanda is not None
+    assert comanda.nome_cliente == "Vitor"
+    assert comanda.tipo_consumo == "VIAGEM"

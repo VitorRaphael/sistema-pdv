@@ -234,6 +234,8 @@ export type PreviaTotem = {
 export type PedidoTotem = {
   chave: string;
   itens: ItemDoPedido[];
+  nome_cliente?: string;
+  tipo_consumo?: 'LOCAL' | 'VIAGEM';
 };
 
 export type PedidoTotemAceito = {

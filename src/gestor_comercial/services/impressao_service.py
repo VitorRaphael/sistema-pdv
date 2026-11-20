@@ -330,6 +330,8 @@ class ImpressaoService:
             ],
             total=total,
             largura=largura,
+            nome_cliente=comanda.nome_cliente,
+            tipo_consumo=comanda.tipo_consumo,
         )
         documento = _aplicar_tamanho(documento, corpo, destaque)
         return self._enviar(padrao, documento, len(itens), f"Via do cliente {numero}")
@@ -865,6 +867,13 @@ class ImpressaoService:
                     ampliado=True,
                 )
             )
+            consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
+            if consumo:
+                documento.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+            cliente = (comanda.nome_cliente or "").strip()
+            if cliente:
+                for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+                    documento.append(BlocoTexto(linha, negrito=True))
         if segunda_via:
             documento.append(BlocoTexto("2ª VIA", negrito=True, centralizado=True))
 
@@ -872,14 +881,17 @@ class ImpressaoService:
         # texto livre e `funcionarios.nome` aceita 120 caracteres, então numa
         # bobina de 32 colunas o par não cabe — e é o NOME que a impressora
         # cortaria. Não cabendo, cada um desce para a linha dele.
-        documento.extend(
-            BlocoTexto(linha)
-            for linha in cupom.duas_colunas_ou_empilhado(
-                self._destino_rotulado(comanda),
-                f"Atendente: {self._nome_do_atendente(comanda)}",
-                largura,
+        if comanda.origem == "TOTEM":
+            documento.append(BlocoTexto(f"Atendente: {self._nome_do_atendente(comanda)}"))
+        else:
+            documento.extend(
+                BlocoTexto(linha)
+                for linha in cupom.duas_colunas_ou_empilhado(
+                    self._destino_rotulado(comanda),
+                    f"Atendente: {self._nome_do_atendente(comanda)}",
+                    largura,
+                )
             )
-        )
         # Empilha em vez de cortar: numa bobina de 32 colunas o rótulo inteiro
         # mais a data não cabem, e `duas_colunas` cortaria a palavra no meio
         # ("Marco de impress"). Uma linha a mais custa menos que um rótulo
@@ -1000,25 +1012,37 @@ class ImpressaoService:
                 BlocoTexto(cupom.linha_de_valor("A RECEBER", restante, largura), negrito=True)
             )
 
+        local_rodape = (
+            via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo) or "Autoatendimento"
+            if comanda.origem == "TOTEM"
+            else self._destino_da_comanda(comanda)
+        )
         documento.extend(
             recibo.rodape(
                 self._nome_do_atendente(comanda),
-                self._destino_da_comanda(comanda),
+                local_rodape,
                 recibo.permanencia(comanda.aberta_em, comanda.fechada_em or agora),
                 largura,
                 despedida="Obrigado e volte sempre!",
             )
         )
         if comanda.origem == "TOTEM":
-            documento.insert(
-                0,
+            cabecalho_totem: Documento = [
                 BlocoTexto(
                     self._destino_da_comanda(comanda),
                     negrito=True,
                     centralizado=True,
                     ampliado=True,
-                ),
-            )
+                )
+            ]
+            consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
+            if consumo:
+                cabecalho_totem.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+            cliente = (comanda.nome_cliente or "").strip()
+            if cliente:
+                for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+                    cabecalho_totem.append(BlocoTexto(linha, negrito=True, centralizado=True))
+            documento = cabecalho_totem + documento
         return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_pre_conta(
@@ -1060,25 +1084,37 @@ class ImpressaoService:
                 "TOTAL A PAGAR", total_a_pagar, largura, escala, preenchimento="."
             )
         )
+        local_rodape = (
+            via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo) or "Autoatendimento"
+            if comanda.origem == "TOTEM"
+            else self._destino_da_comanda(comanda)
+        )
         documento.extend(
             recibo.rodape(
                 self._nome_do_atendente(comanda),
-                self._destino_da_comanda(comanda),
+                local_rodape,
                 recibo.permanencia(comanda.aberta_em, comanda.em_conferencia_em or agora),
                 largura,
                 despedida="Pague na mesa ou no caixa",
             )
         )
         if comanda.origem == "TOTEM":
-            documento.insert(
-                0,
+            cabecalho_totem = [
                 BlocoTexto(
                     self._destino_da_comanda(comanda),
                     negrito=True,
                     centralizado=True,
                     ampliado=True,
-                ),
-            )
+                )
+            ]
+            consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
+            if consumo:
+                cabecalho_totem.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+            cliente = (comanda.nome_cliente or "").strip()
+            if cliente:
+                for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+                    cabecalho_totem.append(BlocoTexto(linha, negrito=True, centralizado=True))
+            documento = cabecalho_totem + documento
         return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_fechamento(
