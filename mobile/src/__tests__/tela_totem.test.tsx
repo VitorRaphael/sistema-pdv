@@ -367,4 +367,34 @@ describe('FluxoDoTotem', () => {
       jest.useRealTimers();
     }
   });
+
+  it('limpa o campo nome após 90 s sem toque na tela nome e reinicia o relógio ao digitar', async () => {
+    jest.useFakeTimers();
+    try {
+      await montar();
+      const campoNome = await screen.findByLabelText('Digite seu nome');
+
+      await fireEvent.changeText(campoNome, 'João');
+      expect(screen.getByLabelText('Digite seu nome').props.value).toBe('João');
+
+      // Digitar outra letra antes de 90 s reinicia o relógio
+      await act(async () => {
+        jest.advanceTimersByTime(50_000);
+      });
+      await fireEvent.changeText(screen.getByLabelText('Digite seu nome'), 'João Pedro');
+
+      await act(async () => {
+        jest.advanceTimersByTime(50_000);
+      });
+      expect(screen.getByLabelText('Digite seu nome').props.value).toBe('João Pedro');
+
+      // 90 s completos sem toque desde a última interação -> volta ao início e esvazia o campo
+      await act(async () => {
+        jest.advanceTimersByTime(40_000);
+      });
+      expect(screen.getByLabelText('Digite seu nome').props.value).toBe('');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

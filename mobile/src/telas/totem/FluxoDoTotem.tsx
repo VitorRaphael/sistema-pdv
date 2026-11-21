@@ -76,6 +76,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   const [carregandoPrevia, setCarregandoPrevia] = useState(false);
   const [verificandoSaida, setVerificandoSaida] = useState(false);
   const [erroSaida, setErroSaida] = useState<string | null>(null);
+  const [sessao, setSessao] = useState(0);
 
   const envioRef = useRef(criarEnvioDoTotem());
   const fotosCarregadasRef = useRef(false);
@@ -86,6 +87,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     setCarrinho(limparCarrinho());
     setErro(null);
     envioRef.current.novoPedido();
+    setSessao((n) => n + 1);
     setEstado({ nome: 'nome' });
   }, []);
 
@@ -164,11 +166,16 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     return () => clearInterval(timer);
   }, [estado.nome, conexao.url, carregarCardapio]);
 
-  // Relógio de inatividade: 90 s em consumo/cardápio/revisão, 20 s em confirmado e saída.
+  // Relógio de inatividade: 90 s em nome/consumo/cardápio/revisão, 20 s em confirmado e saída.
   const relogioRef = useRef<ReturnType<typeof criarRelogioDeInatividade> | null>(null);
   useEffect(() => {
     relogioRef.current?.parar();
-    if (estado.nome === 'consumo' || estado.nome === 'cardapio' || estado.nome === 'revisao') {
+    if (
+      estado.nome === 'nome' ||
+      estado.nome === 'consumo' ||
+      estado.nome === 'cardapio' ||
+      estado.nome === 'revisao'
+    ) {
       const relogio = criarRelogioDeInatividade(INATIVIDADE_CARDAPIO_MS, voltarAoInicio);
       relogioRef.current = relogio;
       relogio.reiniciar();
@@ -307,12 +314,14 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   if (estado.nome === 'nome') {
     return (
       <TotemNome
+        key={sessao}
         loja={loja}
         nomeInicial={nomeCliente}
         aoAvancar={(nome) => {
           setNomeCliente(nome);
           setEstado({ nome: 'consumo' });
         }}
+        aoInteragir={registrarInteracao}
         aoPedirSaida={() => abrirSaida(estado)}
       />
     );

@@ -15,14 +15,16 @@ type Props = {
   loja: string;
   nomeInicial: string;
   aoAvancar: (nome: string) => void;
+  aoInteragir: () => void;
   aoPedirSaida: () => void;
 };
 
-export function TotemNome({ loja, nomeInicial, aoAvancar, aoPedirSaida }: Props) {
+export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSaida }: Props) {
   const [nome, setNome] = useState(nomeInicial);
   const nomeLimpo = nome.trim();
 
   function continuar() {
+    aoInteragir();
     if (!nomeLimpo) return;
     aoAvancar(nomeLimpo);
   }
@@ -31,6 +33,7 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoPedirSaida }: Props)
     <KeyboardAvoidingView
       style={estilos.tela}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      onTouchStart={aoInteragir}
     >
       <Pressable
         accessibilityLabel="Área administrativa"
@@ -54,7 +57,10 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoPedirSaida }: Props)
           placeholder="Digite seu nome aqui"
           placeholderTextColor={temaTotem.textoFraco}
           value={nome}
-          onChangeText={setNome}
+          onChangeText={(texto) => {
+            aoInteragir();
+            setNome(texto);
+          }}
           maxLength={40}
           autoCapitalize="words"
           autoCorrect={false}
