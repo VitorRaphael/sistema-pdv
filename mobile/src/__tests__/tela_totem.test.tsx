@@ -135,9 +135,20 @@ async function montar(extra = {}) {
   return { ...props, unmount: resultado.unmount };
 }
 
+async function digitarNoTecladoDoTotem(texto: string) {
+  for (const ch of texto) {
+    if (ch === ' ') {
+      await fireEvent.press(screen.getByLabelText('Espaço'));
+    } else {
+      await fireEvent.press(screen.getByLabelText(`Tecla ${ch.toUpperCase()}`));
+    }
+  }
+}
+
 async function irParaCardapio(nome = 'Vitor', tipo: 'Consumir no local' | 'Para levar' = 'Consumir no local') {
   const campoNome = await screen.findByLabelText('Digite seu nome');
-  await fireEvent.changeText(campoNome, nome);
+  await fireEvent.press(campoNome);
+  await digitarNoTecladoDoTotem(nome);
   await fireEvent.press(screen.getByLabelText('Continuar'));
   await fireEvent.press(await screen.findByLabelText(tipo));
   await screen.findByLabelText('Adicionar X-Salada');
@@ -375,28 +386,49 @@ describe('FluxoDoTotem', () => {
       await montar();
       const campoNome = await screen.findByLabelText('Digite seu nome');
 
-      await fireEvent.changeText(campoNome, 'João');
-      expect(screen.getByLabelText('Digite seu nome').props.value).toBe('João');
+      await fireEvent.press(campoNome);
+      await digitarNoTecladoDoTotem('Joao');
+      expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Joao');
 
       // Digitar outra letra antes de 90 s reinicia o relógio
       await act(async () => {
         jest.advanceTimersByTime(50_000);
       });
-      await fireEvent.changeText(screen.getByLabelText('Digite seu nome'), 'João Pedro');
+      await digitarNoTecladoDoTotem(' Pedro');
 
       await act(async () => {
         jest.advanceTimersByTime(50_000);
       });
-      expect(screen.getByLabelText('Digite seu nome').props.value).toBe('João Pedro');
+      expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Joao Pedro');
 
       // 90 s completos sem toque desde a última interação -> volta ao início e esvazia o campo
       await act(async () => {
         jest.advanceTimersByTime(40_000);
       });
-      expect(screen.getByLabelText('Digite seu nome').props.value).toBe('');
+      expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('');
+      expect(screen.queryByLabelText('Teclado do totem')).toBeNull();
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('abre teclado próprio do totem sem acentos ao tocar no campo nome e permite apagar e limpar', async () => {
+    await montar();
+    const campoNome = await screen.findByLabelText('Digite seu nome');
+
+    expect(screen.queryByLabelText('Teclado do totem')).toBeNull();
+
+    await fireEvent.press(campoNome);
+    expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
+
+    await digitarNoTecladoDoTotem('Maria');
+    expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Maria');
+
+    await fireEvent.press(screen.getByLabelText('Apagar letra'));
+    expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Mari');
+
+    await fireEvent.press(screen.getByLabelText('Limpar nome'));
+    expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('');
   });
 
   it('mostra o botão fixo "Finalizar pedido" com 1 item e oculta com a sacola vazia', async () => {
