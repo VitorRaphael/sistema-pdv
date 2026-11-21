@@ -342,6 +342,8 @@ describe('FluxoDoTotem', () => {
 
     await fireEvent.press(screen.getByLabelText('1'));
     await fireEvent.press(screen.getByLabelText('2'));
+    await fireEvent.press(screen.getByLabelText('9'));
+    await fireEvent.press(screen.getByLabelText('Apagar'));
     await fireEvent.press(screen.getByLabelText('3'));
     await fireEvent.press(screen.getByLabelText('4'));
 
