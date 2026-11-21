@@ -1,10 +1,13 @@
 # Contrato da API local — Núcleo ↔ App do Atendente
 
-> Parte do [[Projeto Turing]]. Serve o app de `mobile/` (V2 Fase 2).
-> **Versão do contrato: 1** — IMPLEMENTADO em 2026-09-24 (V2 Fase 1) e
-> CONSUMIDO desde 2026-09-25 (V2 Fase 2). As quatro rotas existem em
+> Parte do [[Projeto Turing]]. Serve o app de `mobile/` (V2 Fase 2 — Atendente;
+> complementado pelas rotas do **Totem** em [[docs/app-totem/contrato-da-api-totem]]).
+> **Versão do contrato: 1** — IMPLEMENTADO em 2026-09-24 (V2 Fase 1),
+> CONSUMIDO desde 2026-09-25 (V2 Fase 2) e endurecido em 2026-11-19 (V2 Fase 5:
+> matriz de papéis, `caixa_aberto` em `/saude`, atomicidade de lote e idempotência
+> opcional por `chave` — todos aditivos; `versao_contrato` segue `1`). As rotas existem em
 > `src/gestor_comercial/api/` e estão trancadas por
-> `tests/integration/test_api_local.py`; do outro lado, `mobile/src/contrato.ts`
+> `tests/integration/test_api_local.py` e `tests/integration/test_api_totem.py`; do outro lado, `mobile/src/contrato.ts`
 > é o espelho delas em TypeScript. Este documento é a verdade: mudar uma
 > resposta aqui é quebrar o celular do garçom em campo, então a ordem é mexer
 > no documento primeiro.
@@ -18,22 +21,32 @@ fechada do food truck) e não há descoberta automática: o endereço chega pelo
 
 ## Pareamento
 
-A tela de pareamento do PDV mostra um QR com:
+A tela de pareamento do PDV mostra dois cartões independentes em Configurações:
+**"Atendimento pelo Celular"** (papel `atendente`) e **"Totem"** (papel `totem`).
+
+QR do atendente (inalterado):
 
 ```
-gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=<token>
+gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=<token_atendente>
+```
+
+QR do totem:
+
+```
+gestorcomercial://parear?v=1&papel=totem&url=http://192.168.0.12:8000&token=<token_totem>
 ```
 
 O endereço **e o token** também aparecem escritos embaixo do QR, selecionáveis:
 é a segunda porta do pareamento, para câmera negada ou quebrada não deixar um
-aparelho inútil no meio do salão (V2 Fase 2). Revogar apaga os dois da tela
-junto com o QR.
+aparelho inútil no meio do salão (V2 Fase 2; no app, a tela "Digitar à mão"
+oferece o seletor `Atendente | Totem`, padrão `Atendente`). Revogar apaga os
+dois da tela junto com o QR.
 
-O token é gerado com `secrets.token_urlsafe(32)`, vive um de cada vez e pode ser
-revogado a qualquer momento pela mesma tela — a seção "Atendimento pelo Celular"
-em Configurações. Gerar um código novo **invalida o anterior na hora**: é essa a
-ferramenta do dono quando um celular some ou um atendente sai da equipe. O app o guarda e o envia em todas
-as chamadas no header:
+Cada token é gerado com `secrets.token_urlsafe(32)`, vive um de cada vez por
+papel e pode ser revogado a qualquer momento pela mesma tela. Gerar um código
+novo **invalida o anterior daquele papel na hora** sem derrubar o outro papel:
+é essa a ferramenta do dono quando um celular some ou um atendente sai da
+equipe. O app o guarda e o envia em todas as chamadas no header:
 
 ```
 X-Token-Atendente: <token>
@@ -52,17 +65,27 @@ O Núcleo mantém dois tokens independentes em `preferencias` (`token_atendente`
 | `GET /api/v1/mesas`, `POST /api/v1/pedidos`, `GET /api/v1/comandas/{id}`, cancelamentos, `GET /api/v1/comandas/{id}/pagamento`, `POST .../fechar-conta`, `GET /api/v1/funcionarios`, `POST .../pagamentos` | ✔ | **403** |
 | `POST /api/v1/totem/previa`, `POST /api/v1/totem/pedidos`, `POST /api/v1/totem/sair` | **403** | ✔ |
 
+As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-da-api-totem]].
+
 ## Rotas
 
 | Método | Rota | Para quê |
 |---|---|---|
-| GET | `/api/v1/saude` | ping + `versao_contrato` + nome da loja + `pareado` |
+| GET | `/api/v1/saude` | ping + `versao_contrato` + nome da loja + `pareado` + `caixa_aberto` |
 | GET | `/api/v1/cardapio` | categorias, subcategorias e produtos vendáveis |
+| GET | `/api/v1/cardapio/fotos` | miniaturas JPEG (base64) dos produtos vendáveis |
 | GET | `/api/v1/mesas` | situação do salão |
-| POST | `/api/v1/pedidos` | lança itens numa comanda e manda para a produção |
+| POST | `/api/v1/pedidos` | lança itens (atômico, `chave` opcional) numa comanda e manda para a produção |
 | GET | `/api/v1/comandas/{id}` | a conta como está: itens (com `id`), total, status |
 | POST | `/api/v1/comandas/{id}/itens/{item_id}/cancelar` | cancela um item — **pede senha** |
 | POST | `/api/v1/comandas/{id}/cancelar` | cancela a conta inteira — **pede senha** |
+| POST | `/api/v1/comandas/{id}/fechar-conta` | trava itens (`EM_CONFERENCIA`) e imprime pré-conta |
+| GET | `/api/v1/comandas/{id}/pagamento` | resumo da conta para pagamento (`restante`, `por_pessoa`) |
+| POST | `/api/v1/comandas/{id}/pagamentos` | registra pagamento (`chave` opcional) e imprime recibo ao quitar |
+| GET | `/api/v1/funcionarios` | lista funcionários ativos (para consumo interno) |
+| POST | `/api/v1/totem/previa` | prévia de linhas e total do totem sem gravar (ver [[docs/app-totem/contrato-da-api-totem]]) |
+| POST | `/api/v1/totem/pedidos` | cria pedido do totem com `chave` obrigatória e via do cliente |
+| POST | `/api/v1/totem/sair` | valida senha Operacional/Master para sair do modo quiosque |
 
 Toda resposta carrega `versao_contrato`. Se o app receber um número maior do que
 conhece, ele mostra "atualize o aplicativo" em vez de quebrar em campo.
@@ -270,7 +293,7 @@ responde **409** (`"Esta chave já foi usada em outra operação."`). Resposta:
 `comanda_fechada: true` = quitou, mesa livre, e `impressao` é o **recibo**;
 parcial = `impressao: null` (sem papel). Só dinheiro acima do restante gera
 `troco`; as outras formas acima do restante são 409. Antes de fechar a conta, 409.
-**O app desliga o botão durante o envio**: dois toques seriam dois pagamentos.
+**O app desliga o botão durante o envio** e envia uma `chave` UUID estável por tentativa de pagamento (reaproveitada em caso de reenvio), impedindo cobrança duplicada.
 
 ### `GET /api/v1/funcionarios`
 
@@ -306,5 +329,5 @@ exceção — para o app decidir comportamento sem ler português.
 
 Sem WebSocket ou push (o app pergunta quando precisa) · sem rotas de caixa ou relatórios,
 reabrir conta ou fechar com saldo — tudo que pede olho humano e PIN de gerente
-continua só no PDV · sem idempotência por chave de
-requisição: na Fase 1 o app desabilita o botão durante o envio.
+continua só no PDV · cobrança direta no totem (Modos B/C: Pix e maquininha) e
+acompanhamento de pedido (`GET /totem/pedidos/{id}`) ficam fora do Modo A.
