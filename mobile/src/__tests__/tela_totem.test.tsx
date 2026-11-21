@@ -146,7 +146,7 @@ async function irParaCardapio(nome = 'Vitor', tipo: 'Consumir no local' | 'Para 
 async function abrirSacolaERevisar(qtdEsperada: number) {
   const rotulo = `Abrir sacola (${qtdEsperada} ${qtdEsperada === 1 ? 'item' : 'itens'})`;
   await fireEvent.press(screen.getByLabelText(rotulo));
-  await fireEvent.press(await screen.findByLabelText('Revisar pedido'));
+  await fireEvent.press(await screen.findByLabelText('Conferir meu pedido'));
 }
 
 beforeEach(() => {
@@ -183,13 +183,14 @@ describe('FluxoDoTotem', () => {
 
     await abrirSacolaERevisar(2);
 
-    expect(await screen.findByText('Revise seu pedido')).toBeTruthy();
+    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
+    expect(screen.getByText('Depois de confirmar, leve seu número ao caixa para pagar.')).toBeTruthy();
     expect(screen.getByText('Vitor · Para levar')).toBeTruthy();
     expect(screen.getByText('2x X-Salada')).toBeTruthy();
     expect(screen.getByText('Unitário: R$ 19,00')).toBeTruthy();
     expect(screen.getAllByText('R$ 38,00')).toHaveLength(2);
 
-    await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
+    await fireEvent.press(screen.getByLabelText('Confirmar e pagar no caixa'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(screen.getByText('Pague no caixa')).toBeTruthy();
@@ -213,7 +214,7 @@ describe('FluxoDoTotem', () => {
 
     await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
     await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(screen.getByText('Pague no caixa')).toBeTruthy();
@@ -230,11 +231,11 @@ describe('FluxoDoTotem', () => {
 
     await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
     await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
 
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
 
-    await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
+    await fireEvent.press(screen.getByLabelText('Confirmar e pagar no caixa'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledTimes(2);
@@ -254,14 +255,14 @@ describe('FluxoDoTotem', () => {
 
     await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
     await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
 
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Voltar ao cardápio'));
     await fireEvent.press(await screen.findByLabelText('Adicionar Suco Natural'));
     await abrirSacolaERevisar(2);
-    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledTimes(2);
@@ -282,7 +283,7 @@ describe('FluxoDoTotem', () => {
 
     await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
     await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
 
     await waitFor(() => {
       expect(screen.getByText('Totem fechado no momento')).toBeTruthy();
@@ -396,5 +397,35 @@ describe('FluxoDoTotem', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('mostra o botão fixo "Finalizar pedido" com 1 item e oculta com a sacola vazia', async () => {
+    await montar();
+    await irParaCardapio();
+
+    // Sacola vazia: ícone da sacola continua, botão fixo não aparece
+    expect(screen.getByLabelText('Abrir sacola (0 itens)')).toBeTruthy();
+    expect(screen.queryByText(/Finalizar pedido/)).toBeNull();
+
+    // Com 1 item: botão fixo aparece
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    expect(screen.getByText('Finalizar pedido (1 item)')).toBeTruthy();
+
+    // Com 2 itens: contador acompanha sem calcular preço
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    expect(screen.getByText('Finalizar pedido (2 itens)')).toBeTruthy();
+
+    // Ao limpar a sacola: botão fixo some de novo
+    await fireEvent.press(screen.getByLabelText('Abrir sacola (2 itens)'));
+    await fireEvent.press(await screen.findByLabelText('Limpar sacola'));
+    await fireEvent.press(screen.getByLabelText('Fechar sacola'));
+    expect(screen.queryByText(/Finalizar pedido/)).toBeNull();
+
+    // Tocar no botão fixo leva direto à conferência do pedido
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido (1 item)'));
+    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
+    expect(screen.getByText('Confirmar e pagar no caixa')).toBeTruthy();
+    expect(screen.getByText('Depois de confirmar, leve seu número ao caixa para pagar.')).toBeTruthy();
   });
 });

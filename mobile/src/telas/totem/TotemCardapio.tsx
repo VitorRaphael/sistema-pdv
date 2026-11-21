@@ -270,6 +270,27 @@ export function TotemCardapio({
             );
           }}
         />
+
+        {totalUnidades > 0 ? (
+          <View style={estilos.rodapeFinalizar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Finalizar pedido (${totalUnidades} ${totalUnidades === 1 ? 'item' : 'itens'})`}
+              disabled={carregandoPrevia}
+              onPress={() => {
+                aoInteragir();
+                aoRevisar();
+              }}
+              style={[estilos.botaoFinalizar, carregandoPrevia && estilos.botaoDesligado]}
+            >
+              <Text style={estilos.textoFinalizar}>
+                {carregandoPrevia
+                  ? 'Calculando...'
+                  : `Finalizar pedido (${totalUnidades} ${totalUnidades === 1 ? 'item' : 'itens'})`}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       {/* Botão flutuante da Sacola/Carrinho no canto inferior direito */}
@@ -280,7 +301,10 @@ export function TotemCardapio({
           aoInteragir();
           setSacolaAberta(true);
         }}
-        style={estilos.botaoCarrinhoFlutuante}
+        style={[
+          estilos.botaoCarrinhoFlutuante,
+          totalUnidades > 0 && estilos.botaoCarrinhoElevado,
+        ]}
       >
         <Text style={estilos.iconeCarrinho}>🛒</Text>
         <Text style={estilos.textoCarrinhoFlutuante}>Sacola</Text>
@@ -421,7 +445,7 @@ export function TotemCardapio({
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Revisar pedido"
+                accessibilityLabel="Conferir meu pedido"
                 disabled={carrinho.length === 0 || carregandoPrevia}
                 onPress={() => {
                   aoInteragir();
@@ -434,7 +458,7 @@ export function TotemCardapio({
                 ]}
               >
                 <Text style={estilos.textoRevisar}>
-                  {carregandoPrevia ? 'Calculando...' : 'Revisar pedido →'}
+                  {carregandoPrevia ? 'Calculando...' : 'Conferir meu pedido →'}
                 </Text>
               </Pressable>
             </View>
@@ -668,6 +692,31 @@ const estilos = StyleSheet.create({
     fontWeight: '900',
     lineHeight: 28,
   },
+  rodapeFinalizar: {
+    paddingTop: 12,
+    paddingBottom: 18,
+    borderTopWidth: 1,
+    borderTopColor: temaTotem.borda,
+    backgroundColor: temaTotem.fundo,
+  },
+  botaoFinalizar: {
+    minHeight: 72,
+    borderRadius: 18,
+    backgroundColor: temaTotem.roxo,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  textoFinalizar: {
+    color: '#FFFFFF',
+    fontSize: 23,
+    fontWeight: '900',
+  },
   botaoCarrinhoFlutuante: {
     position: 'absolute',
     right: 24,
@@ -684,6 +733,9 @@ const estilos = StyleSheet.create({
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
+  },
+  botaoCarrinhoElevado: {
+    bottom: 112,
   },
   iconeCarrinho: {
     fontSize: 28,

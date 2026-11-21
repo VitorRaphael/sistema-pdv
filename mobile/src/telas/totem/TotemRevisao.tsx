@@ -39,7 +39,7 @@ export function TotemRevisao({
       />
 
       <View style={estilos.cabecalho}>
-        <Text style={estilos.titulo}>Revise seu pedido</Text>
+        <Text style={estilos.titulo}>Confira seu pedido</Text>
         <View style={estilos.seloCliente}>
           <Text style={estilos.textoSelo}>
             {nomeCliente} · {rotuloConsumo}
@@ -68,6 +68,10 @@ export function TotemRevisao({
           <Text style={estilos.valorTotal}>{formatarReais(previa.total)}</Text>
         </View>
 
+        <Text style={estilos.avisoCaixa}>
+          Depois de confirmar, leve seu número ao caixa para pagar.
+        </Text>
+
         {erro ? (
           <View style={estilos.bannerErro}>
             <Text style={estilos.erro}>{erro}</Text>
@@ -90,7 +94,7 @@ export function TotemRevisao({
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Confirmar pedido"
+            accessibilityLabel="Confirmar e pagar no caixa"
             disabled={enviando}
             onPress={() => {
               aoInteragir();
@@ -102,7 +106,7 @@ export function TotemRevisao({
               <ActivityIndicator color="#FFFFFF" size="large" />
             ) : (
               <Text style={estilos.textoConfirmar}>
-                {erro ? 'Tentar novamente' : 'Confirmar pedido'}
+                {erro ? 'Tentar novamente' : 'Confirmar e pagar no caixa'}
               </Text>
             )}
           </Pressable>
@@ -161,6 +165,12 @@ const estilos = StyleSheet.create({
   },
   rotuloTotal: { color: temaTotem.texto, fontSize: 26, fontWeight: '900' },
   valorTotal: { color: temaTotem.roxo, fontSize: 36, fontWeight: '900' },
+  avisoCaixa: {
+    color: temaTotem.textoSecundario,
+    fontSize: 18,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   bannerErro: {
     backgroundColor: temaTotem.perigoSuave,
     borderColor: temaTotem.perigo,
