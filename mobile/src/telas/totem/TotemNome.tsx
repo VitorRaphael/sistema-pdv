@@ -57,10 +57,7 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
   }
 
   return (
-    <View
-      style={[estilos.tela, tecladoAberto && estilos.telaComTeclado]}
-      onTouchStart={aoInteragir}
-    >
+    <View style={estilos.tela} onTouchStart={aoInteragir}>
       <Pressable
         accessibilityLabel="Área administrativa"
         delayLongPress={5000}
@@ -68,65 +65,69 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
         style={estilos.cantoSecreto}
       />
 
-      <View style={[estilos.cartao, tecladoAberto && estilos.cartaoCompacto]}>
-        {!tecladoAberto ? (
-          <View style={estilos.seloMarca}>
-            <Text style={estilos.textoSelo}>{loja}</Text>
+      {/* Metade superior: centraliza o cartão sem nunca encostar ou cortar no topo */}
+      <View style={[estilos.zonaCartao, tecladoAberto && estilos.zonaCartaoComTeclado]}>
+        <View style={[estilos.cartao, tecladoAberto && estilos.cartaoCompacto]}>
+          <View style={[estilos.seloMarca, tecladoAberto && estilos.seloMarcaCompacto]}>
+            <Text style={[estilos.textoSelo, tecladoAberto && estilos.textoSeloCompacto]}>
+              {loja}
+            </Text>
           </View>
-        ) : null}
 
-        <Text style={[estilos.titulo, tecladoAberto && estilos.tituloCompacto]}>
-          Qual é o seu nome?
-        </Text>
-
-        {!tecladoAberto ? (
-          <Text style={estilos.subtitulo}>
-            Vamos usar seu nome para chamar o seu pedido com carinho.
+          <Text style={[estilos.titulo, tecladoAberto && estilos.tituloCompacto]}>
+            Qual é o seu nome?
           </Text>
-        ) : null}
 
-        <View style={[estilos.linhaEntrada, tecladoAberto && estilos.linhaEntradaCompacta]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Digite seu nome"
-            accessibilityValue={{ text: nome }}
-            onPress={abrirTeclado}
-            style={[
-              estilos.campo,
-              tecladoAberto && estilos.campoAtivo,
-              tecladoAberto && estilos.campoFlex,
-            ]}
-          >
-            {nome ? (
-              <Text style={estilos.textoCampo} numberOfLines={1}>
-                {nome}
-                {tecladoAberto ? <Text style={estilos.cursor}>|</Text> : null}
-              </Text>
-            ) : (
-              <Text style={estilos.placeholderCampo} numberOfLines={1}>
-                {tecladoAberto ? 'Toque nas letras abaixo' : 'Toque aqui para digitar seu nome'}
-              </Text>
-            )}
-          </Pressable>
+          {!tecladoAberto ? (
+            <Text style={estilos.subtitulo}>
+              Vamos usar seu nome para chamar o seu pedido com carinho.
+            </Text>
+          ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Continuar"
-            disabled={!nomeLimpo}
-            onPress={continuar}
-            style={[
-              estilos.botao,
-              tecladoAberto && estilos.botaoCompacto,
-              !nomeLimpo && estilos.botaoDesligado,
-            ]}
-          >
-            <Text style={estilos.textoBotao}>Continuar →</Text>
-          </Pressable>
+          <View style={[estilos.linhaEntrada, tecladoAberto && estilos.linhaEntradaCompacta]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Digite seu nome"
+              accessibilityValue={{ text: nome }}
+              onPress={abrirTeclado}
+              style={[
+                estilos.campo,
+                tecladoAberto && estilos.campoAtivo,
+                tecladoAberto && estilos.campoFlex,
+              ]}
+            >
+              {nome ? (
+                <Text style={estilos.textoCampo} numberOfLines={1}>
+                  {nome}
+                  {tecladoAberto ? <Text style={estilos.cursor}>|</Text> : null}
+                </Text>
+              ) : (
+                <Text style={estilos.placeholderCampo} numberOfLines={1}>
+                  {tecladoAberto ? 'Toque nas letras abaixo' : 'Toque aqui para digitar seu nome'}
+                </Text>
+              )}
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Continuar"
+              disabled={!nomeLimpo}
+              onPress={continuar}
+              style={[
+                estilos.botao,
+                tecladoAberto && estilos.botaoCompacto,
+                !nomeLimpo && estilos.botaoDesligado,
+              ]}
+            >
+              <Text style={estilos.textoBotao}>Continuar →</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
 
+      {/* Metade inferior (~46% da tela): teclado próprio proporcional com teclas grandes */}
       {tecladoAberto ? (
-        <View style={estilos.areaTeclado}>
+        <View style={estilos.zonaTeclado}>
           <TecladoNomeTotem
             aoDigitar={digitar}
             aoApagar={apagar}
@@ -147,15 +148,9 @@ const estilos = StyleSheet.create({
   tela: {
     flex: 1,
     backgroundColor: temaTotem.fundo,
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingTop: 52,
     paddingHorizontal: 28,
-    paddingBottom: 24,
-  },
-  telaComTeclado: {
-    paddingTop: 22,
-    justifyContent: 'space-between',
+    paddingTop: 24,
+    paddingBottom: 20,
     gap: 16,
   },
   cantoSecreto: {
@@ -165,6 +160,21 @@ const estilos = StyleSheet.create({
     width: 96,
     height: 96,
     zIndex: 10,
+  },
+  zonaCartao: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: 24,
+  },
+  zonaCartaoComTeclado: {
+    flex: 52,
+    paddingBottom: 0,
+  },
+  zonaTeclado: {
+    flex: 48,
+    width: '100%',
+    alignItems: 'center',
   },
   cartao: {
     width: '100%',
@@ -183,10 +193,10 @@ const estilos = StyleSheet.create({
     elevation: 4,
   },
   cartaoCompacto: {
-    maxWidth: 1080,
-    paddingVertical: 20,
+    maxWidth: 1180,
+    paddingVertical: 18,
     paddingHorizontal: 28,
-    gap: 14,
+    gap: 12,
   },
   seloMarca: {
     backgroundColor: temaTotem.laranjaSuave,
@@ -196,12 +206,19 @@ const estilos = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 999,
   },
+  seloMarcaCompacto: {
+    paddingHorizontal: 16,
+    paddingVertical: 5,
+  },
   textoSelo: {
     color: temaTotem.roxoEscuro,
     fontSize: 18,
     fontWeight: '900',
     letterSpacing: 0.5,
     textTransform: 'uppercase',
+  },
+  textoSeloCompacto: {
+    fontSize: 15,
   },
   titulo: {
     color: temaTotem.texto,
@@ -210,7 +227,7 @@ const estilos = StyleSheet.create({
     textAlign: 'center',
   },
   tituloCompacto: {
-    fontSize: 30,
+    fontSize: 28,
   },
   subtitulo: {
     color: temaTotem.textoSecundario,
@@ -282,9 +299,5 @@ const estilos = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 24,
     fontWeight: '900',
-  },
-  areaTeclado: {
-    width: '100%',
-    alignItems: 'center',
   },
 });

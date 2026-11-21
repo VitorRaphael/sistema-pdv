@@ -18,7 +18,8 @@ type Props = {
  * Teclado próprio do totem para digitar o nome do cliente:
  * - Impede a abertura do teclado nativo do Android (evitando saída do modo quiosque).
  * - Apenas letras A–Z sem acentos e sem emojis (compatível com impressoras térmicas).
- * - Teclas grandes, bem espaçadas e com resposta visual imediata ao toque.
+ * - Usa `flex: 1` nas linhas e teclas para preencher ~45% da altura de qualquer tablet,
+ *   mantendo teclas grandes, espaçadas e confortáveis ao toque.
  */
 export function TecladoNomeTotem({
   aoDigitar,
@@ -114,12 +115,13 @@ export function TecladoNomeTotem({
 
 const estilos = StyleSheet.create({
   container: {
+    flex: 1,
     width: '100%',
-    maxWidth: 1080,
+    maxWidth: 1180,
     backgroundColor: temaTotem.superficie,
-    borderRadius: 26,
-    padding: 16,
-    gap: 12,
+    borderRadius: 28,
+    padding: 18,
+    gap: 14,
     borderWidth: 1.5,
     borderColor: temaTotem.borda,
     shadowColor: '#000',
@@ -129,17 +131,18 @@ const estilos = StyleSheet.create({
     elevation: 6,
   },
   linha: {
+    flex: 1,
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
     justifyContent: 'center',
   },
   linhaRecuada: {
-    paddingHorizontal: 28,
+    paddingHorizontal: 32,
   },
   tecla: {
     flex: 1,
-    minHeight: 68,
-    borderRadius: 16,
+    minHeight: 58,
+    borderRadius: 18,
     backgroundColor: temaTotem.fundo,
     borderWidth: 1.5,
     borderColor: temaTotem.borda,
@@ -158,7 +161,7 @@ const estilos = StyleSheet.create({
   },
   textoTecla: {
     color: temaTotem.texto,
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: '900',
   },
   textoTeclaPressionada: {
@@ -175,7 +178,7 @@ const estilos = StyleSheet.create({
   },
   textoApagar: {
     color: temaTotem.roxoEscuro,
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: '900',
   },
   teclaEspaco: {
@@ -184,20 +187,20 @@ const estilos = StyleSheet.create({
   },
   textoEspaco: {
     color: temaTotem.textoSecundario,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     letterSpacing: 2,
   },
   teclaAcao: {
     flex: 1.4,
-    minHeight: 68,
-    borderRadius: 16,
+    minHeight: 58,
+    borderRadius: 18,
     backgroundColor: temaTotem.superficieSuave,
     borderWidth: 1.5,
     borderColor: temaTotem.borda,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
   },
   teclaAcaoPressionada: {
     backgroundColor: temaTotem.roxoSuave,
@@ -206,7 +209,7 @@ const estilos = StyleSheet.create({
   },
   textoAcao: {
     color: temaTotem.texto,
-    fontSize: 19,
+    fontSize: 21,
     fontWeight: '800',
   },
   desligada: {
