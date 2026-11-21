@@ -48,6 +48,7 @@ import { PedidoTela } from './src/telas/PedidoTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
 import { SalaoTela } from './src/telas/SalaoTela';
 import { FluxoDoTotem } from './src/telas/totem/FluxoDoTotem';
+import { temaTotem } from './src/totem/tema';
 import { Botao } from './src/ui';
 
 type Tela =
@@ -316,7 +317,7 @@ export default function App() {
 const estilos = StyleSheet.create({
   raiz: { flex: 1, backgroundColor: cores.fundo },
   raizDoDono: { backgroundColor: coresDoDono.superficie },
-  raizDoTotem: { backgroundColor: '#F7F8FA' },
+  raizDoTotem: { backgroundColor: temaTotem.fundo },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 12 },
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 16, textAlign: 'center', lineHeight: 22 },
