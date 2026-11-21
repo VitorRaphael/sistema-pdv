@@ -19,7 +19,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 import { cores } from '../cores';
 import { FalhaDoNucleo, saude } from '../nucleo';
 import { Credenciais, PapelDePareamento, lerEnderecoDigitado, lerQr } from '../pareamento';
-import { Botao, Campo, Cartao, batida } from '../ui';
+import { Botao, Campo, Cartao, Pilula, Rotulo, batida } from '../ui';
 
 type Props = {
   aoParear: (credenciais: Credenciais, loja: string) => void;
@@ -36,6 +36,7 @@ export function PareamentoTela({ aoParear }: Props) {
   // Os campos da porta manual.
   const [urlDigitada, setUrlDigitada] = useState('');
   const [tokenDigitado, setTokenDigitado] = useState('');
+  const [papelDigitado, setPapelDigitado] = useState<PapelDePareamento>('atendente');
 
   async function concluir(url: string, token: string, papel: PapelDePareamento = 'atendente') {
     setErro(null);
@@ -83,7 +84,7 @@ export function PareamentoTela({ aoParear }: Props) {
       setErro('Digite o código que aparece embaixo do endereço, no PDV.');
       return;
     }
-    void concluir(url, tokenDigitado.trim());
+    void concluir(url, tokenDigitado.trim(), papelDigitado);
   }
 
   // ------------------------------------------------------------------
@@ -119,6 +120,22 @@ export function PareamentoTela({ aoParear }: Props) {
             autoCorrect={false}
             multiline
           />
+
+          <View style={estilos.seletorPapel}>
+            <Rotulo>Papel deste aparelho</Rotulo>
+            <View style={estilos.opcoesPapel}>
+              <Pilula
+                rotulo="Atendente"
+                ativa={papelDigitado === 'atendente'}
+                aoTocar={() => setPapelDigitado('atendente')}
+              />
+              <Pilula
+                rotulo="Totem"
+                ativa={papelDigitado === 'totem'}
+                aoTocar={() => setPapelDigitado('totem')}
+              />
+            </View>
+          </View>
 
           {erro ? (
             <Cartao tom="perigo">
@@ -224,5 +241,7 @@ const estilos = StyleSheet.create({
   },
   visorVazio: { flex: 1, justifyContent: 'center', padding: 24, gap: 16 },
   campoLongo: { minHeight: 90, textAlignVertical: 'top' },
+  seletorPapel: { gap: 8, marginTop: 4 },
+  opcoesPapel: { flexDirection: 'row', gap: 10 },
   erro: { color: cores.perigo, fontSize: 15, lineHeight: 21 },
 });
