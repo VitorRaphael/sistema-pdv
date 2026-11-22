@@ -59,6 +59,7 @@ from gestor_comercial.ui.widgets.pin_pad_dialog import PinPadDialog
 from gestor_comercial.ui.widgets.modais import executar_modal
 from gestor_comercial.ui.widgets.painel_pontilhado import PainelPontilhado
 from gestor_comercial.ui.widgets.estilo import aplicar_propriedade
+from gestor_comercial.ui.widgets.troca_senha_padrao_dialog import TrocaSenhaPadraoDialog
 
 # Destinos administrativos atrás do PIN de supervisor da Loja (ver
 # _abrir_area_loja): só existem como card dentro do hub "Central de Loja"
@@ -542,6 +543,14 @@ class MainWindow(QMainWindow):
         self._funcionarios_view.definir_usuario(maiusculo)
 
     def _ao_logar(self, usuario: Usuario) -> None:
+        if self._auth.loja_config.tem_senha_padrao():
+            dialogo = TrocaSenhaPadraoDialog(self._auth.loja_config, self)
+            executar_modal(dialogo)
+            self._configuracoes_view._atualizar_secao_senhas()
+            if self._auth.loja_config.tem_senha_padrao():
+                self._auth.logout()
+                self._pilha_raiz.setCurrentIndex(0)
+                return
         self._identidade.recalcular()
         # Sessão nova: Loja e Caixa não herdam o desbloqueio de quem usou antes.
         self._trancar_loja()

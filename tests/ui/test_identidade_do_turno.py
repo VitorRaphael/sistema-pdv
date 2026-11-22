@@ -34,9 +34,18 @@ NOITE = "Caixa Turno - Noite"
 @pytest.fixture
 def operador_da_noite(auth, funcionarios, gerente):
     """O par do seed — login e funcionário com o mesmo nome — e a sessão dele."""
+    from gestor_comercial.services.loja_config_service import (
+        SENHA_MASTER_PADRAO,
+        SENHA_OPERACIONAL_PADRAO,
+    )
+
+    auth.loja_config.definir_ou_alterar_cpf_dono(None, "12345678901")
+    auth.loja_config.alterar_senha_login(SENHA_OPERACIONAL_PADRAO, "11223344")
+    auth.loja_config.alterar_senha_operacional(SENHA_MASTER_PADRAO, "55667788")
+    auth.loja_config.alterar_senha_master("12345678901", "998877")
     login = auth.criar_usuario(NOITE, PerfilUsuario.GERENTE)
     pessoa = funcionarios.criar(NOITE, "Caixa", None, "T2 · Noite · 17h–01h")
-    auth.login_como(login.id, PIN_GERENTE)
+    auth.login_como(login.id, "998877")
     return login, pessoa
 
 
@@ -261,7 +270,7 @@ def test_quem_entra_com_o_turno_de_outro_aberto_ve_o_nome_do_turno(
     _abrir_caixa_pela_tela(qapp, janela)
     janela._deslogar_agora()
 
-    auth.login_como(gerente.id, PIN_GERENTE)
+    auth.login_como(gerente.id, "998877")
     _entrar(janela, gerente)
 
     _todos_dizem(janela, NOITE)

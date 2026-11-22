@@ -106,3 +106,44 @@ def test_alterar_senha_login_aceita_a_master_tambem(loja_config):
 def test_mascarar_sempre_devolve_pontos():
     assert LojaConfigService.mascarar("qualquer-coisa") == "••••••••"
     assert LojaConfigService.mascarar() == "••••••••"
+
+
+def test_detecta_senhas_padrao_pendentes_sem_coluna_nova(loja_config):
+    from gestor_comercial.services.loja_config_service import (
+        CAMPO_SENHA_LOGIN,
+        CAMPO_SENHA_MASTER,
+        CAMPO_SENHA_OPERACIONAL,
+    )
+
+    assert loja_config.tem_senha_padrao() is True
+    assert set(loja_config.senhas_padrao_pendentes()) == {
+        CAMPO_SENHA_LOGIN,
+        CAMPO_SENHA_OPERACIONAL,
+        CAMPO_SENHA_MASTER,
+    }
+
+    loja_config.alterar_senha_login(SENHA_OPERACIONAL_PADRAO, "11223344")
+    assert CAMPO_SENHA_LOGIN not in loja_config.senhas_padrao_pendentes()
+    assert loja_config.tem_senha_padrao() is True
+
+    loja_config.alterar_senha_operacional(SENHA_MASTER_PADRAO, "55667788")
+    assert CAMPO_SENHA_OPERACIONAL not in loja_config.senhas_padrao_pendentes()
+    assert loja_config.tem_senha_padrao() is True
+
+    loja_config.definir_ou_alterar_cpf_dono(None, "12345678901")
+    loja_config.alterar_senha_master("12345678901", "998877")
+    assert loja_config.senhas_padrao_pendentes() == []
+    assert loja_config.tem_senha_padrao() is False
+
+
+def test_recusa_nova_senha_igual_a_padrao_em_qualquer_nivel(loja_config):
+    loja_config.definir_ou_alterar_cpf_dono(None, "12345678901")
+
+    with pytest.raises(RegraDeNegocioError, match="padrão"):
+        loja_config.alterar_senha_login(SENHA_OPERACIONAL_PADRAO, SENHA_LOGIN_PADRAO)
+
+    with pytest.raises(RegraDeNegocioError, match="padrão"):
+        loja_config.alterar_senha_operacional(SENHA_MASTER_PADRAO, SENHA_OPERACIONAL_PADRAO)
+
+    with pytest.raises(RegraDeNegocioError, match="padrão"):
+        loja_config.alterar_senha_master("12345678901", SENHA_MASTER_PADRAO)

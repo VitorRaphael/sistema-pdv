@@ -264,6 +264,25 @@ class LojaConfigService:
         except AcessoNegadoError:
             return False
 
+    def senhas_padrao_pendentes(self) -> list[str]:
+        """Quais das três senhas da loja ainda estão com o valor padrão de fábrica.
+
+        Conferido direto contra o hash atual (`senha_*_confere(SENHA_*_PADRAO)`),
+        sem coluna extra no banco (Fase B / B6).
+        """
+        pendentes: list[str] = []
+        if self.senha_login_confere(SENHA_LOGIN_PADRAO):
+            pendentes.append(CAMPO_SENHA_LOGIN)
+        if self.senha_operacional_confere(SENHA_OPERACIONAL_PADRAO):
+            pendentes.append(CAMPO_SENHA_OPERACIONAL)
+        if self.senha_master_confere(SENHA_MASTER_PADRAO):
+            pendentes.append(CAMPO_SENHA_MASTER)
+        return pendentes
+
+    def tem_senha_padrao(self) -> bool:
+        """`True` se qualquer uma das três senhas da loja ainda for a de fábrica."""
+        return bool(self.senhas_padrao_pendentes())
+
     def tamanho_da_senha(self, nivel: int) -> int | None:
         """Quantos caracteres tem a senha DAQUELE nível — nunca qual é ela.
 
@@ -366,7 +385,7 @@ class LojaConfigService:
         """
         if not (self.senha_operacional_confere(senha_nivel_2_ou_3) or self.senha_master_confere(senha_nivel_2_ou_3)):
             raise AcessoNegadoError("Senha Operacional (Caixa) ou Senha Master (Dono) incorreta.")
-        self._validar_formato(nova_senha, "Senha de Login")
+        self._validar_formato(nova_senha, "Senha de Login", SENHA_LOGIN_PADRAO)
         config = self.obter_ou_criar()
         salt = AuthService.gerar_salt()
         config.senha_login_salt = salt
@@ -378,7 +397,7 @@ class LojaConfigService:
 
     def alterar_senha_operacional(self, senha_master_atual: str, nova_senha: str) -> None:
         self.validar_senha_master(senha_master_atual)
-        self._validar_formato(nova_senha, "Senha Operacional")
+        self._validar_formato(nova_senha, "Senha Operacional", SENHA_OPERACIONAL_PADRAO)
         config = self.obter_ou_criar()
         salt = AuthService.gerar_salt()
         config.senha_operacional_salt = salt
@@ -390,7 +409,7 @@ class LojaConfigService:
 
     def alterar_senha_master(self, cpf_dono_atual: str, nova_senha: str) -> None:
         self.validar_cpf_dono(cpf_dono_atual)
-        self._validar_formato(nova_senha, "Senha Master")
+        self._validar_formato(nova_senha, "Senha Master", SENHA_MASTER_PADRAO)
         config = self.obter_ou_criar()
         salt = AuthService.gerar_salt()
         config.senha_master_salt = salt
@@ -428,11 +447,16 @@ class LojaConfigService:
         return AuthService.confere_pin(valor, salt, hash_esperado)
 
     @staticmethod
-    def _validar_formato(senha: str, rotulo: str) -> None:
+    def _validar_formato(senha: str, rotulo: str, padrao: str | None = None) -> None:
         if not isinstance(senha, str) or not senha.strip():
             raise RegraDeNegocioError(f"Informe a nova {rotulo}.")
-        if len(senha.strip()) < 4:
+        limpa = senha.strip()
+        if len(limpa) < 4:
             raise RegraDeNegocioError(f"A {rotulo} deve ter pelo menos 4 caracteres.")
+        if padrao is not None and limpa == padrao:
+            raise RegraDeNegocioError(
+                f"A nova {rotulo} não pode ser igual à senha padrão de fábrica."
+            )
 
     @staticmethod
     def _validar_cpf_formato(cpf: str) -> str:
