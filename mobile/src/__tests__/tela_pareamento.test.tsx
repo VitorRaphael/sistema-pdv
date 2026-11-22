@@ -115,7 +115,8 @@ describe('PareamentoTela — Digitar à mão com seletor Atendente | Totem', () 
       conexao: { url: 'http://192.168.0.12:8000', token: 'tok-abc' },
       papel: 'atendente',
     });
-    expect(mockNucleo.mesas).toHaveBeenCalledTimes(1);
+    // Duas vezes: uma para conferir o token no pareamento (B2.1), outra do salão.
+    expect(mockNucleo.mesas).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('Qual é o seu nome?')).toBeNull();
   });
 
