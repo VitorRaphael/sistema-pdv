@@ -52,6 +52,10 @@ service cloud.firestore {
         && request.resource.data.tipo == 'QUITACAO_CONSUMO'
         && request.resource.data.funcionario_id is int
         && request.resource.data.funcionario_nome is string
+        && (!('criado_em' in request.resource.data)
+            || (request.resource.data.criado_em is string && request.resource.data.criado_em.size() <= 40))
+        && (!('criado_por' in request.resource.data)
+            || (request.resource.data.criado_por is string && request.resource.data.criado_por.size() <= 120))
         && (
           // quitar tudo: sem valor (o PDV usa o saldo da hora de aplicar)
           (request.resource.data.modo == 'TOTAL' && request.resource.data.valor == null)
@@ -74,8 +78,15 @@ service cloud.firestore {
         && request.resource.data.tipo in ['FUNCIONARIO_CRIAR', 'FUNCIONARIO_EDITAR', 'FUNCIONARIO_DEMITIR']
         && (request.resource.data.tipo == 'FUNCIONARIO_CRIAR'
             || request.resource.data.funcionario_id is int)
+        && (request.resource.data.tipo != 'FUNCIONARIO_CRIAR'
+            || ('nome' in request.resource.data
+                && request.resource.data.nome is string
+                && request.resource.data.nome.size() > 0
+                && request.resource.data.nome.size() <= 120))
         && (!('nome' in request.resource.data)
-            || (request.resource.data.nome is string && request.resource.data.nome.size() <= 120))
+            || (request.resource.data.nome is string
+                && request.resource.data.nome.size() > 0
+                && request.resource.data.nome.size() <= 120))
         && (!('cargo' in request.resource.data)
             || request.resource.data.cargo == null
             || (request.resource.data.cargo is string && request.resource.data.cargo.size() <= 60))
@@ -84,7 +95,11 @@ service cloud.firestore {
             || (request.resource.data.telefone is string && request.resource.data.telefone.size() <= 30))
         && (!('turno_horario' in request.resource.data)
             || request.resource.data.turno_horario == null
-            || (request.resource.data.turno_horario is string && request.resource.data.turno_horario.size() <= 60));
+            || (request.resource.data.turno_horario is string && request.resource.data.turno_horario.size() <= 60))
+        && (!('criado_em' in request.resource.data)
+            || (request.resource.data.criado_em is string && request.resource.data.criado_em.size() <= 40))
+        && (!('criado_por' in request.resource.data)
+            || (request.resource.data.criado_por is string && request.resource.data.criado_por.size() <= 120));
       allow update, delete: if false;
     }
 

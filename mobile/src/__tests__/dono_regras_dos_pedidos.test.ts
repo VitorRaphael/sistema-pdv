@@ -11,6 +11,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
+import { pedidoDeCadastro, pedidoDeDemissao } from '../dono/equipe';
 import { MAXIMO_DE_DIGITOS, digitosParaValor, montarPedido } from '../dono/quitacao';
 
 const REGRAS = readFileSync(join(__dirname, '..', '..', '..', 'docs', 'nuvem', 'firestore.rules'), 'utf-8');
@@ -121,5 +122,28 @@ describe('o que as regras barram (e o app nunca monta)', () => {
   it('sem um campo obrigatório', () => {
     const { funcionario_nome: _omitido, ...semNome } = pedido('TOTAL');
     expect(passaNasRegras(semNome)).toBe(false);
+  });
+
+  it('B8 (A4-S7): firestore.rules exige nome não vazio em FUNCIONARIO_CRIAR e tipa criado_em/criado_por como string', () => {
+    expect(REGRAS).toMatch(/request\.resource\.data\.tipo != 'FUNCIONARIO_CRIAR'\s*\|\|\s*\('nome' in request\.resource\.data/);
+    expect(REGRAS).toMatch(/request\.resource\.data\.nome\.size\(\) > 0/);
+    expect(REGRAS).toMatch(/request\.resource\.data\.criado_em is string/);
+    expect(REGRAS).toMatch(/request\.resource\.data\.criado_por is string/);
+
+    const criar = pedidoDeCadastro(
+      { nome: 'Ana', cargo: 'Garçom', telefone: '', turno: '' },
+      'dono@loja.com',
+      null,
+    );
+    expect(criar.ok).toBe(true);
+    if (criar.ok) {
+      expect(typeof criar.pedido.criado_em).toBe('string');
+      expect(typeof criar.pedido.criado_por).toBe('string');
+      expect(criar.pedido.nome?.length).toBeGreaterThan(0);
+    }
+
+    const demitir = pedidoDeDemissao(5, 'dono@loja.com');
+    expect(typeof demitir.criado_em).toBe('string');
+    expect(typeof demitir.criado_por).toBe('string');
   });
 });
