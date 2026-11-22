@@ -65,16 +65,15 @@ from gestor_comercial.ui.widgets.troca_senha_padrao_dialog import TrocaSenhaPadr
 # _abrir_area_loja): só existem como card dentro do hub "Central de Loja"
 # (ver LojaHubView), sem atalho próprio na sidebar. O PIN é exigido a cada
 # acesso e tranca de novo assim que qualquer um deles é abandonado por fora
-# da área da Loja (ex.: clique direto em "Mesas"). "Configurações" fica de
-# fora: não expõe dado sensível, não precisa de PIN.
-_ROTULOS_LOJA = {"Loja", "Cardápio", "Impressoras", "Funcionários", "Relatórios"}
+# da área da Loja (ex.: clique direto em "Mesas"). "Configurações" entra aqui
+# porque é card do hub: abri-la e voltar não pode trancar a Loja (A1-01).
+_ROTULOS_LOJA = {"Loja", "Cardápio", "Impressoras", "Funcionários", "Relatórios", "Configurações"}
 
 # Módulos alcançados só a partir de um card da Central de Loja (todo
-# `_ROTULOS_LOJA` menos o próprio hub, mais "Configurações", que não é
-# PIN-gated): mostram a barra "← Central de Loja" (ver
+# `_ROTULOS_LOJA` menos o próprio hub): mostram a barra "← Central de Loja" (ver
 # `_montar_barra_voltar_loja`/`_navegar_agora`) porque não têm outro caminho
 # de volta visível dentro da própria tela.
-_MODULOS_HUB = (_ROTULOS_LOJA - {"Loja"}) | {"Configurações"}
+_MODULOS_HUB = _ROTULOS_LOJA - {"Loja"}
 
 _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError, AcessoNegadoError)
 
