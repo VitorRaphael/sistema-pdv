@@ -330,6 +330,12 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     );
   });
 
+  it('o Dashboard lista cada ferramenta uma vez só: não há "Pessoas" duplicando Funcionários (A1-12)', async () => {
+    await montar();
+    expect(screen.queryByRole('button', { name: 'Pessoas' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Funcionários' })).toHaveLength(1);
+  });
+
   it('Menu → Desempenho analisa o histórico e abre Horários com voltar para Desempenho', async () => {
     await montar();
     await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));

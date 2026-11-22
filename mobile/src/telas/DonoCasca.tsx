@@ -5,7 +5,7 @@
  *
  * A navegação segue como estado local aqui, no mesmo espírito do `App.tsx`
  * (sem Expo Router; ver `mobile/AGENTS.md`). As ferramentas que não ficam na
- * barra (Produtos, Funcionários, Desempenho, Horários e Pessoas) abrem pelo
+ * barra (Produtos, Funcionários, Desempenho, Horários) abrem pelo
  * Menu ou pelos atalhos do Dashboard, com uma barra de "Voltar" no topo e a
  * aba Menu acesa.
  *
@@ -30,7 +30,6 @@ import { FuncionariosTela } from './FuncionariosTela';
 import { HorariosTela } from './HorariosTela';
 import { Icone } from './Icone';
 import { MaisTela } from './MaisTela';
-import { PessoasTela } from './PessoasTela';
 import { ProdutosTela } from './ProdutosTela';
 import type { CanalDaQuitacao } from './QuitarTela';
 import type { CarregarDias } from './useDiasDoMes';
@@ -163,18 +162,6 @@ export function DonoCasca({
                 aoAbrirHorarios={() => abrir('horarios', { tela: 'mais', rotulo: 'Menu' })}
                 aoSair={aoSair}
               />
-            ) : null}
-            {aberta.tela === 'pessoas' ? (
-              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
-                <PessoasTela
-                  metricas={metricas}
-                  uid={uid}
-                  email={email}
-                  canal={canalDaQuitacao}
-                  aoAtualizar={aoRecarregar}
-                  visaoInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
-                />
-              </ComVoltar>
             ) : null}
             {aberta.tela === 'horarios' ? (
               <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>

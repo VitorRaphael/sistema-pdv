@@ -9,7 +9,7 @@
  *   Dashboard (`inicio`) · Vendas (`vendas`) · Financeiro (`caixa`) · Menu (`mais`).
  *
  * Tudo o que não está diretamente na barra (Produtos, Funcionários, Desempenho,
- * Horários e Pessoas) fica alcançável em um toque pelo Menu e pelos atalhos do
+ * Horários) fica alcançável em um toque pelo Menu e pelos atalhos do
  * Dashboard, mantendo todas as telas da Fase 4 acessíveis.
  */
 
@@ -22,7 +22,6 @@ export type IdDaFerramenta =
   | 'produtos'
   | 'funcionarios'
   | 'desempenho'
-  | 'pessoas'
   | 'horarios';
 
 export type Ferramenta = {
@@ -92,15 +91,6 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
     descricao: 'Previsões e o que os números dizem',
     pergunta: 'O que fazer para vender mais?',
     vaiMostrar: ['Item mais vendido × mais lucrativo', 'Previsão da semana e do mês'],
-    fonte: 'metricas',
-  },
-  {
-    id: 'pessoas',
-    rotulo: 'Pessoas',
-    icone: 'pessoas',
-    descricao: 'Quem vendeu quanto e o consumo da equipe',
-    pergunta: 'Quem vendeu quanto?',
-    vaiMostrar: ['Vendas e ticket por atendente e operador', 'Consumo de funcionário'],
     fonte: 'metricas',
   },
   {

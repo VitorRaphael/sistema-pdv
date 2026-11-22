@@ -14,7 +14,7 @@ import {
 describe('menu do dono', () => {
   test('as ferramentas do escopo existem, sem repetição', () => {
     const ids = FERRAMENTAS.map((f) => f.id);
-    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho', 'pessoas', 'horarios']);
+    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho', 'horarios']);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -31,12 +31,11 @@ describe('menu do dono', () => {
     }
   });
 
-  test('"Menu" reúne Produtos, Funcionários, Desempenho, Pessoas e Horários', () => {
+  test('"Menu" reúne Produtos, Funcionários, Desempenho e Horários', () => {
     expect(ferramentasDeMais().map((f) => f.id)).toEqual([
       'produtos',
       'funcionarios',
       'desempenho',
-      'pessoas',
       'horarios',
     ]);
   });
@@ -46,7 +45,6 @@ describe('menu do dono', () => {
     expect(abaDaFerramenta('funcionarios')).toBe('mais');
     expect(abaDaFerramenta('desempenho')).toBe('mais');
     expect(abaDaFerramenta('horarios')).toBe('mais');
-    expect(abaDaFerramenta('pessoas')).toBe('mais');
     expect(abaDaFerramenta('caixa')).toBe('caixa');
     expect(abaDaFerramenta('vendas')).toBe('vendas');
     expect(abaDaFerramenta('inicio')).toBe('inicio');
