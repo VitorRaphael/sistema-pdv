@@ -908,3 +908,20 @@ export function formatarReais(valor: string | null): string {
   const comMilhar = digitos.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${negativo ? '-' : ''}R$ ${comMilhar},${centavos.padEnd(2, '0').slice(0, 2)}`;
 }
+
+/**
+ * `"30150.75"` → `"R$ 30,1 mil"` a partir de dez mil, só por manipulação de texto:
+ * corta os três últimos dígitos inteiros e guarda o primeiro deles como a casa
+ * depois da vírgula. Trunca, nunca arredonda — arredondar seria fazer conta, e o
+ * app não faz conta de dinheiro. Abaixo de dez mil, é o mesmo que `formatarReais`.
+ */
+export function formatarReaisCompacto(valor: string | null): string {
+  if (valor === null) return '—';
+  const [inteira] = valor.split('.');
+  const negativo = inteira.startsWith('-');
+  const digitos = (negativo ? inteira.slice(1) : inteira).replace(/^0+(?=\d)/, '');
+  if (!/^\d+$/.test(digitos) || digitos.length < 5) return formatarReais(valor);
+  const milhares = digitos.slice(0, -3).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const decimo = digitos.charAt(digitos.length - 3);
+  return `${negativo ? '-' : ''}R$ ${milhares},${decimo} mil`;
+}

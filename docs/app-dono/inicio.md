@@ -17,7 +17,7 @@ A **barra inferior** tem quatro abas fixas sobre fundo branco: **Dashboard**, **
 Mostrar, de relance, **quanto a loja já vendeu no mês**, **como está o avanço frente à projeção mensal** e **se o mês está acima ou abaixo dos 3 meses anteriores**.
 
 ### O que aparece
-- O título com o mês atual (por exemplo, **Vendas (Novembro)**) e o valor grande em destaque (a partir de dez mil, abreviado como **R$ 30,1 mil**).
+- O título com o mês atual (por exemplo, **Vendas (Novembro)**) e o valor grande em destaque (a partir de dez mil, abreviado como **R$ 30,1 mil**). A abreviação só corta os dígitos, sem arredondar: R$ 30.199,99 aparece como **R$ 30,1 mil**, nunca como R$ 30,2 mil, porque o app não faz conta com dinheiro.
 - A linha de acompanhamento: quanto já foi alcançado frente à **projeção do mês** calculada pelo PDV e a porcentagem de avanço do mês (por exemplo: *"R$ 30,1 mil alcançados de R$ 43,0 mil projetados (70% do mês)"*).
 - Uma **barra de progresso laranja** acompanhando o andamento do mês.
 - Três pílulas lado a lado com os 3 meses anteriores (**Out**, **Set**, **Ago**) e a porcentagem de variação: **seta verde ▲** quando está acima, **seta vermelha ▼** quando está abaixo. Sem faixa de tolerância: qualquer diferença ganha cor.

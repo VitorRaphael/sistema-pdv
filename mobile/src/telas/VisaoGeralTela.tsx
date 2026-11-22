@@ -34,6 +34,7 @@ import {
   PainelDosDias,
   Periodo,
   formatarReais,
+  formatarReaisCompacto,
   metricasDoPeriodo,
   mostrarMetrica,
 } from '../dono/metricas';
@@ -188,12 +189,9 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
 // Hero mensal: Vendas do mês + barra de projeção + chips Out / Set / Ago
 // ---------------------------------------------------------------------------
 
-/** R$ compacto: a partir de dez mil vira "R$ 30,1 mil" para destaque editorial limpo. */
+/** R$ compacto: a partir de dez mil vira "R$ 30,1 mil" — só texto, sem conta (`formatarReaisCompacto`). */
 function reaisDoCard(valor: string | number | null): string {
-  if (valor === null) return '—';
-  const numero = Number(valor);
-  if (!Number.isFinite(numero) || Math.abs(numero) < 10000) return formatarReais(String(valor));
-  return `R$ ${(numero / 1000).toFixed(1).replace('.', ',')} mil`;
+  return formatarReaisCompacto(valor === null ? null : String(valor));
 }
 
 function ResumoMensal({ c }: { c: ComparativoDoMes }) {

@@ -7,6 +7,7 @@ import {
   lerComparativo,
   diaEmTexto,
   formatarReais,
+  formatarReaisCompacto,
   horaDoInstante,
   idDaSemana,
   idDoMes,
@@ -98,6 +99,17 @@ describe('texto', () => {
     expect(formatarReais('0.30')).toBe('R$ 0,30');
     expect(formatarReais('1234567.00')).toBe('R$ 1.234.567,00');
     expect(formatarReais(null)).toBe('—');
+  });
+
+  it('abrevia reais em "mil" só com texto, truncando sem arredondar', () => {
+    expect(formatarReaisCompacto('30100.00')).toBe('R$ 30,1 mil');
+    expect(formatarReaisCompacto('30199.99')).toBe('R$ 30,1 mil');
+    expect(formatarReaisCompacto('10000')).toBe('R$ 10,0 mil');
+    expect(formatarReaisCompacto('1234567.89')).toBe('R$ 1.234,5 mil');
+    expect(formatarReaisCompacto('-25000.00')).toBe('-R$ 25,0 mil');
+    expect(formatarReaisCompacto('9999.99')).toBe('R$ 9.999,99');
+    expect(formatarReaisCompacto('0.30')).toBe('R$ 0,30');
+    expect(formatarReaisCompacto(null)).toBe('—');
   });
 
   it('hora da loja sai do próprio texto', () => {
