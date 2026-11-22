@@ -113,8 +113,8 @@ class Mesas(RespostaBase):
 
 class ItemDoPedido(BaseModel):
     produto_id: int
-    quantidade: int
-    observacao: str | None = None
+    quantidade: int = Field(ge=1, le=99)
+    observacao: str | None = Field(default=None, max_length=200)
 
 
 class Pedido(BaseModel):
@@ -135,7 +135,7 @@ class Pedido(BaseModel):
     comanda_id: int | None = None
     funcionario_id: int | None = None
     chave: str | None = None
-    itens: list[ItemDoPedido] = Field(min_length=1)
+    itens: list[ItemDoPedido] = Field(min_length=1, max_length=50)
 
 
 class ResultadoDaImpressao(BaseModel):
@@ -200,8 +200,8 @@ class Cancelamento(BaseModel):
     ação do atendente que pede senha.
     """
 
-    motivo: str
-    senha: str
+    motivo: str = Field(max_length=200)
+    senha: str = Field(max_length=32)
 
 
 class CancelamentoAceito(RespostaBase):
@@ -334,4 +334,4 @@ class PedidoTotemAceito(RespostaBase):
 
 
 class SaidaTotem(BaseModel):
-    senha: str
+    senha: str = Field(max_length=32)

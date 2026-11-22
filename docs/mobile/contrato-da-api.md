@@ -161,7 +161,9 @@ comanda nova fica aberta.
 
 `mesa_id` **ou** `comanda_id`, nunca os dois e nunca nenhum: mandar os dois é um
 bug do app, e eleger um vencedor gravaria o pedido na conta errada de um cliente
-de verdade — a resposta é 409. `itens` vazio é 422.
+de verdade — a resposta é 409. Limites de validação (422 `RequisicaoInvalida`):
+`itens` de **1** a **50** linhas; `quantidade` inteira de **1** a **99**;
+`observacao` opcional de até **200** caracteres.
 
 Quem fica gravado como usuário da venda é o **operador que abriu o caixa** no
 PDV (decisão de 2026-09-24): o pedido do celular cai no mesmo turno que o dono
@@ -233,7 +235,9 @@ na conta. Após **5 senhas erradas seguidas** nas rotas de cancelamento, novas
 tentativas ficam bloqueadas por **5 minutos** em memória com **429**
 (`codigo: "MUITAS_TENTATIVAS"`, `mensagem: "Muitas tentativas. Aguarde 5 minutos."`),
 mesmo com a senha correta; acertar a senha antes do bloqueio zera o contador, e
-o contador é independente do de `/totem/sair`. `motivo` vazio → 409. Item de outra conta → 404. Sem caixa aberto →
+o contador é independente do de `/totem/sair`. Limites de tamanho (422
+`RequisicaoInvalida`): `motivo` até **200** caracteres e `senha` até **32**
+caracteres. `motivo` vazio → 409. Item de outra conta → 404. Sem caixa aberto →
 409 com a mesma frase do PDV. Quem fica gravado como autorizador é o operador
 que abriu o caixa, como nas vendas do celular.
 

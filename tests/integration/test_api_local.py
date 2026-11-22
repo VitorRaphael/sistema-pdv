@@ -456,6 +456,99 @@ def test_pedido_sem_itens_e_recusado(api, cabecalho, mesa, caixa_do_gerente):
     assert resposta.status_code == 422
 
 
+def test_limites_de_tamanho_do_atendente_e_saida_totem(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """B5 (A4-S11): limite exato aceito; limite + 1 → 422 com a mensagem do contrato."""
+    from gestor_comercial.services.pareamento_service import Papel
+
+    token_totem = PareamentoService(uow).gerar(Papel.TOTEM)
+    cabecalho_totem = {HEADER_DO_TOKEN: token_totem}
+    msg_422 = "O aplicativo enviou um pedido em formato inválido."
+
+    # 1. Pedido no limite exato: quantidade=99, observacao=200 chars -> 201
+    r_ok_item = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            mesa_id=mesa.id,
+            itens=[{"produto_id": produto.id, "quantidade": 99, "observacao": "a" * 200}],
+        ),
+    )
+    assert r_ok_item.status_code == 201
+    comanda_id = r_ok_item.json()["comanda_id"]
+
+    # Pedido com 50 itens (limite exato da lista) -> 201
+    r_ok_lista = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            comanda_id=comanda_id,
+            itens=[{"produto_id": produto.id, "quantidade": 1} for _ in range(50)],
+        ),
+    )
+    assert r_ok_lista.status_code == 201
+
+    # 2. Pedido acima do limite (limite + 1 e quantidade < 1) -> 422 com mensagem do contrato
+    for itens_invalidos in (
+        [{"produto_id": produto.id, "quantidade": 0}],
+        [{"produto_id": produto.id, "quantidade": 100}],
+        [{"produto_id": produto.id, "quantidade": 1, "observacao": "a" * 201}],
+        [{"produto_id": produto.id, "quantidade": 1} for _ in range(51)],
+    ):
+        r_inv = api.post(
+            "/api/v1/pedidos",
+            headers=cabecalho,
+            json=_pedido(comanda_id=comanda_id, itens=itens_invalidos),
+        )
+        assert r_inv.status_code == 422
+        assert r_inv.json()["codigo"] == "RequisicaoInvalida"
+        assert r_inv.json()["mensagem"] == msg_422
+
+    # 3. Cancelamento: motivo=200 chars aceito (200); senha=32 chars passa pelo schema (401, não 422)
+    item_alvo = uow.itens.listar_por_comanda(comanda_id)[0]
+    r_senha_32 = _cancelar_item(
+        api, cabecalho, comanda_id, item_alvo.id, senha="1" * 32, motivo="m" * 200
+    )
+    assert r_senha_32.status_code == 401
+
+    r_motivo_200 = _cancelar_item(
+        api, cabecalho, comanda_id, item_alvo.id, senha=PIN_LOGIN, motivo="m" * 200
+    )
+    assert r_motivo_200.status_code == 200
+
+    # Cancelamento acima do limite: motivo=201 chars ou senha=33 chars -> 422
+    for corpo_inv in (
+        {"motivo": "m" * 201, "senha": PIN_LOGIN},
+        {"motivo": "ok", "senha": "1" * 33},
+    ):
+        r_canc_inv = api.post(
+            f"/api/v1/comandas/{comanda_id}/cancelar",
+            headers=cabecalho,
+            json=corpo_inv,
+        )
+        assert r_canc_inv.status_code == 422
+        assert r_canc_inv.json()["codigo"] == "RequisicaoInvalida"
+        assert r_canc_inv.json()["mensagem"] == msg_422
+
+    # 4. SaidaTotem: senha=32 chars passa pelo schema (401); senha=33 chars -> 422
+    r_totem_32 = api.post(
+        "/api/v1/totem/sair",
+        headers=cabecalho_totem,
+        json={"senha": "1" * 32},
+    )
+    assert r_totem_32.status_code == 401
+
+    r_totem_33 = api.post(
+        "/api/v1/totem/sair",
+        headers=cabecalho_totem,
+        json={"senha": "1" * 33},
+    )
+    assert r_totem_33.status_code == 422
+    assert r_totem_33.json()["codigo"] == "RequisicaoInvalida"
+    assert r_totem_33.json()["mensagem"] == msg_422
+
+
 # ----------------------------------------------------------------------
 # A regra 2 do contrato: falha de impressão NÃO é erro
 # ----------------------------------------------------------------------

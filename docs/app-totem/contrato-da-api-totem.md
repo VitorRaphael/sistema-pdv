@@ -35,6 +35,7 @@ Aplicados aos corpos das rotas de prévia e pedido do totem:
 - `quantidade`: inteiro de **1** a **20**.
 - `observacao`: opcional, máximo **80** caracteres.
 - `chave` (em `/totem/pedidos`): obrigatória, **UUID v4** válido.
+- `senha` (em `/totem/sair`): máximo **32** caracteres.
 
 ## Rotas do Totem
 
