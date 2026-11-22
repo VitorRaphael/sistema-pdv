@@ -274,6 +274,9 @@ Sem corpo. `ABERTA → EM_CONFERENCIA` e a pré-conta na impressora padrão
 (gravar primeiro, imprimir depois: falha de papel é âmbar dentro do 200). Se a
 conta **já** estava em conferência, nada é regravado nem reimpresso e
 `impressao` vem `null` — o garçom que voltou à mesa segue ao pagamento.
+Comanda do totem (`origem = "TOTEM"`, 2026-11-22): trava do mesmo jeito, mas
+**não imprime pré-conta** — o cliente já levou a via do totem com o total — e
+`impressao` vem `null` (nada foi ao papel). Mesa e balcão não mudam.
 Resposta: a conta (abaixo) + `impressao`.
 
 ### `GET /api/v1/comandas/{id}/pagamento`
@@ -333,7 +336,8 @@ No Modo A o totem só monta o pedido ("pague no caixa"). Para agilizar o
 pagamento, o app do atendente abre um painel pela direita no Salão,
 **"Totem · N aguardando"**, com os pedidos do totem ainda não pagos; tocar num
 deles leva ao **mesmo** fluxo de pagamento da mesa (`POST .../fechar-conta` e
-`POST .../pagamentos`, acima), sem rota de pagamento nova. Ao quitar, o Núcleo
+`POST .../pagamentos`, acima), sem rota de pagamento nova; o `fechar-conta` do
+pedido do totem não imprime pré-conta. Ao quitar, o Núcleo
 chama o mesmo `imprimir_ao_quitar` do PDV: a produção vai para a cozinha e o
 recibo sai na impressora padrão (ver [[docs/app-totem/contrato-da-api-totem]],
 "Impressão no Modo A"). Trancada por `tests/integration/test_comandas_do_totem.py`.

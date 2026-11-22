@@ -4,7 +4,7 @@
  *
  * Abre pela direita, por cima do Salão, com os pedidos que o totem gerou e
  * ninguém pagou ainda. Tocar num pedido faz o mesmo "Fechar conta" da mesa (o
- * Núcleo trava os itens e imprime a pré-conta) e entrega a conta ao MESMO
+ * Núcleo trava os itens; no pedido do totem, sem pré-conta) e entrega a conta ao MESMO
  * `PagamentoTela`: não existe tela de pagamento nova. Ao quitar, o Núcleo manda
  * a produção para a cozinha e o recibo ao papel, como no PDV.
  *

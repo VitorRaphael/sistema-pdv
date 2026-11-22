@@ -417,19 +417,25 @@ def fechar_conta(
     está em conferência (o garçom voltou à mesa e tocou de novo) nada é
     regravado nem reimpresso: devolve a conta para ele seguir ao pagamento,
     como o "Fechar mesa" do PDV faz com quem pulou a pré-conta.
+
+    Pedido do totem trava sem pré-conta (decisão do Vitor, 2026-11-22): o
+    cliente já levou a via do totem com o total, e o papel a mais só atrasaria
+    a fila. `impressao` vem `None`, como quando nada foi ao papel.
     """
     _assumir_operador_do_turno(contexto)
     comanda = contexto.comandas.buscar(comanda_id)
+    do_totem = comanda.origem == "TOTEM"
 
     impressao = None
     if comanda.status is StatusComanda.ABERTA:
         contexto.comandas.fechar_para_conferencia(comanda_id)
-        impressao = _imprimir_sem_levantar(
-            contexto,
-            lambda: [contexto.impressao.imprimir_pre_conta(comanda_id)],
-            "A conta foi fechada, mas a pré-conta não saiu. Avise o caixa.",
-            "Falha ao imprimir pré-conta vinda do app do atendente",
-        )
+        if not do_totem:
+            impressao = _imprimir_sem_levantar(
+                contexto,
+                lambda: [contexto.impressao.imprimir_pre_conta(comanda_id)],
+                "A conta foi fechada, mas a pré-conta não saiu. Avise o caixa.",
+                "Falha ao imprimir pré-conta vinda do app do atendente",
+            )
         avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
 
     conta = _conta(contexto, comanda_id)

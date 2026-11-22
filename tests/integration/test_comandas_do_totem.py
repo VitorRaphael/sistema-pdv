@@ -347,3 +347,80 @@ def test_painel_do_totem_e_so_do_atendente(api, cabecalho_atendente, cabecalho_t
     do_totem = api.get(ROTA, headers=cabecalho_totem)
     assert do_totem.status_code == 403
     assert do_totem.json()["codigo"] == "AcessoNegadoError"
+
+
+# ----------------------------------------------------------------------
+# 4. Pedido do totem não tem pré-conta (decisão do Vitor, 2026-11-22)
+# ----------------------------------------------------------------------
+
+
+def test_fechar_conta_do_totem_nao_imprime_pre_conta_e_quitar_imprime_cozinha_e_recibo_uma_vez(
+    api,
+    uow,
+    driver,
+    monkeypatch,
+    cabecalho_atendente,
+    cabecalho_totem,
+    caixa_do_gerente,
+    produto,
+    impressoras,
+):
+    """O cliente do totem já levou a via com o total: a pré-conta seria papel a mais na fila."""
+    chamadas_ao_quitar: list[int] = []
+    quitar_original = ImpressaoService.imprimir_ao_quitar
+
+    def espiao(self, comanda_id):
+        chamadas_ao_quitar.append(comanda_id)
+        return quitar_original(self, comanda_id)
+
+    monkeypatch.setattr(ImpressaoService, "imprimir_ao_quitar", espiao)
+    comanda_id = _pedido_do_totem(api, cabecalho_totem, produto)["comanda_id"]
+    assert driver.cupons_de("Caixa") == 1  # a via do cliente, na criação
+
+    fechada = api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente)
+
+    assert fechada.status_code == 200
+    assert fechada.json()["status"] == "EM_CONFERENCIA"
+    # Nada foi ao papel: `impressao` vem `null`, como na conta que já estava em conferência.
+    assert fechada.json()["impressao"] is None
+    assert driver.cupons_de("Caixa") == 1
+    assert "CONFERÊNCIA" not in driver.texto_de("Caixa")
+    assert driver.cupons_de("Chapa") == 0
+
+    paga = api.post(
+        f"/api/v1/comandas/{comanda_id}/pagamentos",
+        headers=cabecalho_atendente,
+        json={"forma": "PIX", "valor": "10,00"},
+    )
+
+    assert paga.status_code == 201
+    assert paga.json()["comanda_fechada"] is True
+    assert paga.json()["impressao"]["sucesso"] is True
+    assert chamadas_ao_quitar == [comanda_id]
+    assert driver.cupons_de("Chapa") == 1
+    assert driver.cupons_de("Caixa") == 2  # via do cliente + recibo, sem pré-conta
+    assert "CONFERÊNCIA" not in driver.texto_de("Caixa")
+
+
+def test_fechar_conta_de_mesa_e_balcao_continua_imprimindo_a_pre_conta(
+    api, uow, auth, gerente, mesa, driver, cabecalho_atendente, caixa_do_gerente, produto, impressoras
+):
+    from gestor_comercial.services.comanda_service import ComandaService
+
+    na_mesa = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho_atendente,
+        json={"mesa_id": mesa.id, "itens": [{"produto_id": produto.id, "quantidade": 1}]},
+    ).json()["comanda_id"]
+    pdv = ComandaService(uow, auth)
+    balcao = pdv.abrir_balcao()
+    pdv.lancar_item(balcao.id, produto.id, 1)
+
+    for comanda_id, cupons_esperados in ((na_mesa, 1), (balcao.id, 2)):
+        fechada = api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente)
+
+        assert fechada.status_code == 200
+        assert fechada.json()["status"] == "EM_CONFERENCIA"
+        assert fechada.json()["impressao"]["sucesso"] is True
+        assert driver.cupons_de("Caixa") == cupons_esperados
+    assert driver.texto_de("Caixa").count("CONFERÊNCIA") == 2
