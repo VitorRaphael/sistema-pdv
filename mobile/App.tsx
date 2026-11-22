@@ -326,10 +326,11 @@ export default function App() {
           />
         ) : null}
 
-        {tela.nome === 'pedido' && credenciais ? (
+        {tela.nome === 'pedido' && credenciais && atendente ? (
           <PedidoTela
             conexao={credenciais.conexao}
             mesa={tela.mesa}
+            funcionarioId={atendente.id}
             // Quem veio da conta ("Adicionar itens") volta para ela; mesa sem
             // conta volta ao salão. Pedido anotado e não enviado nunca sai por
             // aqui em silêncio: o PedidoTela pergunta antes (regra do PDV).

@@ -178,11 +178,11 @@ PDV (decisão de 2026-09-24): o pedido do celular cai no mesmo turno que o dono
 vê na tela, com o mesmo nome no relatório de fechamento. Sem caixa aberto, 409
 com a mesma frase que o PDV mostra.
 
-> **Buraco conhecido do v1 (2026-09-25):** não existe rota que liste
-> funcionários, então o app **não tem de onde tirar** o `funcionario_id` e não
-> manda o campo — a comanda vinda do celular fica sem garçom vinculado. É a
-> única coisa que este documento promete e o app não faz. Resolver é acrescentar
-> a rota aqui primeiro.
+> **O app manda `funcionario_id` em todo pedido desde 2026-11-22 (B2.2).** O
+> garçom escolhe quem está atendendo logo depois de parear, na lista de
+> `GET /api/v1/funcionarios`, e a comanda vinda do celular passa a ter o garçom
+> vinculado. De 2026-09-25 até essa data o app não mandava o campo (não havia
+> rota que listasse funcionários) e a comanda do celular ficava sem garçom.
 
 **Lançar pedido não pede senha** (decisão do Vitor, 2026-11-03): o aparelho
 pareado, com o token, já é a autorização. O corpo não tem mais `pin`; um app

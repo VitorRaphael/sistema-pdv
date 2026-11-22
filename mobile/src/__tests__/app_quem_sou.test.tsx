@@ -17,6 +17,10 @@ jest.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
 }));
 
+// A chave de idempotência do envio (`idempotencia.ts`): sem isto o `randomUUID`
+// simulado do jest-expo devolve `undefined` e o corpo sai sem `chave`.
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'uuid-do-pedido' }));
+
 jest.mock('expo-status-bar', () => ({
   StatusBar: () => null,
 }));
@@ -251,4 +255,91 @@ it('token caído na escolha volta ao QR, como nas outras telas', async () => {
 
   expect(await screen.findByText('Conectar ao caixa')).toBeTruthy();
   await waitFor(() => expect(mockPareamento.esquecer).toHaveBeenCalled());
+});
+
+describe('o pedido leva quem está atendendo', () => {
+  const fetchOriginal = globalThis.fetch;
+  const PRODUTO = {
+    id: 88,
+    nome: 'Podrão Simples',
+    preco: '12.00',
+    descricao: null,
+    categoria_id: 1,
+    subcategoria_id: null,
+    is_combo: false,
+  };
+
+  /** O `POST /pedidos` vai pelo `nucleo.ts` de verdade; só o `fetch` é falso. */
+  function fingirPostDePedidos() {
+    const espiao = jest.fn<Promise<Response>, [string, RequestInit]>(async () => ({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        versao_contrato: 1,
+        comanda_id: 41,
+        origem: 'MESA',
+        itens_lancados: 1,
+        total: '12.00',
+        impressao: { sucesso: true, enfileirado: false, mensagem: null },
+      }),
+    }) as Response);
+    (globalThis as { fetch: unknown }).fetch = espiao;
+    return espiao;
+  }
+
+  function corpoDoPedido(espiao: ReturnType<typeof fingirPostDePedidos>, chamada = 0) {
+    const [url, opcoes] = espiao.mock.calls[chamada];
+    expect(url).toBe(`${URL_DO_PDV}/api/v1/pedidos`);
+    expect(opcoes.method).toBe('POST');
+    return JSON.parse(opcoes.body as string);
+  }
+
+  async function lancarUmPodraoNaMesa1() {
+    await fireEvent.press(await screen.findByLabelText('Mesa 1, livre'));
+    await fireEvent.press(await screen.findByLabelText(/^Adicionar Podrão Simples/));
+    await fireEvent.press(screen.getByLabelText('Enviar 1 item para a produção'));
+    expect(await screen.findByText('Pedido enviado')).toBeTruthy();
+  }
+
+  beforeEach(() => {
+    mockNucleo.cardapio.mockResolvedValue({
+      versao_contrato: 1,
+      categorias: [{ id: 1, nome: 'Lanches', subcategorias: [] }],
+      produtos: [PRODUTO],
+    });
+  });
+
+  afterEach(() => {
+    (globalThis as { fetch: unknown }).fetch = fetchOriginal;
+  });
+
+  it('o corpo do POST /pedidos leva o funcionario_id escolhido', async () => {
+    const espiao = fingirPostDePedidos();
+    jaPareado({ id: 7, nome: 'Zé' });
+    await render(<App />);
+
+    await lancarUmPodraoNaMesa1();
+
+    expect(espiao).toHaveBeenCalledTimes(1);
+    expect(corpoDoPedido(espiao)).toEqual({
+      mesa_id: 1,
+      funcionario_id: 7,
+      chave: expect.any(String),
+      itens: [{ produto_id: 88, quantidade: 1, observacao: null }],
+    });
+  });
+
+  it('depois de "trocar", o pedido seguinte leva o id da nova escolha', async () => {
+    const espiao = fingirPostDePedidos();
+    jaPareado({ id: 7, nome: 'Zé' });
+    await render(<App />);
+    await screen.findByText('Salão');
+
+    await fireEvent.press(screen.getByLabelText('Trocar quem está atendendo'));
+    await fireEvent.press(await screen.findByLabelText('Bia, Caixa'));
+    await screen.findByText('Atendendo: Bia');
+    await lancarUmPodraoNaMesa1();
+
+    expect(corpoDoPedido(espiao).funcionario_id).toBe(3);
+  });
 });

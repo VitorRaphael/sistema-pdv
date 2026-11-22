@@ -20,6 +20,10 @@
  * O botão de enviar desliga enquanto a promessa não resolve. É a trava
  * combinada no contrato v1, que não tem idempotência por chave: dois toques
  * seriam dois pedidos, e a comanda do cliente sairia duplicada.
+ *
+ * Todo envio leva `funcionario_id`: quem está atendendo neste celular,
+ * escolhido em "Quem está atendendo?" (B2.2). É por ele que o Núcleo grava o
+ * garçom da comanda (`definir_atendente`).
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -69,6 +73,8 @@ type Props = {
   aoFalhar: (falha: FalhaDoNucleo) => void;
   /** Abre a conta da mesa (ver itens, cancelar). Só existe quando a mesa tem conta. */
   aoVerConta: () => void;
+  /** Quem está atendendo neste celular (B2.2): vai em todo pedido. */
+  funcionarioId: number;
 };
 
 /** Uma linha do carrinho. `observacao` é por linha, como no PDV. */
@@ -78,7 +84,15 @@ type LinhaDoCarrinho = {
   observacao: string;
 };
 
-export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerConta }: Props) {
+export function PedidoTela({
+  conexao,
+  mesa,
+  aoVoltar,
+  aoEnviar,
+  aoFalhar,
+  aoVerConta,
+  funcionarioId,
+}: Props) {
   const [menu, setMenu] = useState<Cardapio | null>(null);
   /** id do produto → JPEG em base64. Chega depois do cardápio e, se falhar, ficam as iniciais. */
   const [fotos, setFotos] = useState<Record<string, string>>({});
@@ -225,6 +239,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
         ...(mesa.comanda_id !== null
           ? { comanda_id: mesa.comanda_id }
           : { mesa_id: mesa.id }),
+        funcionario_id: funcionarioId,
         chave,
         itens: carrinho.map((linha) => ({
           produto_id: linha.produto.id,

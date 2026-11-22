@@ -12,6 +12,10 @@ import { Cardapio, MesaDoSalao } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
 import { PedidoTela } from '../telas/PedidoTela';
 
+// A chave de idempotência do envio (`idempotencia.ts`): sem isto o `randomUUID`
+// simulado do jest-expo devolve `undefined` e o corpo sai sem `chave`.
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'uuid-do-pedido' }));
+
 const mockNucleo = { cardapio: jest.fn(), fotosDoCardapio: jest.fn(), enviarPedido: jest.fn() };
 
 jest.mock('../nucleo', () => ({
@@ -47,6 +51,7 @@ async function montar() {
     aoEnviar: jest.fn(),
     aoFalhar: jest.fn(),
     aoVerConta: jest.fn(),
+    funcionarioId: 7,
   };
   await render(<PedidoTela {...props} />);
   await screen.findByText('Aipim Frito');
@@ -128,6 +133,22 @@ describe('com pedido anotado e não enviado', () => {
 
     await waitFor(() => expect(props.aoEnviar).toHaveBeenCalledWith(ACEITO));
     expect(mockNucleo.enviarPedido).toHaveBeenCalledTimes(1);
+  });
+
+  it('o pedido leva o funcionario_id de quem está atendendo (B2.2)', async () => {
+    mockNucleo.enviarPedido.mockResolvedValue(ACEITO);
+    await montar();
+    await anotar();
+
+    await fireEvent.press(screen.getByLabelText('Enviar 1 item para a produção'));
+
+    await waitFor(() => expect(mockNucleo.enviarPedido).toHaveBeenCalledTimes(1));
+    expect(mockNucleo.enviarPedido.mock.calls[0][1]).toEqual({
+      comanda_id: 48,
+      funcionario_id: 7,
+      chave: expect.any(String),
+      itens: [{ produto_id: 7, quantidade: 1, observacao: null }],
+    });
   });
 
   it('"Enviar e sair" que falha fica na mesa, com o pedido e a mensagem do Núcleo', async () => {
