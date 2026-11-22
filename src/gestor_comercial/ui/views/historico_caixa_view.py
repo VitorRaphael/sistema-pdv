@@ -21,7 +21,7 @@ from collections.abc import Callable
 
 from decimal import Decimal
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog,
@@ -78,6 +78,9 @@ _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoE
 
 class HistoricoCaixaView(QWidget):
     """Fechamentos do mês selecionado: KPIs, tabela de turnos e comprovante."""
+
+    # Quem depende de `tem_selecao()` (os botões do topo de Relatórios) ouve isto.
+    selecao_mudou = Signal()
 
     def __init__(
         self,
@@ -154,6 +157,7 @@ class HistoricoCaixaView(QWidget):
         cabecalho_tabela.setSectionResizeMode(_COLUNA_ACOES, QHeaderView.ResizeMode.Fixed)
         self._tabela.setColumnWidth(_COLUNA_ACOES, 140)
         self._tabela.cellDoubleClicked.connect(self._ao_dar_duplo_clique)
+        self._tabela.itemSelectionChanged.connect(self.selecao_mudou)
         self._tabela.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         layout_conteudo.addWidget(self._tabela)
 
@@ -237,7 +241,7 @@ class HistoricoCaixaView(QWidget):
         self._painel_atendentes.preencher(self._caixas.ranking_por_atendente(ids))
 
     def _preencher_kpis(self) -> None:
-        faturamentos = [_faturamento_total(resumo) for resumo in self._resumos.values()]
+        faturamentos = [resumo.total_faturado for resumo in self._resumos.values()]
         diferencas = [
             diferenca
             for diferenca in (resumo.diferenca_total for resumo in self._resumos.values())
@@ -266,6 +270,7 @@ class HistoricoCaixaView(QWidget):
             self._preencher_linha(linha, caixa)
         self._tabela.clearSelection()
         self._ajustar_altura_tabela()
+        self.selecao_mudou.emit()
 
     def _ajustar_altura_tabela(self) -> None:
         # `QTableWidget` não recalcula seu `sizeHint` pelo conteúdo real das
@@ -285,7 +290,7 @@ class HistoricoCaixaView(QWidget):
     def _preencher_linha(self, linha: int, caixa: Caixa) -> None:
         operador = caixa.fechado_por.nome if caixa.fechado_por is not None else "—"
         resumo = self._resumos[caixa.id]
-        faturamento = _faturamento_total(resumo)
+        faturamento = resumo.total_faturado
         diferenca_total = resumo.diferenca_total
         diferenca = "—" if diferenca_total is None else formatar_reais_com_sinal(diferenca_total)
         turno = "—" if caixa.numero_sequencial_dia is None else f"T{caixa.numero_sequencial_dia}"
@@ -390,12 +395,4 @@ class _CancelamentosDialog(QDialog):
 
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)
-        botoes.accepted.connect(self.accept)
-        botoes.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
         layout.addWidget(botoes)
-
-
-def _faturamento_total(resumo: ResumoCaixa) -> Decimal:
-    # Mesma regra da linha "Total" de `conferencia_pagamentos`.
-    return resumo.total_dinheiro + resumo.total_maquininha + resumo.total_consumo_interno
-

@@ -13,7 +13,7 @@ import pytest
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QLabel, QPushButton
 
 from gestor_comercial.domain.enums import FormaPagamento
 from gestor_comercial.domain.produto import Produto
@@ -111,6 +111,17 @@ def test_o_botao_da_barra_virou_ver_consumo(qapp, funcionarios, pagamentos, auth
     textos = [b.text() for b in tela.findChildren(QPushButton)]
     assert "Ver consumo" in textos
     assert "Dar baixa no consumo" not in textos
+
+
+def test_nota_do_consumo_nao_promete_desconto_no_fechamento_do_turno(
+    qapp, funcionarios, pagamentos, auth, gerente
+):
+    """A1-04: o fechamento do caixa nunca quita consumo; quita "Ver consumo" ou o app do dono."""
+    tela = FuncionariosView(funcionarios, pagamentos, auth)
+    nota = tela.findChild(QLabel, "funcionariosCardConsumoNota").text()
+
+    assert "fechamento" not in nota.lower()
+    assert "Ver consumo" in nota and "app do dono" in nota
 
 
 # --- Gestão de Consumo ----------------------------------------------------

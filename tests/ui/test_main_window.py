@@ -99,3 +99,20 @@ def test_pagamento_concluido_imprime_o_comprovante_e_volta_as_mesas(janela, impr
 
     assert chamadas == [42]
     assert janela._paginas.currentWidget() is janela._mesas_view
+
+
+def test_abrir_configuracoes_pelo_hub_nao_tranca_a_central_de_loja(janela):
+    """A1-01: Configurações é card da Central de Loja; voltar dela não pede o PIN de novo."""
+    janela._loja_desbloqueada = True
+
+    janela._navegar_agora("Configurações")
+
+    assert janela._loja_desbloqueada is True
+
+
+def test_sair_da_loja_para_mesas_continua_trancando(janela):
+    janela._loja_desbloqueada = True
+
+    janela._navegar_agora("Mesas")
+
+    assert janela._loja_desbloqueada is False

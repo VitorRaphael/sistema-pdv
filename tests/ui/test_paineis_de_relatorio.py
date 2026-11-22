@@ -287,6 +287,18 @@ def test_as_duas_telas_leem_o_periodo_do_mesmo_lugar(as_duas_telas):
         assert tela.periodo_atual() != ""
 
 
+def test_faturamento_do_dashboard_mostra_o_mes_consultado(as_duas_telas):
+    """A1-03: o sub-rótulo era fixo em "Mês corrente", mesmo em mês passado."""
+    dashboard = as_duas_telas[1]
+    dashboard._filtro._seletor_mes.setCurrentIndex(2)  # dois meses atrás
+
+    dashboard.atualizar()
+
+    sub = dashboard._cards["faturamento"]._label_sub.text()
+    assert sub == dashboard.periodo_atual().upper()
+    assert "CORRENTE" not in sub
+
+
 _CORPO_MINIMO = 4
 _RAIZ_UI = Path(pacote_ui.__file__).parent
 

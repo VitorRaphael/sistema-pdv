@@ -237,7 +237,7 @@ class DashboardMensalView(QWidget):
 
     def _preencher(self, resumo: ResumoMensal) -> None:
         self._cards["faturamento"].definir_valor(formatar_reais(resumo.faturamento_bruto))
-        self._cards["faturamento"].definir_sub_rotulo("Mês corrente")
+        self._cards["faturamento"].definir_sub_rotulo(self._filtro.texto_periodo())
         self._cards["turnos"].definir_valor(str(resumo.turnos_fechados))
         self._cards["ticket_medio"].definir_valor(formatar_reais(resumo.ticket_medio))
         self._cards["ticket_medio"].definir_sub_rotulo(f"{_contar_comandas(resumo)} comandas")

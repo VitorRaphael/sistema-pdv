@@ -159,6 +159,18 @@ class FuncionarioService:
         funcionario = self.buscar(funcionario_id)
         if not funcionario.ativo:
             raise RegraDeNegocioError(f"O funcionário {funcionario.nome} já está desativado.")
+        # Mesmo par por nome e mesma trava do `excluir`: o login de mesmo nome
+        # sai junto (senão o funcionário "desativado" continuaria entrando no
+        # PDV), e o último gerente ativo não pode ser desativado.
+        login = self._login_do_funcionario(funcionario)
+        if login is not None:
+            motivo = self.auth.motivo_para_nao_desativar(login)
+            if motivo is not None:
+                raise RegraDeNegocioError(
+                    f"{funcionario.nome} também é um operador de login. {motivo}"
+                )
+            login.ativo = False
+            self.uow.usuarios.salvar(login)
         funcionario.ativo = False
         self.uow.funcionarios.salvar(funcionario)
         self.uow.commit()
@@ -169,6 +181,11 @@ class FuncionarioService:
         funcionario = self.buscar(funcionario_id)
         if funcionario.ativo:
             raise RegraDeNegocioError(f"O funcionário {funcionario.nome} já está ativo.")
+        # Devolve também o login de mesmo nome que o `desativar` aposentou.
+        login = self.uow.usuarios.buscar_por_nome(funcionario.nome)
+        if login is not None and not login.ativo:
+            login.ativo = True
+            self.uow.usuarios.salvar(login)
         funcionario.ativo = True
         self.uow.funcionarios.salvar(funcionario)
         self.uow.commit()

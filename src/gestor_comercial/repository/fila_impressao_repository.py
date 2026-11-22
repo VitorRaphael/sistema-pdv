@@ -14,14 +14,6 @@ class FilaImpressaoRepository(Repository[ItemFilaImpressao]):
         )
         return list(self.session.scalars(stmt))
 
-    def listar_da_impressora(self, impressora_id: int) -> list[ItemFilaImpressao]:
-        stmt = (
-            select(ItemFilaImpressao)
-            .where(ItemFilaImpressao.impressora_id == impressora_id)
-            .order_by(ItemFilaImpressao.criado_em, ItemFilaImpressao.id)
-        )
-        return list(self.session.scalars(stmt))
-
     def contar(self) -> int:
         return len(list(self.session.scalars(select(ItemFilaImpressao.id))))
 

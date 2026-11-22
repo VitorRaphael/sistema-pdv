@@ -1668,7 +1668,9 @@ def test_comanda_sem_funcionario_imprime_caixa_como_atendente(
 
     impressao.imprimir_comanda(comanda.id)
 
-    assert "Atendente:" in driver.texto_de("Cozinha")
+    linha = next(l for l in driver.texto_de("Cozinha").splitlines() if "Atendente:" in l)
+    # Sem garçom vinculado, quem está operando (o gerente logado) assina o cupom.
+    assert linha.split("Atendente:")[1].strip() == "Gerente"
 
 
 def test_cupom_e_recibo_mostram_garcom_da_comanda_ou_operador_ou_padrao(

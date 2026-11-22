@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QProgressBar,
     QPushButton,
     QScrollArea,
     QTableWidget,
@@ -261,7 +260,7 @@ class CaixaView(QWidget):
         card, layout = _criar_card()
         layout.addWidget(_rotulo_card("RECEBIMENTOS"))
 
-        self._barras_forma: dict[FormaPagamento, tuple[QLabel, QProgressBar]] = {}
+        self._valores_forma: dict[FormaPagamento, QLabel] = {}
         for forma, rotulo in _FORMAS_RECEBIMENTO:
             linha = QHBoxLayout()
             nome = QLabel(rotulo)
@@ -273,15 +272,7 @@ class CaixaView(QWidget):
             linha.addWidget(valor)
             layout.addLayout(linha)
 
-            barra = QProgressBar()
-            barra.setObjectName("caixaBarraPagamento")
-            barra.setRange(0, 100)
-            barra.setValue(0)
-            barra.setTextVisible(False)
-            barra.setVisible(False)
-            layout.addWidget(barra)
-
-            self._barras_forma[forma] = (valor, barra)
+            self._valores_forma[forma] = valor
 
         return card
 
@@ -437,9 +428,8 @@ class CaixaView(QWidget):
         self._label_saldo.setText(formatar_reais(_ZERO))
         self._label_recebido.setText(formatar_reais(_ZERO))
         self._label_comandas.setText("0")
-        for label_valor, barra in self._barras_forma.values():
+        for label_valor in self._valores_forma.values():
             label_valor.setText(formatar_reais(_ZERO))
-            barra.setValue(0)
         for chave in self._labels_ajuste:
             self._definir_valor_ajuste(chave, _ZERO, negativo=False)
         limpar_tabela(self._tabela)
@@ -474,9 +464,8 @@ class CaixaView(QWidget):
 
     def _preencher_card_recebimentos(self) -> None:
         """Mascara os totais por forma; nem o service é consultado aqui."""
-        for label_valor, barra in self._barras_forma.values():
+        for label_valor in self._valores_forma.values():
             label_valor.setText(_VALOR_OCULTO)
-            barra.setValue(0)
 
     def _preencher_card_ajustes(self, resumo: ResumoCaixa) -> None:
         self._definir_valor_ajuste("abertura", resumo.valor_abertura, negativo=False)
@@ -548,7 +537,7 @@ class CaixaView(QWidget):
         bloco_direita = QVBoxLayout()
         bloco_direita.setSpacing(2)
         resumo = self._caixa_service.resumo(caixa.id)
-        total_faturado = resumo.total_dinheiro + resumo.total_maquininha + resumo.total_consumo_interno
+        total_faturado = resumo.total_faturado
         valor = QLabel(formatar_reais(total_faturado))
         valor.setObjectName("caixaMiniCardTitulo")
         valor.setAlignment(Qt.AlignmentFlag.AlignRight)

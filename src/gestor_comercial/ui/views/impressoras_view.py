@@ -407,6 +407,9 @@ class ImpressorasView(QWidget):
                 self._service.desassociar_impressora(categoria_id)
         except _ERROS_SERVICE as erro:
             self._mostrar_erro(str(erro))
+            # Não gravou: o checkbox volta ao que o banco guarda.
+            self._linha_da_categoria(categoria_id).definir_marcada(not marcada)
+        self._atualizar_contadores_de_categorias()
         # Outra impressora pode ter perdido essa categoria (troca de vínculo);
         # a checklist dela só se atualiza quando o gerente clicar nela de novo,
         # então não há duplicidade visível, só desatualizada até o próximo clique.
@@ -416,6 +419,23 @@ class ImpressorasView(QWidget):
             self._label_pendentes.setText(
                 f"{sem_impressora} seguem para a padrão." if sem_impressora else ""
             )
+
+    def _linha_da_categoria(self, categoria_id: int) -> _LinhaCategoria:
+        for posicao in range(self._lista_categorias.count()):
+            linha = self._lista_categorias.itemWidget(self._lista_categorias.item(posicao))
+            if isinstance(linha, _LinhaCategoria) and linha.categoria_id == categoria_id:
+                return linha
+        raise LookupError(categoria_id)
+
+    def _atualizar_contadores_de_categorias(self) -> None:
+        """Refaz o "N CATEGORIAS" de cada linha da tabela (um vínculo pode ter
+        saído de outra impressora)."""
+        for posicao, impressora in enumerate(self._impressoras):
+            celula = self._tabela.cellWidget(posicao, 1)
+            sub = celula.findChild(QLabel, "impressoraSubLabel") if celula is not None else None
+            if sub is not None:
+                total = len(self._service.listar_categorias_da_impressora(impressora.id))
+                sub.setText(f"{total} {'CATEGORIA' if total == 1 else 'CATEGORIAS'}")
 
     def _preencher_linha(self, linha: int, impressora: Impressora) -> None:
         indicador = _CelulaSelecionavel(self._tabela)
@@ -781,6 +801,15 @@ class _LinhaCategoria(QFrame):
             self._aplicar_estado()
             self.alternada.emit(self._id, self._marcada)
         super().mousePressEvent(evento)
+
+    @property
+    def categoria_id(self) -> int:
+        return self._id
+
+    def definir_marcada(self, marcada: bool) -> None:
+        """Volta o visual ao que o banco guarda quando a gravação falha."""
+        self._marcada = marcada
+        self._aplicar_estado()
 
     def _aplicar_estado(self) -> None:
         valor = "true" if self._marcada else "false"

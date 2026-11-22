@@ -568,7 +568,7 @@ class _PainelDetalheFuncionario(QFrame):
         self._label_consumo_valor = QLabel("R$ 0,00")
         self._label_consumo_valor.setObjectName("funcionariosCardConsumoValor")
         layout_consumo.addWidget(self._label_consumo_valor)
-        nota = QLabel("Desconto previsto no fechamento do turno.")
+        nota = QLabel("Quitado em \"Ver consumo\" ou pelo app do dono.")
         nota.setObjectName("funcionariosCardConsumoNota")
         nota.setWordWrap(True)
         layout_consumo.addWidget(nota)

@@ -242,7 +242,7 @@ def test_o_parcial_mantem_a_tela_e_diz_o_que_falta(uow, tela, conta):
     assert uow.comandas.buscar_por_id(conta.id).status is StatusComanda.EM_CONFERENCIA
 
 
-def test_o_erro_do_service_aparece_na_tela(tela, comandas, conta):
+def test_o_erro_do_service_aparece_na_tela(uow, tela, comandas, conta):
     """A conta reaberta por outra ponta não aceita pagamento — e quem diz isso
     é o service, na linha da tela."""
     comandas.reabrir(conta.id, PIN_GERENTE)
@@ -250,6 +250,10 @@ def test_o_erro_do_service_aparece_na_tela(tela, comandas, conta):
     tela._botao_registrar.click()
 
     assert "ainda está aberta" in tela._label_erro.text()
+    # Recusado de verdade: nenhum pagamento gravado e a comanda segue aberta.
+    uow.session.rollback()
+    assert uow.pagamentos.listar_por_caixa(conta.caixa_id) == []
+    assert uow.comandas.buscar_por_id(conta.id).status is StatusComanda.ABERTA
 
 
 def test_o_consumo_pede_a_assinatura_sem_pin_e_entra_no_saldo(qapp, uow, tela, garcom, pagamentos, gerente):

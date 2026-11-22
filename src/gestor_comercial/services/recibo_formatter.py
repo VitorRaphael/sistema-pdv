@@ -2,8 +2,8 @@
 
 Antes, recibo e pré-conta montavam cada um o próprio cabeçalho, a lista
 "2x X-Burger ....... 46,00" e o rodapé, dentro do `impressao_service`. Os dois
-são o MESMO cupom com um miolo diferente (a pré-conta mostra subtotal e
-desconto; o recibo, os pagamentos), e este módulo é a parte comum:
+são o MESMO cupom com um miolo diferente (a pré-conta mostra o subtotal;
+o recibo, os pagamentos), e este módulo é a parte comum:
 
 * **cabeçalho** — nome da loja em destaque, telefone, cidade/UF, número da
   comanda e data/hora;

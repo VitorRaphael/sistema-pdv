@@ -2094,14 +2094,6 @@ def construir_qss_app(t: dict[str, str]) -> str:
 
     QLabel#caixaFormaNome {{ color: {t['texto']}; font-size: 12px; font-weight: 600; background: transparent; }}
     QLabel#caixaFormaValor {{ color: {t['texto']}; font-size: 12px; font-weight: 700; background: transparent; }}
-    QProgressBar#caixaBarraPagamento {{
-      background: {t['borda']};
-      border: none;
-      border-radius: 2px;
-      max-height: 4px;
-      min-height: 4px;
-    }}
-    QProgressBar#caixaBarraPagamento::chunk {{ background: {t['acento']}; border-radius: 2px; }}
 
     QLabel#caixaAjusteRotulo {{ color: {t['texto']}; font-size: 12px; background: transparent; }}
     QLabel#caixaAjusteValor {{ color: {t['texto']}; font-size: 12px; font-weight: 700; background: transparent; }}
