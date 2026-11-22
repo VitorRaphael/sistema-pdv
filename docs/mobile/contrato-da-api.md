@@ -201,7 +201,9 @@ código é próprio para o app separar esta recusa das outras 409 ("sem caixa
 aberto", "comanda fechada") sem ler português. Antes desta data o mesmo caso
 saía como `RegraDeNegocioError` (desativado) ou **404**
 `RecursoNaoEncontradoError` (excluído); nenhum app mandava `funcionario_id`,
-então ninguém dependia disso.
+então ninguém dependia disso. Diante dela o app esquece a escolha guardada,
+volta para "Quem está atendendo?" com a mensagem do Núcleo e mantém o pedido
+anotado, que reabre na mesa para reenviar com a nova escolha.
 
 Resposta **201**:
 

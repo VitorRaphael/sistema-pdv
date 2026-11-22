@@ -246,6 +246,12 @@ export type ErroDoNucleo = {
   codigo: string;
 };
 
+/**
+ * O `codigo` do 409 de `POST /pedidos` quando o `funcionario_id` é de alguém
+ * desativado ou excluído no PDV (B2.2): o app volta à escolha de quem atende.
+ */
+export const ATENDENTE_INDISPONIVEL = 'AtendenteIndisponivelError';
+
 export type LinhaDaPreviaTotem = {
   produto_id: number;
   nome: string;

@@ -4,7 +4,9 @@
  * Existe porque o pedido do celular saía sem `funcionario_id`: a comanda ficava
  * sem quem atendeu, no cupom e no recibo. Aparece logo depois de parear como
  * atendente (o totem e o dono não passam aqui), na abertura do aparelho que
- * pareou antes desta versão e ainda não escolheu, e pelo "trocar" do Salão.
+ * pareou antes desta versão e ainda não escolheu, pelo "trocar" do Salão e
+ * quando o Núcleo recusa um pedido porque quem atendia foi desativado ou
+ * excluído no PDV — aí com a mensagem dele, e o pedido continua anotado.
  *
  * A lista é a de `GET /funcionarios` — a mesma do consumo interno —, relida a
  * cada vez que a tela abre: quem foi desativado no PDV some daqui. A ordem é
@@ -33,6 +35,10 @@ type Props = {
   loja: string;
   /** Quem já está escolhido (veio do "trocar"), para aparecer marcado. */
   atual: AtendenteEscolhido | null;
+  /** A mensagem do Núcleo quando a tela abriu por recusa de quem atendia. */
+  aviso?: string | null;
+  /** Há um pedido anotado esperando a escolha para ser enviado. */
+  pedidoEsperando?: boolean;
   aoEscolher: (atendente: AtendenteEscolhido) => void;
   aoFalhar: (falha: FalhaDoNucleo) => void;
 };
@@ -46,7 +52,15 @@ export function ordenarQuemAtende(lista: FuncionarioDoConsumo[]): FuncionarioDoC
   return [...garcons, ...demais];
 }
 
-export function QuemSouTela({ conexao, loja, atual, aoEscolher, aoFalhar }: Props) {
+export function QuemSouTela({
+  conexao,
+  loja,
+  atual,
+  aviso = null,
+  pedidoEsperando = false,
+  aoEscolher,
+  aoFalhar,
+}: Props) {
   const [equipe, setEquipe] = useState<FuncionarioDoConsumo[] | null>(null);
   // Nasce `true`: a primeira leitura começa junto com a tela (ver `SalaoTela`).
   const [carregando, setCarregando] = useState(true);
@@ -98,6 +112,17 @@ export function QuemSouTela({ conexao, loja, atual, aoEscolher, aoFalhar }: Prop
         </Text>
         <Text style={estilos.ajuda}>Toque no seu nome. Os pedidos deste celular saem com ele.</Text>
       </View>
+
+      {aviso ? (
+        <Cartao tom="perigo" style={estilos.cartao}>
+          <Text style={estilos.erro}>{aviso}</Text>
+          {pedidoEsperando ? (
+            <Text style={estilos.ajuda}>
+              O pedido não foi enviado e continua anotado. Escolha quem está atendendo para enviá-lo.
+            </Text>
+          ) : null}
+        </Cartao>
+      ) : null}
 
       {erro ? (
         <Cartao tom="perigo" style={estilos.cartao}>

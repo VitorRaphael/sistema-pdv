@@ -342,4 +342,79 @@ describe('o pedido leva quem está atendendo', () => {
 
     expect(corpoDoPedido(espiao).funcionario_id).toBe(3);
   });
+
+  it('quem atendia foi desativado no PDV: volta à escolha com a mensagem do Núcleo e o pedido não se perde', async () => {
+    const MENSAGEM = 'O funcionário Zé está desativado e não pode ser vinculado.';
+    const espiao = fingirPostDePedidos();
+    // O primeiro envio é recusado como o Núcleo recusa (409 com código próprio).
+    espiao.mockImplementationOnce(async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ erro: 'AtendenteIndisponivelError', mensagem: MENSAGEM, codigo: 'AtendenteIndisponivelError' }),
+    }) as Response);
+    jaPareado({ id: 7, nome: 'Zé' });
+    await render(<App />);
+    // A lista relida depois da recusa já não traz o Zé.
+    mockNucleo.funcionariosDoConsumo.mockResolvedValue({
+      versao_contrato: 1,
+      funcionarios: EQUIPE.filter((f) => f.id !== 7),
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Mesa 1, livre'));
+    await fireEvent.press(await screen.findByLabelText(/^Adicionar Podrão Simples/));
+    await fireEvent.press(screen.getByLabelText(/^Aumentar Podrão Simples/));
+    await fireEvent.press(screen.getByLabelText('Enviar 2 itens para a produção'));
+
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
+    expect(screen.getByText(MENSAGEM)).toBeTruthy();
+    expect(
+      screen.getByText('O pedido não foi enviado e continua anotado. Escolha quem está atendendo para enviá-lo.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Pedido enviado')).toBeNull();
+    // A escolha recusada sai da gaveta: reabrir o app pergunta de novo.
+    expect(mockPareamento.esquecerAtendente).toHaveBeenCalled();
+    expect(await screen.findByLabelText('Bia, Caixa')).toBeTruthy();
+    expect(screen.queryByLabelText('Zé, Garçom')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Bia, Caixa'));
+
+    // De volta à mesa, com o pedido ainda anotado, para reenviar.
+    expect(await screen.findByText('Mesa 1')).toBeTruthy();
+    expect(mockPareamento.guardarAtendente).toHaveBeenCalledWith({ id: 3, nome: 'Bia' });
+    await fireEvent.press(screen.getByLabelText('Enviar 2 itens para a produção'));
+
+    expect(await screen.findByText('Pedido enviado')).toBeTruthy();
+    expect(espiao).toHaveBeenCalledTimes(2);
+    expect(corpoDoPedido(espiao, 1)).toEqual({
+      mesa_id: 1,
+      funcionario_id: 3,
+      chave: expect.any(String),
+      itens: [{ produto_id: 88, quantidade: 2, observacao: null }],
+    });
+  });
+
+  it('outra recusa do Núcleo (sem caixa aberto) continua na mesa, como antes', async () => {
+    const espiao = fingirPostDePedidos();
+    espiao.mockImplementationOnce(async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        erro: 'RegraDeNegocioError',
+        mensagem: 'Não há caixa aberto. Abra o caixa antes de iniciar uma comanda.',
+        codigo: 'RegraDeNegocioError',
+      }),
+    }) as Response);
+    jaPareado({ id: 7, nome: 'Zé' });
+    await render(<App />);
+
+    await fireEvent.press(await screen.findByLabelText('Mesa 1, livre'));
+    await fireEvent.press(await screen.findByLabelText(/^Adicionar Podrão Simples/));
+    await fireEvent.press(screen.getByLabelText('Enviar 1 item para a produção'));
+
+    expect(
+      await screen.findByText('Não há caixa aberto. Abra o caixa antes de iniciar uma comanda.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Quem está atendendo?')).toBeNull();
+    expect(mockPareamento.esquecerAtendente).not.toHaveBeenCalled();
+  });
 });

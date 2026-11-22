@@ -35,7 +35,9 @@
  *   versão e não tem escolha guardada — vem "Quem está atendendo?". A escolha
  *   fica no aparelho (`pareamento.ts`) e some junto com o pareamento; quem já
  *   escolheu abre direto no salão, sem um toque a mais. Totem e dono não
- *   passam por ela.
+ *   passam por ela. Se o Núcleo recusa um pedido porque essa pessoa foi
+ *   desativada ou excluída no PDV, a escolha é esquecida, a lista volta com a
+ *   mensagem do Núcleo e o pedido anotado volta à mesa depois da nova escolha.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -58,6 +60,7 @@ import {
   apontaParaForaDaRede,
   atendenteGuardado,
   esquecer,
+  esquecerAtendente,
   guardar,
   guardarAtendente,
   lerQr,
@@ -67,7 +70,7 @@ import { ContaTela } from './src/telas/ContaTela';
 import { EntradaTela } from './src/telas/EntradaTela';
 import { PareamentoTela } from './src/telas/PareamentoTela';
 import { PagamentoTela } from './src/telas/PagamentoTela';
-import { PedidoTela } from './src/telas/PedidoTela';
+import { LinhaDoCarrinho, PedidoTela } from './src/telas/PedidoTela';
 import { QuemSouTela } from './src/telas/QuemSouTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
 import { SalaoTela } from './src/telas/SalaoTela';
@@ -84,9 +87,15 @@ type Tela =
   | { nome: 'dono' }
   | { nome: 'parear'; link?: { conteudo: string } }
   | { nome: 'totem' }
-  | { nome: 'quem_sou' }
+  | {
+      nome: 'quem_sou';
+      /** A mensagem do Núcleo quando quem atendia foi recusado num pedido. */
+      aviso?: string;
+      /** O pedido anotado que volta à mesa depois da nova escolha. */
+      pendente?: { mesa: MesaDoSalao; carrinho: LinhaDoCarrinho[] };
+    }
   | { nome: 'salao' }
-  | { nome: 'pedido'; mesa: MesaDoSalao }
+  | { nome: 'pedido'; mesa: MesaDoSalao; carrinho?: LinhaDoCarrinho[] }
   | { nome: 'conta'; mesa: MesaDoSalao; comandaId: number }
   | { nome: 'pagamento'; mesa: MesaDoSalao; comandaId: number; avisoDaPreConta: string | null }
   | { nome: 'resultado'; mesa: MesaDoSalao; resultado: PedidoAceito }
@@ -286,10 +295,16 @@ export default function App() {
             conexao={credenciais.conexao}
             loja={loja}
             atual={atendente}
+            aviso={tela.aviso}
+            pedidoEsperando={tela.pendente !== undefined}
             aoEscolher={async (escolhido) => {
               await guardarAtendente(escolhido);
               setAtendente(escolhido);
-              setTela({ nome: 'salao' });
+              setTela(
+                tela.pendente
+                  ? { nome: 'pedido', mesa: tela.pendente.mesa, carrinho: tela.pendente.carrinho }
+                  : { nome: 'salao' },
+              );
             }}
             aoFalhar={aoFalhar}
           />
@@ -331,6 +346,13 @@ export default function App() {
             conexao={credenciais.conexao}
             mesa={tela.mesa}
             funcionarioId={atendente.id}
+            carrinhoInicial={tela.carrinho}
+            aoAtendenteRecusado={async (mensagem, carrinho) => {
+              // Quem estava guardado não vale mais: reabrir o app pergunta de novo.
+              await esquecerAtendente();
+              setAtendente(null);
+              setTela({ nome: 'quem_sou', aviso: mensagem, pendente: { mesa: tela.mesa, carrinho } });
+            }}
             // Quem veio da conta ("Adicionar itens") volta para ela; mesa sem
             // conta volta ao salão. Pedido anotado e não enviado nunca sai por
             // aqui em silêncio: o PedidoTela pergunta antes (regra do PDV).

@@ -94,6 +94,18 @@ describe('escolher', () => {
     expect(props.aoEscolher).toHaveBeenCalledWith({ id: 7, nome: 'Zé' });
   });
 
+  it('voltou por recusa do Núcleo: mostra a mensagem dele e diz que o pedido continua anotado', async () => {
+    await montar({
+      aviso: 'O funcionário Zé está desativado e não pode ser vinculado.',
+      pedidoEsperando: true,
+    });
+
+    expect(await screen.findByText('O funcionário Zé está desativado e não pode ser vinculado.')).toBeTruthy();
+    expect(
+      screen.getByText('O pedido não foi enviado e continua anotado. Escolha quem está atendendo para enviá-lo.'),
+    ).toBeTruthy();
+  });
+
   it('quem já está escolhido aparece marcado (veio do "trocar")', async () => {
     await montar({ atual: { id: 3, nome: 'Bia' } });
 
