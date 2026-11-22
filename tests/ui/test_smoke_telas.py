@@ -12,6 +12,8 @@ nenhum caixa aberto).
 
 from __future__ import annotations
 
+from PySide6.QtWidgets import QWidget
+
 from gestor_comercial.ui.views.caixa_view import CaixaView
 from gestor_comercial.ui.views.cardapio_view import CardapioView
 from gestor_comercial.ui.views.mesas_view import MesasView
@@ -23,7 +25,9 @@ from gestor_comercial.ui.views.mesas_view import MesasView
 
 def test_todas_as_telas_montam(todas_as_telas):
     for nome, tela in todas_as_telas.items():
-        assert tela is not None, f"{nome} não montou"
+        assert isinstance(tela, QWidget), f"{nome} não montou"
+    # As telas que mexem em dinheiro não podem sumir da lista sem ninguém notar.
+    assert {"Pagamento", "Caixa", "Histórico de Caixa", "Dashboard Mensal"} <= set(todas_as_telas)
 
 
 def test_todas_as_telas_sobrevivem_a_um_atualizar(todas_as_telas):
@@ -38,7 +42,12 @@ def test_todas_as_telas_sobrevivem_a_um_atualizar(todas_as_telas):
         if atualizar is None:
             continue
         atualizar()  # não pode levantar
-        assert tela is not None, f"{nome} não sobreviveu ao atualizar()"
+        assert tela.isEnabled(), f"{nome} não sobreviveu ao atualizar()"
+
+    # Sem caixa aberto, a tela do Caixa não mostra dinheiro nenhum do turno.
+    caixa = todas_as_telas["Caixa"]
+    assert caixa._label_saldo.text() == "R$ 0,00"
+    assert caixa._label_recebido.text() == "R$ 0,00"
 
 
 def test_telas_com_dado_real_montam(

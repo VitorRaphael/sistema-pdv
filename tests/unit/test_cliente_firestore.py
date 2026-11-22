@@ -123,7 +123,15 @@ def test_reenviar_bate_na_mesma_url():
 
 
 def test_resposta_200_nao_levanta():
-    cliente(TransporteFalso()).enviar("restaurantes/f/vendas", "venda-1", {})
+    transporte = TransporteFalso()
+
+    cliente(transporte).enviar("restaurantes/f/vendas", "venda-1", {"total": "38.00"})
+
+    # Aceitar o 200 não basta: a venda tem que ter saído uma vez, para o documento certo.
+    assert len(transporte.pedidos) == 1
+    url, corpo = transporte.pedidos[0]
+    assert url.endswith("/documents/restaurantes/f/vendas/venda-1")
+    assert corpo == {"fields": {"total": {"stringValue": "38.00"}}}
 
 
 # --- as falhas --------------------------------------------------------------
