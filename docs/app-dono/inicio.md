@@ -3,7 +3,7 @@
 A primeira tela do app do dono. Responde: **"como está a minha loja hoje e neste mês?"**
 
 ## O que aparece, de cima para baixo
-1. **Cabeçalho da loja**: emblema da marca (roxo e dourado) à esquerda, o **nome da loja** cadastrado no PDV em dourado com a linha **Última atualização** logo abaixo, e o **sino de alertas** à direita (com ponto laranja quando há algum ponto de atenção — tocar leva direto para **Contexto e Insights**).
+1. **Cabeçalho da loja**: **logo oficial da Scooby Lanches** (`mobile/assets/scooby-logo.png`) à esquerda, o **nome da loja** cadastrado no PDV em dourado com a linha **Última atualização** logo abaixo, e o **sino de alertas** à direita (com ponto laranja quando há algum ponto de atenção — tocar leva direto para **Contexto e Insights**).
 2. **Vendas do mês** (bloco principal no topo), descrito abaixo.
 3. **Análise de Hoje** (com seletor lavanda **Hoje · Ontem · Semana · Mês**): grade 2×2 de cartões brancos com **Pedidos**, **Faturamento**, **Lucro estimado** e **Ticket Médio**, cada um com sua variação contra o período anterior, além dos dois cartões suaves de **Pedidos cancelados** e **Perda por cancelamento**.
 4. **Contexto e Insights**: cartão âmbar com a leitura prática do mês e do período — projeção mensal, alertas de métricas que pioraram (com dica de ação) ou resumo do que vai bem.
@@ -44,4 +44,4 @@ Os dias em que a loja fecha (segunda-feira) entram igualmente na conta dos dois 
 ### De onde vêm os números
 O PDV soma as vendas fechadas por dia e publica os documentos `comparativo` e `dia-AAAA-MM-DD` na nuvem (Firebase). O app só lê e exibe: não faz conta de dinheiro nem inventa metas.
 - PDV: `src/gestor_comercial/nuvem/comparativo.py` e `src/gestor_comercial/nuvem/consultor.py`
-- App: `mobile/src/telas/VisaoGeralTela.tsx`, `mobile/src/telas/DonoCasca.tsx` e `mobile/src/dono/tema.ts`
+- App: `mobile/src/telas/VisaoGeralTela.tsx`, `mobile/src/telas/DonoCasca.tsx`, `mobile/src/telas/PecasDoDono.tsx` e `mobile/src/dono/tema.ts`

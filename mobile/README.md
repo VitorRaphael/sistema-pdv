@@ -1,15 +1,16 @@
-# App do Projeto Turing — atendente (V2 Fase 2) e dono (V2 Fase 4)
+# App do Projeto Turing — atendente (V2 Fase 2), dono (V2 Fase 4) e totem (V2 Fase 5)
 
-Um aplicativo, dois papéis, escolhidos numa porta de entrada que só aparece no
+Um aplicativo, três papéis, escolhidos numa porta de entrada que só aparece no
 aparelho que ainda não sabe quem é:
 
 | Papel | Com quem fala | Precisa de |
 |---|---|---|
-| **Atendente** | o **Núcleo** (o PDV), pela Wi-Fi da loja | o QR do caixa; **nada de internet** |
+| **Atendente** | o **Núcleo** (o PDV), pela Wi-Fi da loja | o QR do caixa (`token_atendente`); **nada de internet** |
 | **Dono** | o **Firestore**, pela internet | e-mail, senha e o vínculo com a loja |
+| **Totem** | o **Núcleo** (o PDV), pela Wi-Fi da loja | o QR próprio do totem (`papel=totem`, `token_totem`); **nada de internet** |
 
-A ordem da abertura é **papel guardado → pareamento → pergunta**: o celular que
-já pareou cai direto no salão, sem um toque a mais.
+A ordem da abertura é **papel guardado → pareamento → pergunta**: o aparelho que
+já pareou cai direto no seu fluxo (salão no atendente ou quiosque no totem), sem um toque a mais.
 
 ## Atendente
 
@@ -55,7 +56,7 @@ PDV.
 ## Conferências
 
 ```bash
-npm test           # 420 testes (jest-expo): QR, conversa com o Núcleo, pagamento, login e leitura da nuvem
+npm test           # testes (jest-expo): QR, conversa com o Núcleo, pagamento, login, leitura da nuvem e totem
 npx tsc --noEmit   # tipos
 npx expo lint      # regras do React e do TypeScript
 npx expo-doctor    # configuração e versões
@@ -65,34 +66,38 @@ npx expo-doctor    # configuração e versões
 
 | Tela | Arquivo | Para quê |
 |---|---|---|
-| Pareamento | `src/telas/PareamentoTela.tsx` | Ler o QR (ou digitar), guardar endereço/token/senha |
-| Salão | `src/telas/SalaoTela.tsx` | A grade de mesas, com as cores do PDV |
+| Pareamento | `src/telas/PareamentoTela.tsx` | Ler o QR (ou digitar), guardar endereço/token/senha (atendente ou totem) |
+| Salão | `src/telas/SalaoTela.tsx` | Grade densa de 5 colunas com busca `Nº`, filtros (Todas/Livres/Ocupadas) e cores verde/vermelho do PDV |
 | Pedido | `src/telas/PedidoTela.tsx` | Cardápio, carrinho e envio |
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
 | Conta | `src/telas/ContaTela.tsx` | A conta da mesa como está; fechar conta e cancelar item/conta (com senha) |
 | Pagamento | `src/telas/PagamentoTela.tsx` | Forma de pagamento, teclado numérico, parcial ou total, "por pessoa" e assinatura do consumo interno (`Assinatura.tsx`, `AssinaturaPad.tsx`) |
-| Entrada | `src/telas/EntradaTela.tsx` | Atendente ou dono |
-| Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`). Seguem a paleta do `ProvedorDeTema` mais próximo: escuro por padrão, claro no fluxo do dono |
-| Login do dono | `src/telas/DonoLoginTela.tsx` | E-mail e senha, ou o que falta configurar |
-| Casca do dono | `src/telas/DonoCasca.tsx` | Cabeçalho com a loja e a barra de abas flutuante (Início, Caixa, Vendas, Produtos, Mais) |
-| Visão geral | `src/telas/VisaoGeralTela.tsx` | Performance do período, gráfico de linha dos 7 dias, mais vendidos, serviço, consultor e ferramentas |
-| Caixa, Vendas, Produtos, Mais | `src/telas/CaixaTela.tsx` e vizinhas | As abas do layout de 2026-11-01 (`docs/V2.md` §"O layout novo do app do dono") |
-| Pessoas e Horários | `src/telas/PessoasTela.tsx`, `HorariosTela.tsx` | Abertas pelos "Ver mais" da aba Mais; a quitação do consumo mora em Pessoas |
-| Peças do dono | `src/telas/PecasDoDono.tsx`, `Icone.tsx`, `GraficoDeLinha.tsx` | Título, seletor segmentado, cartão branco, avatar com inicial, ícones e o gráfico (`react-native-svg`, só do lado do dono) |
+| Entrada | `src/telas/EntradaTela.tsx` | Logo oficial Scooby Lanches (`assets/scooby-logo.png`) e seleção de papel (Atendente, Dono ou Totem) |
+| Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`). Seguem a paleta clara creme/bege do `ProvedorDeTema` mais próximo |
+| Login do dono | `src/telas/DonoLoginTela.tsx` | Logo oficial da loja, e-mail e senha, ou o que falta configurar |
+| Casca do dono | `src/telas/DonoCasca.tsx` | Cabeçalho com a logo/loja e a barra inferior fixa de 4 abas (**Dashboard**, **Vendas**, **Financeiro**, **Menu**) |
+| Visão geral | `src/telas/VisaoGeralTela.tsx` | Dashboard editorial: Vendas do mês (projeção do PDV + chips Out/Set/Ago), Análise de Hoje 2×2, Contexto e Insights âmbar, gráfico de 7 dias, mais vendidos, serviço e ferramentas |
+| Financeiro, Vendas, Menu e subtelas | `src/telas/CaixaTela.tsx`, `VendasTela.tsx`, `MaisTela.tsx` e vizinhas | Abas da barra do dono e subtelas abertas pelo Menu (`ProdutosTela`, `FuncionariosTela`, `DesempenhoTela`, `PessoasTela`, `HorariosTela`) |
+| Peças do dono | `src/telas/PecasDoDono.tsx`, `Icone.tsx`, `GraficoDeLinha.tsx` | Emblema oficial (`assets/scooby-logo.png`), título, seletor segmentado, cartão branco, avatar com inicial, ícones e gráfico (`react-native-svg`, só do lado do dono) |
+| Totem (Modo A) | `src/telas/totem/` (`FluxoDoTotem`, `TotemNome`, `TotemConsumo`, `TotemCardapio`, `TotemRevisao`, `TotemConfirmado`, `TotemFechado`, `TotemSaida`, `TecladoNomeTotem`) | Autoatendimento em tablet paisagem com logo oficial na tela inicial, tema bege/laranja/roxo e teclado virtual próprio mais largo (`123`/`ABC` + atalhos na observação da sacola) sem teclado nativo do Android |
 
-O dono usa um **tema claro** (`src/dono/tema.ts`), e o atendente continua no
-escuro de `src/cores.ts`: o celular do garçom fica aceso o turno inteiro à noite.
+## Tema unificado (Scooby Lanches)
+
+Os três papéis compartilham o **tema claro creme/bege Scooby Lanches** (fundo `#FAF6EE`, cartões brancos `#FFFFFF`, laranja `#EA7E1E`, roxo `#7B3FA0` e verde/vermelho semânticos):
+- **Atendente e Entrada**: `src/cores.ts` e `src/telas/visualAtendente.tsx` (verde nas mesas livres, vermelho nas ocupadas, controles em pedra suave `#EFECE4` e destaque laranja).
+- **Dono**: `src/dono/tema.ts` (editorial creme/branco, seletor lavanda, cartões elevados e alerta âmbar).
+- **Totem**: `src/totem/tema.ts` (fundo bege `#FAF6EE`, cartões brancos, **Laranja `#EA7E1E`** como destaque principal e **Roxo `#7B3FA0`** como secundário).
 
 A navegação é um estado em `App.tsx`, não uma biblioteca de rotas: o fluxo do
-atendente são quatro telas numa linha reta e ninguém digita URL num food truck.
-O fluxo do dono inteiro é um componente só, `src/dono/FluxoDoDono.tsx`.
+atendente são telas numa linha reta, o do dono é `src/dono/FluxoDoDono.tsx` e o
+do totem é `src/telas/totem/FluxoDoTotem.tsx`.
 
 ## Dono
 
 O app do dono lê o **espelho** que o PDV sobe para o Firestore (V2 Fase 3): o
-que já fechou, nunca o que está acontecendo agora. Ele **não escreve nada** —
-`allow write: if false` vale para ele também, porque a verdade mora no SQLite
-da máquina do pai.
+que já fechou, nunca o que está acontecendo agora. Ele **não escreve nada** nas
+vendas — a verdade mora no SQLite da máquina do pai (detalhes tela a tela em
+[`../docs/app-dono/README.md`](../docs/app-dono/README.md)).
 
 Antes de ele funcionar, alguém com a conta do Firebase precisa fazer as etapas
 **8.1 a 8.5** de
@@ -103,13 +108,19 @@ criar o documento `donos/{uid}` com o `restaurante_id` da loja e publicar as
 regras. Enquanto faltar, o app **diz na tela exatamente o que falta** e o PDV
 continua vendendo igual.
 
-**A primeira tela é provisória, e isso está escrito nela.** O menu inicial do
-app do dono ainda vai ser projetado; o que esta fase entregou é o alicerce —
-entrada, login, vínculo e leitura.
-
 Não há cadastro nem "esqueci minha senha" dentro do app, de propósito: a conta
 nasce e muda no console, e é isso que impede que qualquer pessoa que instale o
 aplicativo peça acesso ao faturamento.
+
+## Totem
+
+No papel **Totem (Modo A — pague no caixa)**, o cliente escolhe o nome, informa
+se vai consumir no local ou levar, monta o pedido e recebe o número (`T-001`...)
+enquanto o Núcleo imprime somente a via do cliente; cozinha e recibo saem após
+quitação no PDV. Toda digitação usa o **teclado virtual próprio** (`TecladoNomeTotem`
+para nome e observações de item na sacola; teclado numérico próprio na saída com
+senha Operacional/Master), sem abrir o teclado nativo do tablet. Ver detalhes em
+[`../docs/app-totem/README.md`](../docs/app-totem/README.md).
 
 ## As regras que este app obedece
 
@@ -128,11 +139,7 @@ aplicativo peça acesso ao faturamento.
 
 ## O que fica para depois
 
-- **Sem APK ainda.** Quando a hora chegar (`eas build`), duas coisas precisam
-  entrar: `expo-build-properties` com `android.usesCleartextTraffic: true` —
-  o Android 9+ bloqueia HTTP sem TLS e o contrato não tem TLS, de propósito
-  (rede fechada); e o ícone próprio, que hoje é o do template. No Expo Go nada
-  disso aparece, porque o Expo Go já permite HTTP.
+- **Build APK de release (EAS Build)** já está configurada em `eas.json` com `android.usesCleartextTraffic: true` para distribuição em produção (especialmente o Totem em tablet Android); o Expo Go segue como atalho para desenvolvimento.
 - **Pedido sem garçom vinculado.** A rota `GET /api/v1/funcionarios` já existe
   (hoje serve ao consumo interno no pagamento), mas o app ainda não deixa
   escolher o atendente ao lançar o pedido: o `funcionario_id` não é enviado e a

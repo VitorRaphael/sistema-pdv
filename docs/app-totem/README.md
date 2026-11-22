@@ -1,8 +1,8 @@
-# App do Totem — o cliente pede no tablet e paga no caixa (Modo A implementado, 2026-11-21)
+# App do Totem — o cliente pede no tablet e paga no caixa (Modo A implementado, atualizado 2026-11-22)
 
 > Parte do [[Projeto Turing]]. É o terceiro cliente do Núcleo, ao lado do
 > [[docs/mobile/contrato-da-api|app do atendente]] e do [[docs/app-dono/README|app do dono]].
-> Estado: **Modo A implementado e validado em ensaio físico no APK de release (`2644fb5d-2f67-465a-a897-0cf3b1d0a144`) na branch `fase-5-totem`; Modos B (Pix) e C (maquininha) ficam para fases futuras.**
+> Estado: **Modo A implementado, validado em ensaio físico e unificado no tema claro Scooby Lanches (bege/laranja/roxo + logo oficial + teclado virtual próprio em todas as entradas de texto, 2026-11-22), publicado no APK de release EAS (`411c3980-1e62-417d-8d7e-96bbd1a86141`); Modos B (Pix) e C (maquininha) ficam para fases futuras.**
 > A origem e as restrições estão em [[docs/ideia-maquininha/auditoria-2026-11-18]]; o diário de implementação está em [[docs/V2]] (§"Fase 5, o totem implementado").
 
 ## O que é
@@ -44,15 +44,14 @@ Maquininha (futuro B/C) ◄── nuvem ──────┘  └─ via do cli
 | Comanda sempre nova com `origem="TOTEM"`, `numero_pedido` sequencial por turno (`T-001`), `nome_cliente` e `tipo_consumo` | migrações `e9a1c3f5b208` e `f3c8d2a1b904`, `comanda_service.py` | **implementado e testado** |
 | Via do cliente (58 mm / 80 mm) e envio à cozinha somente após quitação | `via_cliente_formatter.py`, `impressao_service.py` (`imprimir_via_do_cliente`, `imprimir_ao_quitar`) | **implementado e testado** |
 | Cartão do Totem em Configurações (QR + token próprio) e identificação `TOTEM T-XXX` no PDV | `ui/widgets/pareamento_card.py`, `ui/views/mesas_view.py` | **implementado e testado** |
-| App do totem em `mobile/` (papel `'totem'`, tema claro Scooby Lanches, teclado próprio `A–Z` no nome, modo quiosque v1, APK de release via EAS) | `mobile/src/totem/`, `mobile/src/telas/totem/`, `mobile/eas.json` | **implementado e ensaiado no tablet** |
+| App do totem em `mobile/` (papel `'totem'`, tema claro bege/creme `#FAF6EE` com Laranja `#EA7E1E` principal e Roxo `#7B3FA0` secundário, logo oficial Scooby Lanches na tela inicial `TotemNome` e em `TotemFechado`, teclado virtual próprio mais largo com `123`/`ABC` para nome e observações do pedido na sacola + teclado numérico próprio na saída sem abrir o teclado nativo do Android, modo quiosque v1, APK de release via EAS) | `mobile/src/totem/`, `mobile/src/telas/totem/`, `mobile/eas.json` | **implementado e redesenhado (2026-11-22)** |
 
 ## O que fica fora do Modo A (próximas fases)
 
 1. Cobrança direta no totem — **Pix (Modo B)** e **cartão via API do adquirente (Modo C)**, incluindo identificador de transação em `pagamentos` (ver [[docs/app-totem/pagamento]]).
 2. Evolução de UX de **fila e abandono** de pedidos do totem no PDV.
 3. Decisão formal sobre **pré-conta manual** em comandas `TOTEM`.
-4. Refino visual do cardápio/teclado e avaliar teclado próprio também no campo opcional de observação da sacola.
-5. *Device owner* / MDM (hoje o quiosque v1 usa fixação de tela do Android + imersivo + tela acesa + paisagem + saída por toque escondido de 5 s com senha Operacional/Master e bloqueio `429` após 5 erros).
+4. *Device owner* / MDM (hoje o quiosque v1 usa fixação de tela do Android + imersivo + tela acesa + paisagem + saída por toque escondido de 5 s com senha Operacional/Master e bloqueio `429` após 5 erros).
 
 ## Regras que o totem herda (não negociáveis)
 
