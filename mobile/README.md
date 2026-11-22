@@ -72,6 +72,7 @@ npx expo-doctor    # configuração e versões
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
 | Conta | `src/telas/ContaTela.tsx` | A conta da mesa como está; fechar conta e cancelar item/conta (com senha) |
 | Pagamento | `src/telas/PagamentoTela.tsx` | Forma de pagamento, teclado numérico, parcial ou total, "por pessoa" e assinatura do consumo interno (`Assinatura.tsx`, `AssinaturaPad.tsx`) |
+| Painel do totem | `src/telas/PainelDoTotem.tsx` | **Temporário** (B2.3), até o totem ter API de pagamento: botão "Totem" do Salão abre pela direita "Totem · N aguardando" (`GET /totem/comandas`); tocar num pedido fecha a conta e abre o mesmo `PagamentoTela` |
 | Entrada | `src/telas/EntradaTela.tsx` | Logo oficial Scooby Lanches (`assets/scooby-logo.png`) e seleção de papel (Atendente, Dono ou Totem) |
 | Peças comuns | `src/ui.tsx` | `Toque`, `Botao`, `Cartao`, `Pilula`, `Campo`, `Cabecalho`: o vocabulário do PDV para o toque (alvo mínimo de 48px, resposta ao pressionar, vibração curta com `expo-haptics`). Seguem a paleta clara creme/bege do `ProvedorDeTema` mais próximo |
 | Login do dono | `src/telas/DonoLoginTela.tsx` | Logo oficial da loja, e-mail e senha, ou o que falta configurar |

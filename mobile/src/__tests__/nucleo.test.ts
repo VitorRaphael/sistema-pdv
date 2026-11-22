@@ -15,6 +15,7 @@ import {
   cancelarPedido,
   cardapio,
   comanda,
+  comandasDoTotem,
   contaParaPagamento,
   enviarPedido,
   fecharConta,
@@ -320,5 +321,41 @@ describe('fechar conta e receber pagamento (2026-11-07)', () => {
       codigo: 'REGRA',
       message: 'Feche para conferência antes de receber.',
     });
+  });
+});
+
+describe('pedidos do totem aguardando pagamento (B2.3, temporário)', () => {
+  it('lê a lista pela rota do contrato, com o token do atendente, e devolve como veio', async () => {
+    const corpo = {
+      versao_contrato: VERSAO_CONTRATO,
+      comandas: [
+        {
+          id: 412,
+          numero: 'T-017',
+          nome_cliente: 'Vitor',
+          total: '38.00',
+          aberta_em: '2026-11-22T19:03:12.345678',
+          quantidade_itens: 3,
+        },
+      ],
+    };
+    const espiao = fingirFetch(() => responder(200, corpo));
+
+    const lida = await comandasDoTotem(CONEXAO);
+
+    const [url, opcoes] = espiao.mock.calls[0];
+    expect(url).toBe('http://192.168.0.12:8000/api/v1/totem/comandas');
+    expect(opcoes.method).toBe('GET');
+    expect(opcoes.headers).toHaveProperty('X-Token-Atendente', 'abc123');
+    // Dinheiro chega e sai como texto: o app não soma nem converte.
+    expect(lida).toEqual(corpo);
+  });
+
+  it('token de totem (403) vira REGRA com a frase do Núcleo', async () => {
+    fingirFetch(() =>
+      responder(403, { erro: 'x', mensagem: 'Este aparelho não tem permissão para esta operação.', codigo: 'AcessoNegadoError' }),
+    );
+
+    await expect(comandasDoTotem(CONEXAO)).rejects.toMatchObject({ codigo: 'REGRA' });
   });
 });

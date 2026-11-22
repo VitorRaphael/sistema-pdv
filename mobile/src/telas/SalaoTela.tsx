@@ -11,6 +11,11 @@
  * Não há atualização automática: o app **pergunta quando precisa** (o contrato
  * v1 não tem WebSocket nem push). Puxar para baixo recarrega, e voltar de um
  * pedido recarrega — que são os dois momentos em que o salão mudou.
+ *
+ * O botão "Totem" abre pela direita o painel dos pedidos do totem aguardando
+ * pagamento (B2.3, **temporário** até o totem ter API de pagamento própria).
+ * Tocar num pedido abre o MESMO `PagamentoTela` da mesa, aqui dentro, para não
+ * mexer na navegação do `App.tsx`; voltar ou concluir reabre o painel, que relê.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -26,9 +31,11 @@ import {
 } from 'react-native';
 
 import { cores } from '../cores';
-import { MesaDoSalao } from '../contrato';
+import { ComandaDoTotem, MesaDoSalao } from '../contrato';
 import { Conexao, FalhaDoNucleo, mesas as buscarMesas } from '../nucleo';
 import { Cartao, Toque } from '../ui';
+import { PagamentoTela } from './PagamentoTela';
+import { PainelDoTotem } from './PainelDoTotem';
 import {
   IconeBusca,
   IconeSair,
@@ -63,6 +70,12 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
   const [filtro, setFiltro] = useState<Filtro>('todas');
   /** Busca rápida pelo número da mesa (só dígitos). */
   const [numeroBuscado, setNumeroBuscado] = useState('');
+  const [painelDoTotem, setPainelDoTotem] = useState(false);
+  /** O pedido do totem em pagamento, com o aviso da pré-conta (ou `null`). */
+  const [pagandoTotem, setPagandoTotem] = useState<{
+    pedido: ComandaDoTotem;
+    avisoDaPreConta: string | null;
+  } | null>(null);
 
   /** A leitura em si. Todo `setState` daqui acontece DEPOIS do `await`. */
   const buscar = useCallback(async () => {
@@ -122,6 +135,27 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
     };
   }, [salao, filtro, numeroBuscado]);
 
+  if (pagandoTotem !== null) {
+    const voltarAoPainel = () => {
+      setPagandoTotem(null);
+      setPainelDoTotem(true);
+    };
+    return (
+      <PagamentoTela
+        conexao={conexao}
+        comandaId={pagandoTotem.pedido.id}
+        numeroDaMesa={null}
+        numeroDoTotem={pagandoTotem.pedido.numero}
+        avisoDaPreConta={pagandoTotem.avisoDaPreConta}
+        aoVoltar={voltarAoPainel}
+        aoConcluir={voltarAoPainel}
+        // Pedido do totem não ocupa mesa: a grade não muda, e o painel relê ao reabrir.
+        aoMudar={() => undefined}
+        aoFalhar={aoFalhar}
+      />
+    );
+  }
+
   if (salao === null && recarregando) {
     return (
       <View style={[estilos.tela, estilos.centro]}>
@@ -149,6 +183,15 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
             <View style={[estilos.badge, estilos.badgeOcupada]}>
               <Text style={[estilos.badgeTextoOcupada, numerosTabulares]}>{ocupadas} ocupadas</Text>
             </View>
+            <Toque
+              accessibilityRole="button"
+              accessibilityLabel="Abrir pedidos do totem"
+              onPress={() => setPainelDoTotem(true)}
+              hitSlop={6}
+              style={[estilos.badge, estilos.badgeTotem]}
+            >
+              <Text style={estilos.badgeTextoTotem}>Totem</Text>
+            </Toque>
             <Toque
               accessibilityRole="button"
               accessibilityLabel="Desconectar deste caixa"
@@ -229,6 +272,17 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
             <CartaoDeMesa mesa={item} aoTocar={aoEscolherMesa} />
           )
         }
+      />
+
+      <PainelDoTotem
+        conexao={conexao}
+        aberto={painelDoTotem}
+        aoFechar={() => setPainelDoTotem(false)}
+        aoPagar={(pedido, avisoDaPreConta) => {
+          setPainelDoTotem(false);
+          setPagandoTotem({ pedido, avisoDaPreConta });
+        }}
+        aoFalhar={aoFalhar}
       />
     </View>
   );
@@ -315,6 +369,12 @@ const estilos = StyleSheet.create({
   badgeOcupada: { backgroundColor: visual.ocupadaPilula },
   badgeTextoLivre: { color: visual.livreTexto, fontSize: 12, fontWeight: '700' },
   badgeTextoOcupada: { color: visual.ocupadaTag, fontSize: 12, fontWeight: '700' },
+  badgeTotem: {
+    backgroundColor: visual.cartaoNoPedido,
+    borderWidth: 1,
+    borderColor: visual.acentoBordaSuave,
+  },
+  badgeTextoTotem: { color: visual.acentoDestaque, fontSize: 12, fontWeight: '800' },
   sair: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   filtros: { alignItems: 'center', gap: 8, paddingTop: 10, paddingBottom: 10 },
   busca: {

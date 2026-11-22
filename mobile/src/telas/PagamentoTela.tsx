@@ -19,6 +19,10 @@
  *    toques são dois pagamentos.
  *  - **Nenhuma forma vem escolhida.** Um padrão passaria despercebido e o
  *    recebimento sairia na forma errada no fechamento do caixa.
+ *
+ * A mesma tela recebe os pedidos do totem (B2.3, temporário): com
+ * `numeroDoTotem`, só os textos trocam "Mesa N" pelo número do pedido — o
+ * recebimento e as regras são os mesmos.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -55,7 +59,10 @@ import { IconeCheck, IconeVoltar, MiniaturaDoProduto, numerosTabulares, visual }
 type Props = {
   conexao: Conexao;
   comandaId: number;
-  numeroDaMesa: number;
+  /** A mesa da conta; `null` no pedido do totem, que vem com `numeroDoTotem`. */
+  numeroDaMesa: number | null;
+  /** "T-017": a conta é um pedido do totem (B2.3, temporário). */
+  numeroDoTotem?: string | null;
   /** O aviso âmbar da pré-conta que não saiu (vem do "Fechar conta"), ou `null`. */
   avisoDaPreConta: string | null;
   /** "Voltar à mesa": a conta continua em conferência, com o que já foi recebido. */
@@ -76,6 +83,39 @@ const FORMAS: { forma: FormaDePagamento; rotulo: string }[] = [
   { forma: 'CONSUMO_INTERNO', rotulo: 'Consumo' },
 ];
 
+type TextosDaConta = ReturnType<typeof textosDaConta>;
+
+/** O que a tela diz sobre a origem da conta: a mesa, ou o pedido do totem (B2.3). */
+function textosDaConta(numeroDaMesa: number | null, numeroDoTotem: string | null | undefined) {
+  if (numeroDoTotem) {
+    return {
+      voltar: 'Voltar',
+      voltarRotulo: 'Voltar aos pedidos do totem',
+      sobretitulo: 'PEDIDO DO TOTEM',
+      titulo: `Receber pagamento · ${numeroDoTotem}`,
+      consumo: 'CONSUMO DO PEDIDO',
+      concluido: `Pedido ${numeroDoTotem} pago`,
+      concluidoTexto: 'Pagamento registrado. O pedido foi liberado para a cozinha.',
+      papelSaiu: 'Pedido enviado à cozinha e recibo à impressora.',
+      // Ao quitar saem dois papéis (cozinha e recibo): a falha pode ser de qualquer um.
+      papelFalhou: 'O pagamento foi registrado, mas a impressão falhou. Avise o caixa e a cozinha.',
+      concluir: 'Voltar aos pedidos do totem',
+    };
+  }
+  return {
+    voltar: 'Voltar à mesa',
+    voltarRotulo: 'Voltar à mesa',
+    sobretitulo: 'FECHAMENTO DE MESA',
+    titulo: `Receber pagamento · Mesa ${numeroDaMesa}`,
+    consumo: 'CONSUMO DA MESA',
+    concluido: `Mesa ${numeroDaMesa} fechada`,
+    concluidoTexto: 'Pagamento registrado. A mesa está livre.',
+    papelSaiu: 'Recibo de pagamento enviado à impressora.',
+    papelFalhou: 'O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.',
+    concluir: 'Voltar ao salão',
+  };
+}
+
 /** "44.00" → "44,00": só troca o separador para o campo; não é conta. */
 function paraOCampo(valor: string): string {
   return valor.replace('.', ',');
@@ -93,6 +133,7 @@ export function PagamentoTela({
   conexao,
   comandaId,
   numeroDaMesa,
+  numeroDoTotem,
   avisoDaPreConta,
   aoVoltar,
   aoConcluir,
@@ -100,6 +141,7 @@ export function PagamentoTela({
   aoFalhar,
 }: Props) {
   const fotos = useFotosDoCardapio(conexao);
+  const textos = textosDaConta(numeroDaMesa, numeroDoTotem);
   const [conta, setConta] = useState<ContaParaPagamento | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [pessoas, setPessoas] = useState(1);
@@ -211,24 +253,24 @@ export function PagamentoTela({
   }
 
   if (concluido !== null) {
-    return <Concluido numero={numeroDaMesa} aceito={concluido} aoConcluir={aoConcluir} />;
+    return <Concluido textos={textos} aceito={concluido} aoConcluir={aoConcluir} />;
   }
 
   const topo = (
     <View style={estilos.cabecalho}>
       <Toque
         accessibilityRole="button"
-        accessibilityLabel="Voltar à mesa"
+        accessibilityLabel={textos.voltarRotulo}
         onPress={aoVoltar}
         hitSlop={12}
         style={estilos.voltar}
       >
         <IconeVoltar cor={visual.acento} tamanho={20} />
-        <Text style={estilos.voltarTexto}>Voltar à mesa</Text>
+        <Text style={estilos.voltarTexto}>{textos.voltar}</Text>
       </Toque>
-      <Text style={estilos.sobretitulo}>FECHAMENTO DE MESA</Text>
+      <Text style={estilos.sobretitulo}>{textos.sobretitulo}</Text>
       <Text accessibilityRole="header" style={estilos.titulo}>
-        {`Receber pagamento · Mesa ${numeroDaMesa}`}
+        {textos.titulo}
       </Text>
       <Text style={estilos.comanda}>{`Comanda #${comandaId}`}</Text>
     </View>
@@ -267,7 +309,7 @@ export function PagamentoTela({
         ) : null}
 
         <View style={estilos.cartao}>
-          <Text style={estilos.secao}>CONSUMO DA MESA</Text>
+          <Text style={estilos.secao}>{textos.consumo}</Text>
           {conta.itens.map((item, i) => (
             <View key={`${item.produto_id}-${i}`} style={[estilos.linha, i > 0 && estilos.linhaComDivisor]}>
               <MiniaturaDoProduto base64={fotos[String(item.produto_id)]} tamanho={32} />
@@ -423,11 +465,11 @@ export function PagamentoTela({
 
 /** A conta quitada: o troco, se houve, e o que aconteceu com o recibo. */
 function Concluido({
-  numero,
+  textos,
   aceito,
   aoConcluir,
 }: {
-  numero: number;
+  textos: TextosDaConta;
   aceito: PagamentoAceito;
   aoConcluir: () => void;
 }) {
@@ -435,8 +477,8 @@ function Concluido({
   return (
     <View style={[estilos.tela, estilos.concluido]}>
       <IconeCheck cor={visual.livre} tamanho={64} />
-      <Text accessibilityRole="header" style={estilos.concluidoTitulo}>{`Mesa ${numero} fechada`}</Text>
-      <Text style={estilos.concluidoTexto}>Pagamento registrado. A mesa está livre.</Text>
+      <Text accessibilityRole="header" style={estilos.concluidoTitulo}>{textos.concluido}</Text>
+      <Text style={estilos.concluidoTexto}>{textos.concluidoTexto}</Text>
       {aceito.troco !== null ? (
         <Cartao tom="marca" style={estilos.troco}>
           <Text style={estilos.trocoRotulo}>TROCO</Text>
@@ -446,20 +488,20 @@ function Concluido({
       {reciboFalhou ? (
         <Cartao tom="aviso" style={[estilos.troco, estilos.cartaoAviso]}>
           <Text style={estilos.avisoTexto}>
-            O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.
+            {textos.papelFalhou}
             {aceito.impressao?.mensagem ? `\n\n${aceito.impressao.mensagem}` : ''}
           </Text>
         </Cartao>
       ) : (
-        <Text style={estilos.concluidoTexto}>Recibo de pagamento enviado à impressora.</Text>
+        <Text style={estilos.concluidoTexto}>{textos.papelSaiu}</Text>
       )}
       <Toque
         accessibilityRole="button"
-        accessibilityLabel="Voltar ao salão"
+        accessibilityLabel={textos.concluir}
         onPress={aoConcluir}
         style={[estilos.registrar, estilos.botaoConcluido]}
       >
-        <Text style={estilos.registrarTexto}>Voltar ao salão</Text>
+        <Text style={estilos.registrarTexto}>{textos.concluir}</Text>
       </Toque>
     </View>
   );
