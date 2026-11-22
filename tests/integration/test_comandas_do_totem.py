@@ -174,3 +174,176 @@ def test_pagar_pedido_do_totem_pela_api_do_atendente_imprime_cozinha_e_recibo_co
     assert driver.cupons_de("Caixa") == cupons_no_caixa + 1
     assert all(item.impresso_em is not None for item in uow.itens.listar_por_comanda(comanda_id))
     assert uow.comandas.buscar_por_id(comanda_id).status.value == "FECHADA"
+
+
+# ----------------------------------------------------------------------
+# 2. GET /api/v1/totem/comandas — o painel "Totem · N aguardando"
+# ----------------------------------------------------------------------
+
+ROTA = "/api/v1/totem/comandas"
+
+
+def _lista(api, cabecalho_atendente):
+    resposta = api.get(ROTA, headers=cabecalho_atendente)
+    assert resposta.status_code == 200, resposta.text
+    return resposta.json()
+
+
+def test_painel_do_totem_sem_pedido_devolve_lista_vazia(api, cabecalho_atendente, caixa_do_gerente):
+    assert _lista(api, cabecalho_atendente) == {"versao_contrato": 1, "comandas": []}
+
+
+def test_painel_do_totem_traz_so_comanda_do_totem(
+    api, uow, auth, gerente, mesa, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto
+):
+    """Mesa e balcão do PDV ficam de fora: o painel é só do que o totem gerou."""
+    from gestor_comercial.services.comanda_service import ComandaService
+
+    na_mesa = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho_atendente,
+        json={"mesa_id": mesa.id, "itens": [{"produto_id": produto.id, "quantidade": 1}]},
+    )
+    assert na_mesa.status_code == 201
+    pdv = ComandaService(uow, auth)
+    balcao = pdv.abrir_balcao()
+    pdv.lancar_item(balcao.id, produto.id, 1)
+    do_totem = _pedido_do_totem(api, cabecalho_totem, produto)
+
+    corpo = _lista(api, cabecalho_atendente)
+
+    assert [c["id"] for c in corpo["comandas"]] == [do_totem["comanda_id"]]
+
+
+def test_painel_do_totem_traz_numero_nome_total_abertura_e_unidades(
+    api, uow, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto, categoria
+):
+    """O total é o da conta de pagamento (item cancelado fora) e as unidades
+    contam só o que não foi cancelado."""
+    from gestor_comercial.domain.produto import Produto
+    from tests.conftest import PIN_LOGIN
+
+    refri = uow.produtos.salvar(Produto(nome="Refri", preco=Decimal("7.50"), categoria_id=categoria.id))
+    uow.commit()
+    criado = api.post(
+        "/api/v1/totem/pedidos",
+        headers=cabecalho_totem,
+        json={
+            "chave": str(uuid.uuid4()),
+            "nome_cliente": "Vitor",
+            "itens": [
+                {"produto_id": produto.id, "quantidade": 2},
+                {"produto_id": refri.id, "quantidade": 1},
+                {"produto_id": refri.id, "quantidade": 3},
+            ],
+        },
+    ).json()
+    comanda_id = criado["comanda_id"]
+    cancelado = uow.itens.listar_por_comanda(comanda_id)[-1]
+    resposta = api.post(
+        f"/api/v1/comandas/{comanda_id}/itens/{cancelado.id}/cancelar",
+        headers=cabecalho_atendente,
+        json={"motivo": "Cliente desistiu", "senha": PIN_LOGIN},
+    )
+    assert resposta.status_code == 200, resposta.text
+
+    (linha,) = _lista(api, cabecalho_atendente)["comandas"]
+    conta = api.get(f"/api/v1/comandas/{comanda_id}/pagamento", headers=cabecalho_atendente).json()
+
+    assert linha["id"] == comanda_id
+    assert linha["numero"] == "T-001" == criado["numero"]
+    assert linha["nome_cliente"] == "Vitor"
+    # Texto, nunca número, e igual ao da conta de pagamento: 2 × 10,00 + 1 × 7,50.
+    assert linha["total"] == "27.50" == conta["total"]
+    assert isinstance(linha["total"], str)
+    assert linha["quantidade_itens"] == 3
+    aberta_em = uow.comandas.buscar_por_id(comanda_id).aberta_em
+    assert datetime.fromisoformat(linha["aberta_em"]) == aberta_em
+
+
+def test_painel_do_totem_mantem_conta_em_conferencia_com_pagamento_parcial(
+    api, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto, impressoras
+):
+    """Pago em parte ainda está aguardando; o total continua o da conta."""
+    criado = _pedido_do_totem(api, cabecalho_totem, produto, quantidade=2)
+    comanda_id = criado["comanda_id"]
+    api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente)
+    parcial = api.post(
+        f"/api/v1/comandas/{comanda_id}/pagamentos",
+        headers=cabecalho_atendente,
+        json={"forma": "PIX", "valor": "5,00"},
+    )
+    assert parcial.json()["comanda_fechada"] is False
+
+    (linha,) = _lista(api, cabecalho_atendente)["comandas"]
+    conta = api.get(f"/api/v1/comandas/{comanda_id}/pagamento", headers=cabecalho_atendente).json()
+
+    assert linha["id"] == comanda_id
+    assert linha["total"] == "20.00" == conta["total"]
+
+
+def test_painel_do_totem_tira_o_pedido_quitado(
+    api, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto, impressoras
+):
+    pago = _pedido_do_totem(api, cabecalho_totem, produto)
+    esperando = _pedido_do_totem(api, cabecalho_totem, produto)
+    api.post(f"/api/v1/comandas/{pago['comanda_id']}/fechar-conta", headers=cabecalho_atendente)
+    quitou = api.post(
+        f"/api/v1/comandas/{pago['comanda_id']}/pagamentos",
+        headers=cabecalho_atendente,
+        json={"forma": "DINHEIRO", "valor": "10,00"},
+    )
+    assert quitou.json()["comanda_fechada"] is True
+
+    corpo = _lista(api, cabecalho_atendente)
+
+    assert [c["id"] for c in corpo["comandas"]] == [esperando["comanda_id"]]
+
+
+def test_painel_do_totem_tira_o_pedido_cancelado(
+    api, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto, impressoras
+):
+    from tests.conftest import PIN_LOGIN
+
+    cancelado = _pedido_do_totem(api, cabecalho_totem, produto)
+    esperando = _pedido_do_totem(api, cabecalho_totem, produto)
+    resposta = api.post(
+        f"/api/v1/comandas/{cancelado['comanda_id']}/cancelar",
+        headers=cabecalho_atendente,
+        json={"motivo": "Cliente foi embora", "senha": PIN_LOGIN},
+    )
+    assert resposta.status_code == 200, resposta.text
+
+    corpo = _lista(api, cabecalho_atendente)
+
+    assert [c["id"] for c in corpo["comandas"]] == [esperando["comanda_id"]]
+
+
+def test_painel_do_totem_traz_o_mais_antigo_primeiro(
+    api, uow, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto
+):
+    """A ordem é a da abertura, e não a do id: quem espera há mais tempo vem antes."""
+    primeiro = _pedido_do_totem(api, cabecalho_totem, produto)["comanda_id"]
+    segundo = _pedido_do_totem(api, cabecalho_totem, produto)["comanda_id"]
+    terceiro = _pedido_do_totem(api, cabecalho_totem, produto)["comanda_id"]
+    for comanda_id, hora in ((primeiro, 19), (segundo, 20), (terceiro, 18)):
+        comanda = uow.comandas.buscar_por_id(comanda_id)
+        comanda.aberta_em = datetime(2026, 11, 22, hora, 0)
+        uow.comandas.salvar(comanda)
+    uow.commit()
+
+    corpo = _lista(api, cabecalho_atendente)
+
+    assert [c["id"] for c in corpo["comandas"]] == [terceiro, primeiro, segundo]
+    assert [c["numero"] for c in corpo["comandas"]] == ["T-003", "T-001", "T-002"]
+
+
+def test_painel_do_totem_e_so_do_atendente(api, cabecalho_atendente, cabecalho_totem, caixa_do_gerente):
+    """Apesar do prefixo `/totem/`: o tablet do cliente não lê os pedidos dos outros."""
+    sem_token = api.get(ROTA)
+    assert sem_token.status_code == 401
+    assert sem_token.json()["codigo"] == "NaoAutorizadoError"
+
+    do_totem = api.get(ROTA, headers=cabecalho_totem)
+    assert do_totem.status_code == 403
+    assert do_totem.json()["codigo"] == "AcessoNegadoError"

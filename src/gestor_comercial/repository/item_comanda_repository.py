@@ -79,6 +79,19 @@ class ItemComandaRepository(Repository[ItemComanda]):
         stmt = select(ItemComanda).where(ItemComanda.comanda_id == comanda_id).order_by(ItemComanda.id)
         return list(self.session.scalars(stmt))
 
+    def listar_por_comandas(self, comanda_ids: Iterable[int]) -> list[ItemComanda]:
+        """Os itens de VÁRIAS comandas numa consulta só, sem carregar relação nenhuma.
+
+        Serve o painel do totem do app do atendente (B2.3), que soma a conta de
+        cada pedido aguardando: `listar_por_comanda` pedido a pedido seria uma
+        consulta por linha do painel. Lista de ids vazia não toca no banco.
+        """
+        ids = list(comanda_ids)
+        if not ids:
+            return []
+        stmt = select(ItemComanda).where(ItemComanda.comanda_id.in_(ids)).order_by(ItemComanda.id)
+        return list(self.session.scalars(stmt))
+
     def listar_ativos_com_produto(self, comanda_id: int) -> list[ItemComanda]:
         """Itens não cancelados da comanda, com o produto de cada um já carregado.
 

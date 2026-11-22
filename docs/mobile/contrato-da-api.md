@@ -323,6 +323,53 @@ pediu. Se o cupom não saiu, a resposta continua **201**, com
 **âmbar** — "pedido registrado, avise a cozinha" — nunca em vermelho, e **nunca**
 oferece "tentar de novo": reenviar duplicaria o pedido.
 
+## Pedidos do totem aguardando pagamento — TEMPORÁRIO (2026-11-22, B2.3)
+
+> **Temporário.** Existe só até o totem ter API de pagamento própria (Modos B/C,
+> fora do Modo A). Quando o totem cobrar sozinho, esta rota e o painel do app
+> saem juntos. Aditivo: `versao_contrato` continua 1.
+
+No Modo A o totem só monta o pedido ("pague no caixa"). Para agilizar o
+pagamento, o app do atendente abre um painel pela direita no Salão,
+**"Totem · N aguardando"**, com os pedidos do totem ainda não pagos; tocar num
+deles leva ao **mesmo** fluxo de pagamento da mesa (`POST .../fechar-conta` e
+`POST .../pagamentos`, acima), sem rota de pagamento nova. Ao quitar, o Núcleo
+chama o mesmo `imprimir_ao_quitar` do PDV: a produção vai para a cozinha e o
+recibo sai na impressora padrão (ver [[docs/app-totem/contrato-da-api-totem]],
+"Impressão no Modo A"). Trancada por `tests/integration/test_comandas_do_totem.py`.
+
+### `GET /api/v1/totem/comandas`
+
+Só **atendente**, apesar do prefixo `/totem/`: token do totem → **403**, sem
+token → **401**. Só leitura, sem corpo.
+
+```json
+{
+  "versao_contrato": 1,
+  "comandas": [
+    {"id": 412, "numero": "T-017", "nome_cliente": "Vitor", "total": "38.00",
+     "aberta_em": "2026-11-22T19:03:12.345678", "quantidade_itens": 3}
+  ]
+}
+```
+
+- Só comandas com `origem = "TOTEM"` **ainda não quitadas** (`ABERTA` ou
+  `EM_CONFERENCIA`, inclusive com pagamento parcial). Paga (`FECHADA`) ou
+  cancelada (`CANCELADA`) sai da lista.
+- Ordem: **mais antiga primeiro** (`aberta_em`, depois `id`).
+- `numero`: o número do pedido no turno, como o totem e a via do cliente mostram.
+- `nome_cliente`: o que o cliente digitou no totem, ou `null`.
+- `total`: **texto**, calculado no Núcleo pela mesma soma da conta de pagamento:
+  é o `total` de `GET /comandas/{id}/pagamento` (o total da conta, não o que
+  falta; o que falta aparece na tela de pagamento). O app não soma nada.
+- `aberta_em`: data e hora local da abertura (ISO 8601, sem fuso), o mesmo
+  `aberta_em` que o PDV mostra.
+- `quantidade_itens`: unidades dos itens não cancelados (2 X-Burger + 1
+  refrigerante = 3).
+
+Nada pendente: `{"versao_contrato": 1, "comandas": []}`. O app pergunta ao abrir
+o painel e ao voltar do pagamento, nunca em intervalo fixo (máquina fraca).
+
 ## Erros
 
 Corpo sempre `{erro, mensagem, codigo}`, onde `codigo` é o nome da classe da

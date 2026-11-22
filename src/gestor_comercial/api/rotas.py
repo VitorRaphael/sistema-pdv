@@ -586,6 +586,33 @@ def criar_pedido_totem(
     )
 
 
+@roteador.get("/totem/comandas", response_model=schemas.ComandasDoTotem)
+def comandas_do_totem(
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
+) -> schemas.ComandasDoTotem:
+    """Os pedidos do totem que esperam pagamento, para o garçom cobrar pelo celular.
+
+    **Temporário (B2.3)**: até o totem ter API de pagamento própria. Só o
+    atendente lê (apesar do prefixo `/totem/`): o tablet do cliente não pode
+    ver os pedidos dos outros. O pagamento em si segue pelas rotas de sempre
+    (`fechar-conta` e `pagamentos`), que ao quitar chamam o mesmo
+    `imprimir_ao_quitar` do PDV.
+    """
+    return schemas.ComandasDoTotem(
+        comandas=[
+            schemas.ComandaDoTotem(
+                id=pedido.comanda_id,
+                numero=pedido.numero or f"T-{pedido.comanda_id:03d}",
+                nome_cliente=pedido.nome_cliente,
+                total=schemas.reais(pedido.total),
+                aberta_em=pedido.aberta_em,
+                quantidade_itens=pedido.quantidade_itens,
+            )
+            for pedido in contexto.comandas.pedidos_do_totem_aguardando_pagamento()
+        ]
+    )
+
+
 _TOTEM_SAIR_MAX_TENTATIVAS = 5
 _TOTEM_SAIR_BLOQUEIO_SEGUNDOS = 300.0
 

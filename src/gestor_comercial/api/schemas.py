@@ -13,6 +13,7 @@ mesmo arredondamento do resto do sistema (ROUND_HALF_UP, §`services/dinheiro`).
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 import uuid
@@ -335,3 +336,25 @@ class PedidoTotemAceito(RespostaBase):
 
 class SaidaTotem(BaseModel):
     senha: str = Field(max_length=32)
+
+
+class ComandaDoTotem(BaseModel):
+    """Um pedido do totem aguardando pagamento, no painel do app do atendente.
+
+    Temporário (B2.3), até o totem ter API de pagamento própria. `total` é o
+    mesmo de `GET /comandas/{id}/pagamento` (texto, do Núcleo); `quantidade_itens`
+    são as unidades dos itens não cancelados.
+    """
+
+    id: int
+    numero: str
+    nome_cliente: str | None = None
+    total: str
+    aberta_em: datetime
+    quantidade_itens: int
+
+
+class ComandasDoTotem(RespostaBase):
+    """`GET /totem/comandas`: o mais antigo primeiro; lista vazia quando nada espera."""
+
+    comandas: list[ComandaDoTotem] = Field(default_factory=list)
