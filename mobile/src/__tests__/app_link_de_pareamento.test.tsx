@@ -184,6 +184,23 @@ describe('link de pareamento com o app fechado (getInitialURL)', () => {
     expect(Alert.alert).not.toHaveBeenCalled();
   });
 
+  it('link do sistema apontando para fora da rede: avisa e não muda nada (ajuste de segurança)', async () => {
+    jaPareadoComo('atendente');
+    linkComOAppFechado('gestorcomercial://parear?v=1&url=http://203.0.113.9:8000&token=tok-falso');
+    await render(<App />);
+
+    expect(await screen.findByText('Salão')).toBeTruthy();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(
+      'Este código não aponta para um caixa da rede do food truck.',
+    );
+    // Só o aviso: nenhum botão que troque o caixa.
+    expect((Alert.alert as jest.Mock).mock.calls[0][2]).toBeUndefined();
+    expect(mockPareamento.guardar).not.toHaveBeenCalled();
+    // A única chamada de /mesas é a do salão: o endereço falso não foi contatado.
+    expect(mockNucleo.mesas).toHaveBeenCalledTimes(1);
+  });
+
   it('link que não é de pareamento é ignorado', async () => {
     linkComOAppFechado('exp://192.168.0.5:8081');
     await render(<App />);

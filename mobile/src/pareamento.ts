@@ -31,8 +31,39 @@ export type PapelDePareamento = 'atendente' | 'totem';
 
 export type Pareamento = Conexao & { papel: PapelDePareamento };
 
-/** O que o QR carrega. `null` quando o que foi lido não é um QR deste sistema. */
+/**
+ * O que o QR carrega. `null` quando o que foi lido não é um QR deste sistema,
+ * ou quando é, mas o endereço não é de um caixa na rede do food truck
+ * (`ehEnderecoDaRedeDaLoja`): um QR falso colado na mesa apontaria o app para
+ * outro servidor, e a senha de cancelamento digitada no app iria para lá.
+ */
 export function lerQr(conteudo: string): Pareamento | null {
+  const lido = lerQrSemConferirEndereco(conteudo);
+  return lido && ehEnderecoDaRedeDaLoja(lido.url) ? lido : null;
+}
+
+/** O QR é deste sistema, mas aponta para fora da rede da loja. A tela usa para dizer o porquê. */
+export function apontaParaForaDaRede(conteudo: string): boolean {
+  const lido = lerQrSemConferirEndereco(conteudo);
+  return lido !== null && !ehEnderecoDaRedeDaLoja(lido.url);
+}
+
+/**
+ * `http://` com IPv4 privado (10/8, 172.16/12, 192.168/16) e porta opcional, sem
+ * caminho — o mesmo critério de rede privada de `servidor.ip_da_maquina()` no
+ * PDV, que é quem monta o endereço do QR. Domínio, IP público, `localhost`,
+ * `127.0.0.1` e `https` não são o caixa do food truck.
+ */
+export function ehEnderecoDaRedeDaLoja(url: string): boolean {
+  const partes = /^http:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?$/i.exec(url);
+  if (!partes) return false;
+  const [a, b, c, d] = partes.slice(1, 5).map(Number);
+  if ([a, b, c, d].some((octeto) => octeto > 255)) return false;
+  if (partes[5] !== undefined && (Number(partes[5]) < 1 || Number(partes[5]) > 65535)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function lerQrSemConferirEndereco(conteudo: string): Pareamento | null {
   if (!conteudo.startsWith('gestorcomercial://parear')) return null;
 
   const url = decodeURIComponent(conteudo.match(/[?&]url=([^&]+)/)?.[1] ?? '');
@@ -60,7 +91,10 @@ function semBarraNoFim(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-/** O endereço digitado à mão, quando a câmera não é uma opção. */
+/**
+ * O endereço digitado à mão, quando a câmera não é uma opção. `null` se vazio
+ * ou se não for um caixa na rede do food truck (`ehEnderecoDaRedeDaLoja`).
+ */
 export function lerEnderecoDigitado(texto: string): string | null {
   const limpo = texto.trim();
   if (!limpo) return null;
@@ -71,7 +105,8 @@ export function lerEnderecoDigitado(texto: string): string | null {
   const comPorta = /:\d+$/.test(semBarraNoFim(comEsquema))
     ? comEsquema
     : `${semBarraNoFim(comEsquema)}:8000`;
-  return semBarraNoFim(comPorta);
+  const endereco = semBarraNoFim(comPorta);
+  return ehEnderecoDaRedeDaLoja(endereco) ? endereco : null;
 }
 
 export type Credenciais = {

@@ -7,14 +7,21 @@
  * para a tradução 401/403 → frase ser a mesma que o garçom vai ver.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { VERSAO_CONTRATO } from '../contrato';
 import { PareamentoTela } from '../telas/PareamentoTela';
 
+/** A câmera do app: com permissão, o teste dispara a leitura por `mockLerNaCamera`. */
+const mockCamera = { permissao: { granted: false, canAskAgain: true } };
+let mockLerNaCamera: ((leitura: { data: string }) => void) | null = null;
+
 jest.mock('expo-camera', () => ({
-  CameraView: () => null,
-  useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
+  CameraView: (props: { onBarcodeScanned: (leitura: { data: string }) => void }) => {
+    mockLerNaCamera = props.onBarcodeScanned;
+    return null;
+  },
+  useCameraPermissions: () => [mockCamera.permissao, jest.fn()],
 }));
 
 const URL_DO_PDV = 'http://192.168.0.12:8000';
@@ -85,6 +92,8 @@ function rotasChamadas(espiao: ReturnType<typeof fingirNucleo>) {
 
 afterEach(() => {
   (globalThis as { fetch: unknown }).fetch = fetchOriginal;
+  mockCamera.permissao = { granted: false, canAskAgain: true };
+  mockLerNaCamera = null;
 });
 
 describe('PareamentoTela — confere o token na rota do papel lido', () => {
@@ -165,4 +174,44 @@ describe('PareamentoTela — confere o token na rota do papel lido', () => {
     ).toBeTruthy();
     expect(aoParear).not.toHaveBeenCalled();
   });
+});
+
+describe('PareamentoTela — só caixa na rede do food truck (ajuste de segurança)', () => {
+  it('câmera do app: QR do sistema com endereço de fora recusa sem falar com ninguém', async () => {
+    mockCamera.permissao = { granted: true, canAskAgain: true };
+    const espiao = fingirNucleo(OK_MESAS);
+    const aoParear = jest.fn();
+    await render(<PareamentoTela aoParear={aoParear} />);
+    await waitFor(() => expect(mockLerNaCamera).not.toBeNull());
+
+    await act(async () => {
+      mockLerNaCamera!({ data: 'gestorcomercial://parear?v=1&url=http://203.0.113.9:8000&token=tok' });
+    });
+
+    expect(
+      await screen.findByText('Este código não aponta para um caixa da rede do food truck.'),
+    ).toBeTruthy();
+    expect(espiao).not.toHaveBeenCalled();
+    expect(aoParear).not.toHaveBeenCalled();
+  });
+
+  it.each(['meu-caixa.com:8000', 'localhost:8000', '8.8.8.8'])(
+    'digitado à mão: %s é recusado sem falar com ninguém',
+    async (digitado) => {
+      const espiao = fingirNucleo(OK_MESAS);
+      const aoParear = jest.fn();
+      await render(<PareamentoTela aoParear={aoParear} />);
+
+      await fireEvent.press(await screen.findByLabelText('Digitar à mão'));
+      await fireEvent.changeText(screen.getByPlaceholderText('192.168.0.12:8000'), digitado);
+      await fireEvent.changeText(screen.getByPlaceholderText('Código do pareamento'), 'tok');
+      await fireEvent.press(screen.getByLabelText('Continuar'));
+
+      expect(
+        await screen.findByText('Este endereço não aponta para um caixa da rede do food truck.'),
+      ).toBeTruthy();
+      expect(espiao).not.toHaveBeenCalled();
+      expect(aoParear).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -44,7 +44,14 @@ import { MesaDoSalao, PedidoAceito } from './src/contrato';
 import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
 import { esquecerPapel, guardarPapel, papelGuardado } from './src/papel';
-import { Credenciais, esquecer, guardar, lerQr, recuperar } from './src/pareamento';
+import {
+  Credenciais,
+  apontaParaForaDaRede,
+  esquecer,
+  guardar,
+  lerQr,
+  recuperar,
+} from './src/pareamento';
 import { ContaTela } from './src/telas/ContaTela';
 import { EntradaTela } from './src/telas/EntradaTela';
 import { PareamentoTela } from './src/telas/PareamentoTela';
@@ -132,7 +139,14 @@ export default function App() {
     if (!linkPendente || tela.nome === 'abrindo') return;
     setLinkPendente(null);
     const lido = lerQr(linkPendente);
-    if (!lido) return; // link que não é de pareamento: não é com o App
+    if (!lido) {
+      // QR do sistema com endereço de fora da rede (um QR falso colado na
+      // mesa): avisa e não muda nada. Outro link qualquer não é com o App.
+      if (apontaParaForaDaRede(linkPendente)) {
+        Alert.alert('Código recusado', 'Este código não aponta para um caixa da rede do food truck.');
+      }
+      return;
+    }
     const conteudo = linkPendente;
     const abrirPareamento = () => setTela({ nome: 'parear', link: { conteudo } });
     const atual = tela.nome === 'dono' ? 'dono' : (credenciais?.papel ?? null);

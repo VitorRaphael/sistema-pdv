@@ -20,7 +20,13 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 
 import { cores } from '../cores';
 import { FalhaDoNucleo, cardapio, mesas, saude } from '../nucleo';
-import { Credenciais, PapelDePareamento, lerEnderecoDigitado, lerQr } from '../pareamento';
+import {
+  Credenciais,
+  PapelDePareamento,
+  apontaParaForaDaRede,
+  lerEnderecoDigitado,
+  lerQr,
+} from '../pareamento';
 import { Botao, Campo, Cartao, Pilula, Rotulo, batida } from '../ui';
 
 type Props = {
@@ -71,7 +77,11 @@ export function PareamentoTela({ aoParear, link }: Props) {
     if (conferindo) return; // a câmera dispara muitas vezes por segundo
     const lido = lerQr(conteudo);
     if (!lido) {
-      setErro('Este código não é o do caixa. Aponte para o QR da tela de Configurações.');
+      setErro(
+        apontaParaForaDaRede(conteudo)
+          ? 'Este código não aponta para um caixa da rede do food truck.'
+          : 'Este código não é o do caixa. Aponte para o QR da tela de Configurações.',
+      );
       return;
     }
     setErro(null);
@@ -95,7 +105,11 @@ export function PareamentoTela({ aoParear, link }: Props) {
   function confirmarDigitado() {
     const url = lerEnderecoDigitado(urlDigitada);
     if (!url) {
-      setErro('Digite o endereço que aparece embaixo do QR, no PDV.');
+      setErro(
+        urlDigitada.trim()
+          ? 'Este endereço não aponta para um caixa da rede do food truck.'
+          : 'Digite o endereço que aparece embaixo do QR, no PDV.',
+      );
       return;
     }
     if (!tokenDigitado.trim()) {
