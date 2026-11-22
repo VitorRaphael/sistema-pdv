@@ -336,6 +336,31 @@ describe('consumo de funcionário', () => {
 
     expect(registrar().props.accessibilityState.disabled).toBe(true);
   });
+
+  it('com o `cargo` na resposta (B2.2), a lista continua a do Núcleo: mesma ordem, só o nome', async () => {
+    // A escolha de quem atende agrupa por cargo; quem consome, não. O campo
+    // novo não pode mexer nesta tela.
+    mockNucleo.funcionariosDoConsumo.mockResolvedValue({
+      versao_contrato: 1,
+      funcionarios: [
+        { id: 5, nome: 'Ana', cargo: null },
+        { id: 3, nome: 'Bia', cargo: 'Caixa' },
+        { id: 7, nome: 'Zé', cargo: 'Garçom' },
+      ],
+    });
+    await montar();
+
+    await fireEvent.press(screen.getByLabelText('Consumo'));
+    await screen.findByLabelText('Funcionário Ana');
+
+    expect(screen.getAllByLabelText(/^Funcionário /).map((p) => p.props.accessibilityLabel)).toEqual([
+      'Funcionário Ana',
+      'Funcionário Bia',
+      'Funcionário Zé',
+    ]);
+    expect(screen.queryByText('Garçom')).toBeNull();
+    expect(screen.queryByText('Caixa')).toBeNull();
+  });
 });
 
 describe('o campo de valor', () => {

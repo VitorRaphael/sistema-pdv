@@ -177,7 +177,12 @@ export type ContaFechada = ContaParaPagamento & {
   impressao: ResultadoDaImpressao | null;
 };
 
-export type FuncionarioDoConsumo = { id: number; nome: string };
+/**
+ * Um funcionário ativo (`GET /funcionarios`): quem consome e quem atende.
+ * `cargo` é o texto do cadastro ("Garçom", "Caixa"…) ou `null`; opcional porque
+ * PDV anterior à B2.2 não o manda.
+ */
+export type FuncionarioDoConsumo = { id: number; nome: string; cargo?: string | null };
 
 export type FuncionariosDoConsumo = {
   versao_contrato: number;

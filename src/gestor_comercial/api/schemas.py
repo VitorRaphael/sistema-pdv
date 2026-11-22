@@ -253,6 +253,9 @@ class ContaFechada(ContaParaPagamento):
 class FuncionarioDoConsumo(BaseModel):
     id: int
     nome: str
+    # Aditivo (B2.2): o app põe os garçons primeiro em "quem está atendendo".
+    # `None` no cadastro antigo sem cargo.
+    cargo: str | None = None
 
 
 class FuncionariosDoConsumo(RespostaBase):

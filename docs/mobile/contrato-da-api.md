@@ -90,7 +90,7 @@ As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-d
 | POST | `/api/v1/comandas/{id}/fechar-conta` | trava itens (`EM_CONFERENCIA`) e imprime pré-conta |
 | GET | `/api/v1/comandas/{id}/pagamento` | resumo da conta para pagamento (`restante`, `por_pessoa`) |
 | POST | `/api/v1/comandas/{id}/pagamentos` | registra pagamento (`chave` opcional) e imprime recibo ao quitar |
-| GET | `/api/v1/funcionarios` | lista funcionários ativos (para consumo interno) |
+| GET | `/api/v1/funcionarios` | lista funcionários ativos, com `cargo` (consumo interno e "quem está atendendo") |
 | POST | `/api/v1/totem/previa` | prévia de linhas e total do totem sem gravar (ver [[docs/app-totem/contrato-da-api-totem]]) |
 | POST | `/api/v1/totem/pedidos` | cria pedido do totem com `chave` obrigatória e via do cliente |
 | POST | `/api/v1/totem/sair` | valida senha Operacional/Master para sair do modo quiosque |
@@ -320,7 +320,20 @@ parcial = `impressao: null` (sem papel). Só dinheiro acima do restante gera
 
 ### `GET /api/v1/funcionarios`
 
-`{"funcionarios": [{"id", "nome"}]}` — os ativos, para escolher quem consome.
+```json
+{"versao_contrato": 1,
+ "funcionarios": [{"id": 5, "nome": "Ana", "cargo": null},
+                  {"id": 3, "nome": "Bia", "cargo": "Caixa"},
+                  {"id": 7, "nome": "Zé", "cargo": "Garçom"}]}
+```
+
+Os ativos, na ordem do nome. Serve duas telas do app: **quem consome** (consumo
+interno, no pagamento) e **quem está atendendo** (B2.2, logo depois de parear).
+`cargo` (aditivo, 2026-11-22; `versao_contrato` continua 1) é o texto do
+cadastro — `Gerente`, `Caixa`, `Garçom`, `Cozinha` ou `Entregador` — ou `null`
+no cadastro antigo sem cargo; não existe cargo "Atendente". É por ele que o app
+põe os garçons primeiro na escolha de quem atende; a ordem da resposta não muda,
+e app que não conhece o campo o ignora.
 
 ## Duas regras que o app precisa obedecer
 

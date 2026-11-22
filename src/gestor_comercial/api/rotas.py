@@ -446,10 +446,14 @@ def fechar_conta(
 def funcionarios_do_consumo(
     contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.FuncionariosDoConsumo:
-    """Quem pode consumir na conta: os funcionários ativos, como no PDV."""
+    """Os funcionários ativos, como no PDV: quem consome na conta e quem atende.
+
+    O `cargo` vai junto para o app pôr os garçons primeiro na escolha de quem
+    está atendendo (B2.2); a ordem continua a do nome.
+    """
     return schemas.FuncionariosDoConsumo(
         funcionarios=[
-            schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome)
+            schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome, cargo=f.cargo)
             for f in contexto.funcionarios.listar_ativos()
         ]
     )

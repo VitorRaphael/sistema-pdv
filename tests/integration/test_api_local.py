@@ -1073,7 +1073,31 @@ def test_consumo_interno_exige_funcionario_e_assinatura(
 def test_funcionarios_lista_os_ativos_para_o_consumo(api, cabecalho, funcionario):
     corpo = api.get("/api/v1/funcionarios", headers=cabecalho).json()
 
-    assert {"id": funcionario.id, "nome": "Garçom"} in corpo["funcionarios"]
+    assert {"id": funcionario.id, "nome": "Garçom", "cargo": "Garçom"} in corpo["funcionarios"]
+
+
+def test_funcionarios_traz_o_cargo_para_o_app_escolher_quem_atende(
+    api, cabecalho, funcionarios, gerente
+):
+    """B2.2: na tela "Quem está atendendo?" o app põe os garçons primeiro.
+
+    `cargo` é aditivo: o texto do cadastro, ou `null` no cadastro antigo sem
+    cargo. A lista continua a mesma do consumo interno — só os ativos, na
+    ordem do nome —, e é o app que agrupa por cargo.
+    """
+    bia = funcionarios.criar("Bia", "Caixa")
+    ze = funcionarios.criar("Zé", "Garçom")
+    antiga = funcionarios.criar("Ana")
+    saiu = funcionarios.criar("Caio", "Garçom")
+    funcionarios.desativar(saiu.id)
+
+    corpo = api.get("/api/v1/funcionarios", headers=cabecalho).json()
+
+    assert corpo["funcionarios"] == [
+        {"id": antiga.id, "nome": "Ana", "cargo": None},
+        {"id": bia.id, "nome": "Bia", "cargo": "Caixa"},
+        {"id": ze.id, "nome": "Zé", "cargo": "Garçom"},
+    ]
 
 
 def test_falha_do_papel_no_recibo_nao_desfaz_o_pagamento(
