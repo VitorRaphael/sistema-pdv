@@ -9,7 +9,7 @@
  *   Dashboard (`inicio`) · Vendas (`vendas`) · Financeiro (`caixa`) · Menu (`mais`).
  *
  * Tudo o que não está diretamente na barra (Produtos, Funcionários, Desempenho,
- * Horários e Pessoas) fica alcançável em um toque pelo Menu e pelos atalhos do
+ * Horários) fica alcançável em um toque pelo Menu e pelos atalhos do
  * Dashboard, mantendo todas as telas da Fase 4 acessíveis.
  */
 
@@ -22,7 +22,6 @@ export type IdDaFerramenta =
   | 'produtos'
   | 'funcionarios'
   | 'desempenho'
-  | 'pessoas'
   | 'horarios';
 
 export type Ferramenta = {
@@ -71,9 +70,9 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
     id: 'produtos',
     rotulo: 'Produtos',
     icone: 'produtos',
-    descricao: 'O que vende e o que dá lucro',
-    pergunta: 'O que vende e o que dá lucro?',
-    vaiMostrar: ['Ranking por quantidade, faturamento e lucro', 'Margem e produtos sem custo'],
+    descricao: 'O que mais vende no período',
+    pergunta: 'O que mais vende?',
+    vaiMostrar: ['Ranking por quantidade vendida', 'Faturamento e fatia (%) de cada item'],
     fonte: 'metricas',
   },
   {
@@ -92,15 +91,6 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
     descricao: 'Previsões e o que os números dizem',
     pergunta: 'O que fazer para vender mais?',
     vaiMostrar: ['Item mais vendido × mais lucrativo', 'Previsão da semana e do mês'],
-    fonte: 'metricas',
-  },
-  {
-    id: 'pessoas',
-    rotulo: 'Pessoas',
-    icone: 'pessoas',
-    descricao: 'Quem vendeu quanto e o consumo da equipe',
-    pergunta: 'Quem vendeu quanto?',
-    vaiMostrar: ['Vendas e ticket por atendente e operador', 'Consumo de funcionário'],
     fonte: 'metricas',
   },
   {
@@ -123,18 +113,6 @@ export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeD
   { id: 'caixa', rotulo: 'Financeiro', icone: 'financeiro' },
   { id: 'mais', rotulo: 'Menu', icone: 'menu' },
 ];
-
-/** As ferramentas que a barra não mostra diretamente e que o Menu reúne. */
-export function ferramentasDeMais(): Ferramenta[] {
-  const naBarra = new Set<string>(ABAS_DA_BARRA.map((aba) => aba.id));
-  return FERRAMENTAS.filter((ferramenta) => !naBarra.has(ferramenta.id));
-}
-
-export function ferramentaPorId(id: IdDaFerramenta): Ferramenta {
-  const achada = FERRAMENTAS.find((ferramenta) => ferramenta.id === id);
-  if (achada === undefined) throw new Error(`Ferramenta desconhecida: ${id}`);
-  return achada;
-}
 
 /** Qual aba da barra fica acesa quando a ferramenta `id` está aberta. */
 export function abaDaFerramenta(id: IdDaFerramenta): IdDaAba {

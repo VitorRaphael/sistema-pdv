@@ -3,13 +3,15 @@
 A primeira tela do app do dono. Responde: **"como está a minha loja hoje e neste mês?"**
 
 ## O que aparece, de cima para baixo
-1. **Cabeçalho da loja**: **logo oficial da Scooby Lanches** (`mobile/assets/scooby-logo.png`) à esquerda, o **nome da loja** cadastrado no PDV em dourado com a linha **Última atualização** logo abaixo, e o **sino de alertas** à direita (com ponto laranja quando há algum ponto de atenção — tocar leva direto para **Contexto e Insights**).
+1. **Cabeçalho da loja**: **logo oficial da Scooby Lanches** (`mobile/assets/scooby-logo.png`) à esquerda, o **nome da loja** cadastrado no PDV em dourado com a linha **Última atualização** logo abaixo, e o **sino de alertas** à direita (com ponto laranja quando há algum ponto de atenção — tocar leva direto para **Contexto e Insights**; o sino só aparece quando esse bloco está na tela).
 2. **Vendas do mês** (bloco principal no topo), descrito abaixo.
 3. **Análise de Hoje** (com seletor lavanda **Hoje · Ontem · Semana · Mês**): grade 2×2 de cartões brancos com **Pedidos**, **Faturamento**, **Lucro estimado** e **Ticket Médio**, cada um com sua variação contra o período anterior, além dos dois cartões suaves de **Pedidos cancelados** e **Perda por cancelamento**.
 4. **Contexto e Insights**: cartão âmbar com a leitura prática do mês e do período — projeção mensal, alertas de métricas que pioraram (com dica de ação) ou resumo do que vai bem.
-5. **Vendas (7 dias)** (gráfico de linha comparando estes 7 dias contra os 7 anteriores), **Mais vendidos**, **Serviço** (situação do espelho) e a lista de **Ferramentas**.
+5. **Vendas (7 dias)** (gráfico de linha comparando estes 7 dias contra os 7 anteriores), **Mais vendidos**, **Serviço** (situação do espelho) e a lista de **Ferramentas** (Produtos, Funcionários, Desempenho e Horários, cada uma uma vez só).
 
-A **barra inferior** tem quatro abas fixas sobre fundo branco: **Dashboard**, **Vendas**, **Financeiro** (Caixa) e **Menu** (que reúne Produtos, Funcionários, Desempenho, Horários e Conta).
+A **barra inferior** tem quatro abas fixas sobre fundo branco: **Dashboard**, **Vendas**, **Financeiro** (Caixa) e **Menu** (que reúne Produtos, Funcionários, Desempenho, Horários e Conta). No Menu, a seção **Equipe · quem vendeu quanto** (o "Ver mais" e cada nome) abre **Funcionários** já na aba **Atendentes**; o atalho **Consumo da equipe em aberto** abre a aba **Consumo**.
+
+**Produtos** mostra o ranking por quantidade vendida, com o faturamento e a fatia (%) de cada item; lucro e margem ficam em **Desempenho**.
 
 ## Bloco "Vendas (Mês)"
 

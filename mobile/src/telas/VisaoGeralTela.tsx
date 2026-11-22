@@ -102,6 +102,9 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
     (atual?.itensSemCusto ?? 0) > 0 ||
     (atual?.caixa.comDiferenca ?? 0) > 0;
 
+  /** O sino só existe quando o bloco Contexto e Insights está na tela: é para lá que ele rola. */
+  const temInsights = Boolean(atual?.consultor || pronto?.comparativo);
+
   const irParaInsights = () => {
     rolagemRef.current?.scrollTo({ y: Math.max(0, insightsY.current - 12), animated: true });
   };
@@ -112,7 +115,7 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
       contentContainerStyle={estilos.rolagem}
       refreshControl={<RefreshControl refreshing={carregando} onRefresh={aoRecarregar} tintColor={cores.acento} />}
     >
-      <CabecalhoDaLoja atualizacao={textoAtualizacao} temAlertas={temAlertas} aoTocarSino={irParaInsights} />
+      <CabecalhoDaLoja atualizacao={textoAtualizacao} temAlertas={temAlertas} aoTocarSino={temInsights ? irParaInsights : undefined} />
 
       {estado.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler a loja" mensagem={estado.mensagem} /> : null}
       {metricas.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o resumo" mensagem={metricas.mensagem} /> : null}
@@ -146,7 +149,7 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
         ) : null}
       </Secao>
 
-      {(atual?.consultor || pronto?.comparativo) ? (
+      {temInsights ? (
         <View onLayout={(e) => { insightsY.current = e.nativeEvent.layout.y; }}>
           <ContextoEInsights m={atual} comparativo={pronto?.comparativo ?? null} />
         </View>

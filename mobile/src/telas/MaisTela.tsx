@@ -28,7 +28,7 @@ type Props = {
   metricas: EstadoDasMetricas;
   email: string;
   aoAbrirFerramenta: (id: IdDaFerramenta) => void;
-  aoAbrirPessoas: (visao?: 'consumo') => void;
+  aoAbrirPessoas: (visao: 'consumo' | 'atendentes') => void;
   aoAbrirHorarios: () => void;
   aoSair: () => void;
 };
@@ -113,7 +113,7 @@ export function MaisTela({ metricas, email, aoAbrirFerramenta, aoAbrirPessoas, a
         </CartaoBranco>
       </Secao>
 
-      <Secao titulo="Equipe · quem vendeu quanto" aoVerMais={() => aoAbrirPessoas()}>
+      <Secao titulo="Equipe · quem vendeu quanto" aoVerMais={() => aoAbrirPessoas('atendentes')}>
         <CartaoBranco semRecheio>
           {atendentes.length === 0 ? (
             <LinhaDaLista ultima={consumo === null}>
@@ -126,7 +126,7 @@ export function MaisTela({ metricas, email, aoAbrirFerramenta, aoAbrirPessoas, a
               <LinhaDaLista
                 key={a.nome}
                 ultima={i === atendentes.length - 1 && consumo === null}
-                aoTocar={() => aoAbrirPessoas()}
+                aoTocar={() => aoAbrirPessoas('atendentes')}
                 rotulo={`${a.nome}, ${a.vendas} vendas, ${formatarReais(a.faturamento)}`}
               >
                 <View style={estilos.linha}>

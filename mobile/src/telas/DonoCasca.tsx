@@ -5,7 +5,7 @@
  *
  * A navegação segue como estado local aqui, no mesmo espírito do `App.tsx`
  * (sem Expo Router; ver `mobile/AGENTS.md`). As ferramentas que não ficam na
- * barra (Produtos, Funcionários, Desempenho, Horários e Pessoas) abrem pelo
+ * barra (Produtos, Funcionários, Desempenho, Horários) abrem pelo
  * Menu ou pelos atalhos do Dashboard, com uma barra de "Voltar" no topo e a
  * aba Menu acesa.
  *
@@ -30,7 +30,6 @@ import { FuncionariosTela } from './FuncionariosTela';
 import { HorariosTela } from './HorariosTela';
 import { Icone } from './Icone';
 import { MaisTela } from './MaisTela';
-import { PessoasTela } from './PessoasTela';
 import { ProdutosTela } from './ProdutosTela';
 import type { CanalDaQuitacao } from './QuitarTela';
 import type { CarregarDias } from './useDiasDoMes';
@@ -67,7 +66,7 @@ type TelaAberta = IdDaFerramenta | 'mais';
 
 type Aberta = {
   tela: TelaAberta;
-  visaoDePessoas?: 'consumo';
+  visaoDePessoas?: 'consumo' | 'atendentes';
   /** Para onde o botão Voltar leva nas subtelas abertas a partir de outra tela. */
   voltarPara?: { tela: TelaAberta; rotulo: string };
 };
@@ -135,7 +134,7 @@ export function DonoCasca({
                   canal={canalDaQuitacao}
                   aoAtualizar={aoRecarregar}
                   hoje={hoje}
-                  abaInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
+                  abaInicial={aberta.visaoDePessoas}
                 />
               </ComVoltar>
             ) : null}
@@ -163,18 +162,6 @@ export function DonoCasca({
                 aoAbrirHorarios={() => abrir('horarios', { tela: 'mais', rotulo: 'Menu' })}
                 aoSair={aoSair}
               />
-            ) : null}
-            {aberta.tela === 'pessoas' ? (
-              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
-                <PessoasTela
-                  metricas={metricas}
-                  uid={uid}
-                  email={email}
-                  canal={canalDaQuitacao}
-                  aoAtualizar={aoRecarregar}
-                  visaoInicial={aberta.visaoDePessoas}
-                />
-              </ComVoltar>
             ) : null}
             {aberta.tela === 'horarios' ? (
               <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>

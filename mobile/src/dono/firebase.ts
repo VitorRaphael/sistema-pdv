@@ -52,13 +52,3 @@ export function ligar(configuracao: ConfiguracaoDoFirebase): Ligacao {
   ligacao = { app, auth, banco: getFirestore(app) };
   return ligacao;
 }
-
-/** O que já foi ligado, ou `null`. Para quem não pode ligar sozinho. */
-export function ligacaoAtual(): Ligacao | null {
-  return ligacao;
-}
-
-/** Só para o teste: esquece a instância entre casos. */
-export function esquecerLigacaoParaTeste(): void {
-  ligacao = null;
-}

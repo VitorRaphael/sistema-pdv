@@ -11,6 +11,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ConsumoEmAberto } from '../dono/consumo';
 import { EstadoDasMetricas, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
+import { ABAS_DA_BARRA, FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import { cores } from '../dono/tema';
 import { DonoCasca, EstadoDoInicio } from '../telas/DonoCasca';
 import { ProvedorDeTema } from '../ui';
@@ -196,6 +197,16 @@ describe('Dashboard', () => {
     expect(abas.slice(-4)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
   });
 
+  it('com Contexto e Insights na tela, o sino leva até eles (A1-13)', async () => {
+    await montar();
+    expect(screen.getByRole('button', { name: /alertas e insights|Insights da loja/ })).toBeTruthy();
+  });
+
+  it('sem Contexto e Insights, o sino não aparece: não há para onde ir (A1-13)', async () => {
+    await montar(metricas({ dias: [{ dia: '2026-11-01', metricas: null }], comparativo: null }));
+    expect(screen.queryByRole('button', { name: /alertas e insights|Insights da loja/ })).toBeNull();
+  });
+
   it('sem nome cadastrado no PDV, o topo mostra o código da loja', async () => {
     await montar(metricas({ painel: PAINEL ? { ...PAINEL, loja: null } : null }));
     expect(screen.getByText('foodtruck')).toBeTruthy();
@@ -309,6 +320,33 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     expect(menu.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
   });
 
+  it('Menu → "Equipe · quem vendeu quanto" abre Funcionários na aba Atendentes (A1-11)', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: /^Ana, 92 vendas/ }));
+    const atendentes = screen.getByRole('tab', { name: 'Atendentes' });
+    expect(atendentes.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
+    expect(screen.getByRole('tab', { name: 'Consumo' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: false }),
+    );
+  });
+
+  it('Menu → "Ver mais" da Equipe também abre a aba Atendentes (A1-11)', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    const links = screen.getAllByRole('link', { name: 'Ver mais' });
+    await fireEvent.press(links[0]);
+    expect(screen.getByRole('tab', { name: 'Atendentes' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: true }),
+    );
+  });
+
+  it('o Dashboard lista cada ferramenta uma vez só: não há "Pessoas" duplicando Funcionários (A1-12)', async () => {
+    await montar();
+    expect(screen.queryByRole('button', { name: 'Pessoas' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Funcionários' })).toHaveLength(1);
+  });
+
   it('Menu → Desempenho analisa o histórico e abre Horários com voltar para Desempenho', async () => {
     await montar();
     await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
@@ -316,6 +354,7 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     expect(await screen.findByText('Os campeões · últimos 30 dias')).toBeTruthy();
     expect(screen.getByText('Previsão da semana')).toBeTruthy();
     expect(screen.getByText('Previsão do mês')).toBeTruthy();
+    expect(screen.queryByText(/Em breve/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Ver horários de pico' }));
     expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Voltar para Desempenho' })).toBeTruthy();
@@ -326,5 +365,69 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     await fireEvent.press(screen.getByRole('button', { name: 'Horários' }));
     expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Voltar para Dashboard' })).toBeTruthy();
+  });
+});
+
+/**
+ * Invariante anti-tela-fantasma (A1-12): toda ferramenta do mapa (`FERRAMENTAS`) tem um caminho
+ * TOCÁVEL na tela renderizada até ela, e tocar abre a tela certa. Ferramenta nova no mapa sem
+ * marcador aqui, ou sem caminho na UI, reprova.
+ */
+describe('toda ferramenta tem caminho na UI e abre a tela certa', () => {
+  // Um texto que só a tela da ferramenta mostra (não o rótulo, que também aparece nas listas).
+  const MARCADOR: Record<IdDaFerramenta, string> = {
+    inicio: 'Última atualização: 01/11/2026 07:08',
+    caixa: 'O dinheiro bateu?',
+    vendas: 'Dia a dia: valor, mesas, ticket, cancelamentos e consumo',
+    produtos: 'O que mais vende, do primeiro ao último',
+    funcionarios: 'Consumo, equipe e quem vendeu quanto',
+    desempenho: 'O que os seus números dizem',
+    horarios: 'Quando a loja enche?',
+  };
+  const NA_BARRA = new Set<string>(ABAS_DA_BARRA.map((a) => a.id));
+  const FORA_DA_BARRA = FERRAMENTAS.filter((f) => !NA_BARRA.has(f.id));
+
+  it('o marcador cobre exatamente as ferramentas do mapa', () => {
+    expect(Object.keys(MARCADOR).sort()).toEqual(FERRAMENTAS.map((f) => f.id).sort());
+  });
+
+  it.each(FERRAMENTAS.map((f) => [f.id, f.rotulo] as const))(
+    'pela barra ou pela lista Ferramentas do Dashboard: %s',
+    async (id, rotulo) => {
+      await montar();
+      if (NA_BARRA.has(id)) {
+        await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+        await fireEvent.press(screen.getByRole('tab', { name: rotulo }));
+      } else {
+        await fireEvent.press(screen.getByRole('button', { name: rotulo }));
+      }
+      expect(await screen.findByText(MARCADOR[id])).toBeTruthy();
+    },
+  );
+
+  it.each(FORA_DA_BARRA.map((f) => [f.id, f.rotulo] as const))('pelo Menu: %s', async (id, rotulo) => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: rotulo }));
+    expect(await screen.findByText(MARCADOR[id])).toBeTruthy();
+  });
+
+  it('inverso: os botões de ferramenta do Menu são exatamente as ferramentas fora da barra', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    const rotulos = FERRAMENTAS.map((f) => f.rotulo);
+    const noMenu = screen
+      .getAllByRole('button')
+      .map((b) => b.props.accessibilityLabel as string)
+      .filter((nome) => rotulos.includes(nome));
+    expect(noMenu.sort()).toEqual(FORA_DA_BARRA.map((f) => f.rotulo).sort());
+  });
+
+  it('inverso: a lista Ferramentas do Dashboard só tem ferramentas do mapa, sem repetir', async () => {
+    await montar();
+    const dashboard = FERRAMENTAS.filter((f) => f.id !== 'inicio').map((f) => f.rotulo);
+    for (const rotulo of dashboard) {
+      expect(screen.getAllByRole('button', { name: rotulo })).toHaveLength(1);
+    }
   });
 });

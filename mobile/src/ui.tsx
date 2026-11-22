@@ -235,12 +235,6 @@ export function Rotulo({ children, style }: { children: ReactNode; style?: Style
   return <Text style={[estilos.rotulo, style]}>{children}</Text>;
 }
 
-/** O ponto colorido das legendas (livre/ocupada, ok/falha). */
-export function Ponto({ cor }: { cor: string }) {
-  const estilos = useEstilos();
-  return <View style={[estilos.ponto, { backgroundColor: cor }]} />;
-}
-
 /** O círculo com glifo que abre os cartões do PDV. */
 export function Insignia({ glifo, cor }: { glifo: string; cor?: string }) {
   const estilos = useEstilos();
@@ -278,43 +272,6 @@ export function Campo(props: TextInputProps) {
       }}
       style={[estilos.campo, focado && estilos.campoFocado, props.style]}
     />
-  );
-}
-
-/** O cabeçalho das telas: marca em âmbar, título grande, linha de apoio. */
-export function Cabecalho({
-  sobretitulo,
-  titulo,
-  apoio,
-  aoVoltar,
-  rotuloVoltar = 'Voltar',
-}: {
-  sobretitulo?: string;
-  titulo: string;
-  apoio?: string;
-  aoVoltar?: () => void;
-  rotuloVoltar?: string;
-}) {
-  const estilos = useEstilos();
-  return (
-    <View style={estilos.cabecalho}>
-      {aoVoltar ? (
-        <Toque
-          accessibilityRole="button"
-          accessibilityLabel={rotuloVoltar}
-          onPress={aoVoltar}
-          hitSlop={12}
-          style={estilos.voltar}
-        >
-          <Text style={estilos.voltarTexto}>← {rotuloVoltar}</Text>
-        </Toque>
-      ) : null}
-      {sobretitulo ? <Rotulo style={estilos.sobretitulo}>{sobretitulo}</Rotulo> : null}
-      <Text accessibilityRole="header" style={estilos.cabecalhoTitulo}>
-        {titulo}
-      </Text>
-      {apoio ? <Text style={estilos.cabecalhoApoio}>{apoio}</Text> : null}
-    </View>
   );
 }
 
@@ -365,7 +322,6 @@ function criarEstilos(cores: Paleta) {
     letterSpacing: 1.5,
     textTransform: 'uppercase',
   },
-  ponto: { width: 8, height: 8, borderRadius: 4 },
 
   insignia: {
     width: 44,
@@ -391,11 +347,5 @@ function criarEstilos(cores: Paleta) {
   },
   campoFocado: { borderColor: cores.acento },
 
-  cabecalho: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, gap: 2 },
-  voltar: { alignSelf: 'flex-start', minHeight: medidas.alvoMinimo - 8, justifyContent: 'center' },
-  voltarTexto: { color: cores.destaque, fontSize: 16, fontWeight: '700' },
-  sobretitulo: { color: cores.destaque },
-  cabecalhoTitulo: { color: cores.texto, fontSize: 28, fontWeight: '900' },
-  cabecalhoApoio: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },
 });
 }

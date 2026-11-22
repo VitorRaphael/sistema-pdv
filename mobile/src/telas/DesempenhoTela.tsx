@@ -154,7 +154,6 @@ export function DesempenhoTela({
             <Text style={estilos.botaoTexto}>Ver horários de pico</Text>
             <Icone nome="seta" cor={cores.textoFraquissimo} tamanho={18} />
           </Toque>
-          <Text style={textos.fraco}>Em breve: clima (chuva e calor) e eventos da sua região entrando na previsão.</Text>
         </>
       ) : null}
     </ScrollView>
