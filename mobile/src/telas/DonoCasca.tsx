@@ -67,7 +67,7 @@ type TelaAberta = IdDaFerramenta | 'mais';
 
 type Aberta = {
   tela: TelaAberta;
-  visaoDePessoas?: 'consumo';
+  visaoDePessoas?: 'consumo' | 'atendentes';
   /** Para onde o botão Voltar leva nas subtelas abertas a partir de outra tela. */
   voltarPara?: { tela: TelaAberta; rotulo: string };
 };
@@ -135,7 +135,7 @@ export function DonoCasca({
                   canal={canalDaQuitacao}
                   aoAtualizar={aoRecarregar}
                   hoje={hoje}
-                  abaInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
+                  abaInicial={aberta.visaoDePessoas}
                 />
               </ComVoltar>
             ) : null}
@@ -172,7 +172,7 @@ export function DonoCasca({
                   email={email}
                   canal={canalDaQuitacao}
                   aoAtualizar={aoRecarregar}
-                  visaoInicial={aberta.visaoDePessoas}
+                  visaoInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
                 />
               </ComVoltar>
             ) : null}

@@ -309,6 +309,27 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     expect(menu.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
   });
 
+  it('Menu → "Equipe · quem vendeu quanto" abre Funcionários na aba Atendentes (A1-11)', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: /^Ana, 92 vendas/ }));
+    const atendentes = screen.getByRole('tab', { name: 'Atendentes' });
+    expect(atendentes.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
+    expect(screen.getByRole('tab', { name: 'Consumo' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: false }),
+    );
+  });
+
+  it('Menu → "Ver mais" da Equipe também abre a aba Atendentes (A1-11)', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    const links = screen.getAllByRole('link', { name: 'Ver mais' });
+    await fireEvent.press(links[0]);
+    expect(screen.getByRole('tab', { name: 'Atendentes' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: true }),
+    );
+  });
+
   it('Menu → Desempenho analisa o histórico e abre Horários com voltar para Desempenho', async () => {
     await montar();
     await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
