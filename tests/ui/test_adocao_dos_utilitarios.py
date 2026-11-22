@@ -52,8 +52,8 @@ ARQUIVO_DO_HELPER = "modais.py"
 # assinatura do consumo interno: a Gestão de Consumo abre o detalhe da retirada
 # e o PIN da baixa (a assinatura trocou o PIN do caixa e a própria Gestão trocou
 # o antigo modal de baixa, site por site); −1 com a remoção intencional do modal
-# de impressora.
-SITES_ESPERADOS = 38
+# de impressora; +1 com o diálogo obrigatório de troca das senhas padrão (B6).
+SITES_ESPERADOS = 39
 
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
