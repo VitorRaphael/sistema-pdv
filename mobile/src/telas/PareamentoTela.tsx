@@ -15,7 +15,7 @@
  */
 
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
@@ -25,11 +25,13 @@ import { Botao, Campo, Cartao, Pilula, Rotulo, batida } from '../ui';
 
 type Props = {
   aoParear: (credenciais: Credenciais, loja: string) => void;
+  /** O QR lido pela câmera do celular, fora do app, que o `App.tsx` recebeu como link. */
+  link?: { conteudo: string };
 };
 
 type Modo = 'camera' | 'digitar';
 
-export function PareamentoTela({ aoParear }: Props) {
+export function PareamentoTela({ aoParear, link }: Props) {
   const [modo, setModo] = useState<Modo>('camera');
   const [permissao, pedirPermissao] = useCameraPermissions();
   const [erro, setErro] = useState<string | null>(null);
@@ -76,6 +78,19 @@ export function PareamentoTela({ aoParear }: Props) {
     batida('sucesso');
     void concluir(lido.url, lido.token, lido.papel);
   }
+
+  // O link segue pelo mesmo caminho do QR lido aqui dentro. Um objeto novo por
+  // link: o mesmo QR lido duas vezes pela câmera do celular confere de novo.
+  useEffect(() => {
+    if (!link) return;
+    // Dentro de uma função assíncrona, como no `SalaoTela`: o `setState` do
+    // `aoLerCodigo` é o começo da conversa com o Núcleo, não estado derivado.
+    void (async () => {
+      aoLerCodigo(link.conteudo);
+    })();
+    // Só quando chega link novo: `aoLerCodigo` é recriada a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link]);
 
   function confirmarDigitado() {
     const url = lerEnderecoDigitado(urlDigitada);

@@ -23,10 +23,15 @@
  * - **App velho não insiste.** `versao_contrato` maior que a conhecida vira uma
  *   tela que só diz para atualizar — sem botão de tentar de novo, porque tentar
  *   de novo não vai resolver.
+ * - **O QR lido pela câmera do celular entra como link.** O esquema
+ *   `gestorcomercial` está no `app.json`; o `gestorcomercial://parear?...`
+ *   chega pelo `getInitialURL` (app fechado) ou pelo evento `url` (app aberto)
+ *   e vai para a tela do QR, que o conclui pelo mesmo caminho da câmera do app.
+ *   Aparelho que já é de outro papel pergunta antes de trocar.
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 // `react-native-safe-area-context` e não o `SafeAreaView` do React Native, que
 // está deprecado e avisa no console a cada abertura. Este vem dentro do Expo Go.
@@ -39,7 +44,7 @@ import { MesaDoSalao, PedidoAceito } from './src/contrato';
 import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
 import { esquecerPapel, guardarPapel, papelGuardado } from './src/papel';
-import { Credenciais, esquecer, guardar, recuperar } from './src/pareamento';
+import { Credenciais, esquecer, guardar, lerQr, recuperar } from './src/pareamento';
 import { ContaTela } from './src/telas/ContaTela';
 import { EntradaTela } from './src/telas/EntradaTela';
 import { PareamentoTela } from './src/telas/PareamentoTela';
@@ -51,11 +56,14 @@ import { FluxoDoTotem } from './src/telas/totem/FluxoDoTotem';
 import { temaTotem } from './src/totem/tema';
 import { Botao } from './src/ui';
 
+/** Como o aviso de troca de papel chama cada um. */
+const NOME_DO_PAPEL = { atendente: 'atendente', totem: 'totem', dono: 'dono' } as const;
+
 type Tela =
   | { nome: 'abrindo' }
   | { nome: 'entrada' }
   | { nome: 'dono' }
-  | { nome: 'parear' }
+  | { nome: 'parear'; link?: { conteudo: string } }
   | { nome: 'totem' }
   | { nome: 'salao' }
   | { nome: 'pedido'; mesa: MesaDoSalao }
@@ -70,6 +78,8 @@ export default function App() {
   const [loja, setLoja] = useState('Caixa');
   /** Muda para pedir ao salão que releia — depois de enviar um pedido. */
   const [recarregarSalao, setRecarregarSalao] = useState(0);
+  /** Link de pareamento recebido e ainda não tratado (pode chegar durante a abertura). */
+  const [linkPendente, setLinkPendente] = useState<string | null>(null);
 
   // Na abertura: o papel guardado manda primeiro, depois o pareamento. O
   // `saude` aqui é só para pegar o nome da loja; se ele falhar, o salão mostra
@@ -91,16 +101,54 @@ export default function App() {
         setTela({ nome: papel === 'atendente' || papel === 'totem' ? 'parear' : 'entrada' });
         return;
       }
-      setCredenciais(guardadas);
+      const papelEfetivo = guardadas.papel ?? papel;
+      // O papel vai junto: é por ele que um link de outro papel pede confirmação.
+      setCredenciais({ ...guardadas, papel: papelEfetivo === 'totem' ? 'totem' : 'atendente' });
       try {
         setLoja((await saude(guardadas.conexao.url)).loja);
       } catch {
         // Silêncio de propósito: o nome da loja é enfeite de cabeçalho.
       }
-      const papelEfetivo = guardadas.papel ?? papel;
       setTela({ nome: papelEfetivo === 'totem' ? 'totem' : 'salao' });
     })();
   }, []);
+
+  // O QR lido pela câmera do celular: com o app fechado, vem no
+  // `getInitialURL`; com ele aberto, no evento `url`.
+  useEffect(() => {
+    Linking.getInitialURL()
+      .then((url) => {
+        if (url) setLinkPendente(url);
+      })
+      .catch(() => {
+        // Sem link de entrada: abre como sempre.
+      });
+    const assinatura = Linking.addEventListener('url', ({ url }) => setLinkPendente(url));
+    return () => assinatura.remove();
+  }, []);
+
+  // Só depois da abertura: é ela que diz se o aparelho já tem papel.
+  useEffect(() => {
+    if (!linkPendente || tela.nome === 'abrindo') return;
+    setLinkPendente(null);
+    const lido = lerQr(linkPendente);
+    if (!lido) return; // link que não é de pareamento: não é com o App
+    const conteudo = linkPendente;
+    const abrirPareamento = () => setTela({ nome: 'parear', link: { conteudo } });
+    const atual = tela.nome === 'dono' ? 'dono' : (credenciais?.papel ?? null);
+    if (atual === null || atual === lido.papel) {
+      abrirPareamento();
+      return;
+    }
+    Alert.alert(
+      'Trocar o papel deste aparelho?',
+      `Este aparelho é do ${NOME_DO_PAPEL[atual]} e o código lido é do ${NOME_DO_PAPEL[lido.papel]}.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Trocar', onPress: abrirPareamento },
+      ],
+    );
+  }, [linkPendente, tela.nome, credenciais]);
 
   const aoFalhar = useCallback(async (falha: FalhaDoNucleo) => {
     if (falha.codigo === 'APP_VELHO') {
@@ -170,7 +218,9 @@ export default function App() {
           />
         ) : null}
 
-        {tela.nome === 'parear' ? <PareamentoTela aoParear={concluirPareamento} /> : null}
+        {tela.nome === 'parear' ? (
+          <PareamentoTela aoParear={concluirPareamento} link={tela.link} />
+        ) : null}
 
         {tela.nome === 'totem' && credenciais ? (
           <FluxoDoTotem
@@ -294,6 +344,17 @@ export default function App() {
             <Text style={estilos.titulo}>Atualize o aplicativo</Text>
             <Text style={estilos.texto}>{tela.mensagem}</Text>
           </View>
+        ) : null}
+
+        {/* Link de pareamento que não concluiu num aparelho já pareado: o
+            pareamento antigo continua guardado e vale voltar para ele. */}
+        {tela.nome === 'parear' && credenciais ? (
+          <Botao
+            rotulo="Voltar sem trocar"
+            variante="link"
+            style={estilos.desparear}
+            aoTocar={() => setTela({ nome: credenciais.papel === 'totem' ? 'totem' : 'salao' })}
+          />
         ) : null}
 
         {/* O caminho de volta de quem escolheu o papel errado. Só na tela do

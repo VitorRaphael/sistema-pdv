@@ -53,6 +53,10 @@ Sem câmera (permissão negada, lente quebrada): **"Digitar à mão"** na própr
 tela de pareamento. O endereço e o código aparecem escritos embaixo do QR, no
 PDV.
 
+No APK, ler o QR do PDV com a **câmera do próprio celular** também abre o app e
+conclui o pareamento: o esquema `gestorcomercial` está no `app.json`. É
+configuração nativa — não vale no Expo Go e só chega ao aparelho num APK novo.
+
 ## Conferências
 
 ```bash
