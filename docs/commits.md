@@ -95,8 +95,6 @@ git commit -m "feat(v2-f2): avisa o PDV quando chega pedido do celular" -m "Sem 
 
 ## O que não entra
 
-- **Trailers automáticos.** Nada de `Co-Authored-By` ou `Generated with`. O
-  histórico é do Vitor.
 - **Mensagem repetida.** Dois commits com o mesmo título viram um histórico que
   não se lê — se é continuação, ou vira `fixup` no anterior, ou ganha título
   próprio dizendo o que aquele segundo commit faz de diferente.
