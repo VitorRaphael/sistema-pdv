@@ -39,7 +39,14 @@ import {
 } from 'react-native';
 
 import { cores } from '../cores';
-import { Cardapio, MesaDoSalao, PedidoAceito, ProdutoDoCardapio } from '../contrato';
+import {
+  Cardapio,
+  MesaDoSalao,
+  OBSERVACAO_MAXIMA,
+  PedidoAceito,
+  ProdutoDoCardapio,
+  QUANTIDADE_MAXIMA_POR_ITEM,
+} from '../contrato';
 import { criarControleDeChave } from '../idempotencia';
 import { Conexao, FalhaDoNucleo, cardapio as buscarCardapio, enviarPedido, fotosDoCardapio } from '../nucleo';
 import { Cartao, Toque } from '../ui';
@@ -169,6 +176,8 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
       // faria a bobina sair mentindo.
       const existente = atual.findIndex((l) => l.produto.id === produto.id && !l.observacao);
       if (existente >= 0) {
+        // O Núcleo recusa mais de 99 numa linha (422): o "+" simplesmente para.
+        if (atual[existente].quantidade >= QUANTIDADE_MAXIMA_POR_ITEM) return atual;
         const copia = [...atual];
         copia[existente] = { ...copia[existente], quantidade: copia[existente].quantidade + 1 };
         return copia;
@@ -183,6 +192,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
       const copia = [...atual];
       const nova = copia[indice].quantidade + delta;
       if (nova <= 0) return copia.filter((_, i) => i !== indice);
+      if (nova > QUANTIDADE_MAXIMA_POR_ITEM) return atual;
       copia[indice] = { ...copia[indice], quantidade: nova };
       return copia;
     });
@@ -416,6 +426,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
                         value={linha.observacao}
                         onChangeText={(texto) => mudarObservacao(indice, texto)}
                         placeholder="Observação (ex.: sem cebola)"
+                        maxLength={OBSERVACAO_MAXIMA}
                         placeholderTextColor={visual.textoFraco}
                         selectionColor={visual.acento}
                         cursorColor={visual.acento}

@@ -81,6 +81,10 @@ export type ItemDoPedido = {
   observacao?: string | null;
 };
 
+/** Limites de `ItemDoPedido` no Núcleo (acima deles, 422): o app não deixa passar. */
+export const QUANTIDADE_MAXIMA_POR_ITEM = 99;
+export const OBSERVACAO_MAXIMA = 200;
+
 export type Pedido = {
   /** Mesa OU comanda, nunca as duas e nunca nenhuma — o Núcleo recusa com 409. */
   mesa_id?: number | null;
