@@ -54,6 +54,7 @@ class RelatoriosView(QWidget):
     ) -> None:
         super().__init__(parent)
 
+        self._auth = auth_service
         self._historico_view = HistoricoCaixaView(
             caixa_service, auth_service, impressao_service, funcionario_service
         )
@@ -174,4 +175,5 @@ class RelatoriosView(QWidget):
             if indice == _ABA_HISTORICO
             else self._dashboard_view.periodo_atual()
         )
-        self._label_subtitulo.setText(f"{periodo} · unidade Centro")
+        cidade = self._auth.loja_config.dados_da_loja().cidade
+        self._label_subtitulo.setText(f"{periodo} · unidade {cidade}" if cidade else periodo)

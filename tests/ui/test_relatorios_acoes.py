@@ -74,3 +74,19 @@ def test_cancelamentos_fecha_uma_vez_so_e_como_rejeitado(qapp, caixas_service, t
     dialogo = _CancelamentosDialog("Fechamento", resumo)
 
     assert _fechar_pelo_botao_close(dialogo) == [0]
+
+
+def test_subtitulo_mostra_a_cidade_da_loja_e_nao_um_nome_fixo(tela, auth):
+    """A1-09: "· unidade Centro" era fixo."""
+    auth.loja_config.salvar_dados_da_loja(None, None, "Sorocaba", None)
+
+    tela._selecionar_aba(0)
+
+    assert tela._label_subtitulo.text().endswith("· unidade Sorocaba")
+    assert "Centro" not in tela._label_subtitulo.text()
+
+
+def test_subtitulo_sem_cidade_nao_traz_sufixo(tela):
+    tela._selecionar_aba(0)
+
+    assert tela._label_subtitulo.text() == tela._historico_view.periodo_atual()
