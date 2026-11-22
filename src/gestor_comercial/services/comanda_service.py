@@ -69,34 +69,6 @@ class PedidoTotemCriado:
     ja_existia: bool
 
 
-@dataclass(frozen=True, slots=True)
-class PreviaDeConferencia:
-    """O que o cartão "Fechar conta para conferência" mostra antes de fechar.
-
-    Instantâneo imutável, e não a `Comanda`: ler a comanda na tela voltaria ao
-    banco a cada leitura, porque todo commit expira as instâncias do SQLAlchemy
-    (a lição do §9.4). A conta mora AQUI, no service, e o cartão só a mostra, e
-    um teste fecha a comanda de verdade para conferir que `total` e
-    `calcular_total_a_pagar` dão o mesmo número.
-
-    Entre o §9.23 e o §9.26 este instantâneo carregava também o percentual da
-    taxa de serviço, e `total` era o subtotal MAIS a taxa. A taxa deixou de
-    existir (§9.26): o total da conta é a soma dos itens, e por isso `total` é
-    uma propriedade e não um segundo campo — dois números iguais guardados lado
-    a lado é a divergência esperando o primeiro que esquecer de atualizar os
-    dois.
-    """
-
-    # `None` na comanda de balcão.
-    mesa_numero: int | None
-    subtotal: Decimal
-
-    @property
-    def total(self) -> Decimal:
-        """O que vai sair na pré-conta: os itens lançados, e nada mais."""
-        return dinheiro(self.subtotal)
-
-
 class EtapaDaComanda(IntEnum):
     """Onde a conta está na esteira do cabeçalho da mesa (§9.27).
 
@@ -742,19 +714,6 @@ class ComandaService:
     # ------------------------------------------------------------------
     # Conferência / pré-conta (fechamento do lançamento de itens)
     # ------------------------------------------------------------------
-
-    def previa_de_conferencia(self, comanda_id: int) -> PreviaDeConferencia:
-        """O instantâneo do cartão "Fechar conta para conferência".
-
-        Lido uma vez, na abertura do cartão, que não volta ao banco depois
-        disso. Não grava nada: quem fecha a conta continua sendo
-        `fechar_para_conferencia`.
-        """
-        comanda = self.buscar(comanda_id)
-        return PreviaDeConferencia(
-            mesa_numero=comanda.mesa.numero if comanda.mesa else None,
-            subtotal=self._calcular_subtotal(comanda_id),
-        )
 
     def fechar_para_conferencia(
         self,
