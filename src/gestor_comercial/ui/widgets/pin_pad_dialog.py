@@ -242,6 +242,20 @@ class PinPadDialog(QDialog):
             tamanho_esperado=auth.tamanho_do_pin_nivel(2),
         )
 
+    @classmethod
+    def para_reabertura(cls, auth: AuthService, parent: QWidget | None = None) -> "PinPadDialog":
+        """Nível 2 (§3.13), o mesmo do Caixa: reabrir uma comanda cuja pré-conta
+        já foi emitida é decisão de gerente. Guarda o PIN aceito
+        (`pin_confirmado`) porque `ComandaService.reabrir` o reconfere."""
+        return cls(
+            "Reabrir comanda",
+            "PIN DE AUTORIZAÇÃO",
+            auth.validar_pin_gerente,
+            parent,
+            tamanho_esperado=auth.tamanho_do_pin_nivel(2),
+            mensagem="A conta volta a aceitar itens.",
+        )
+
     @property
     def pin_confirmado(self) -> str | None:
         """O PIN que passou pelo validador, ou `None` se nenhum passou."""

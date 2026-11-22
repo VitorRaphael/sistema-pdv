@@ -84,6 +84,7 @@ from gestor_comercial.ui.widgets.itens_da_comanda import CartaoDeItens
 from gestor_comercial.ui.widgets.layout_utils import rolagem_vertical
 from gestor_comercial.ui.widgets.modais import executar_modal
 from gestor_comercial.ui.widgets.painel_acoes import PainelAcoesWidget
+from gestor_comercial.ui.widgets.pin_pad_dialog import PinPadDialog
 from gestor_comercial.ui.widgets.seletor_de_garcom import SEM_GARCOM, OpcaoDeGarcom, SeletorDeGarcom
 
 _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError, AcessoNegadoError)
@@ -604,10 +605,10 @@ class MesaDetalheView(QWidget):
         """Volta a comanda para ABERTA, com PIN de gerente — a pré-conta já foi emitida."""
         if self._comanda_id is None:
             return
-        modal = CancelamentoDialog(f"Reabrir comanda {self._comanda_id}", self)
+        modal = PinPadDialog.para_reabertura(self._comanda_service.auth, self)
         if executar_modal(modal) != QDialog.DialogCode.Accepted:
             return
-        _motivo, pin_gerente = modal.resultado()
+        pin_gerente = modal.pin_confirmado or ""
 
         self._label_erro.setText("")
         try:

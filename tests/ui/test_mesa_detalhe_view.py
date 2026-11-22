@@ -36,7 +36,16 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QPushButton, QScrollArea, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QWidget,
+)
 from shiboken6 import isValid
 from sqlalchemy import event
 
@@ -65,6 +74,7 @@ from gestor_comercial.ui.widgets.cardapio_cartoes import (
 )
 from gestor_comercial.ui.widgets.esteira_de_status import EstadoDaEtapa, estado_da_etapa
 from gestor_comercial.ui.widgets.itens_da_comanda import CartaoDeItens, LinhaDeItem
+from gestor_comercial.ui.widgets.pin_pad_dialog import PinPadDialog
 from tests.conftest import PIN_GERENTE
 
 
@@ -133,6 +143,8 @@ def respondendo(tipo: type[QDialog], acao: Callable[[QDialog], None]) -> Iterato
             acao(modal)
         elif voltas["n"] > 300:
             relogio.stop()
+            if modal is not None:  # o diálogo errado ficaria preso no exec(): fecha para o teste reprovar
+                modal.reject()
 
     relogio.timeout.connect(procurar)
     relogio.start(0)
@@ -440,18 +452,44 @@ def test_fechar_mesa_com_pendencia_passa_pelo_aviso(tela, uow, mesa_12):
     assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
 
 
+def _digitar_o_pin(pin: str = PIN_GERENTE) -> Callable[[QDialog], None]:
+    def _acao(modal: QDialog) -> None:
+        modal._pin = pin
+        modal._confirmar()
+
+    return _acao
+
+
 def test_reabrir_pede_o_pin_e_devolve_a_conta(tela, uow, comandas, mesa_12):
+    """A1-07: reabrir não é cancelar: o cartão é o de PIN, sem campo "Motivo"."""
     comandas.fechar_para_conferencia(mesa_12.id)
     tela.atualizar()
 
-    with respondendo(CancelamentoDialog, _autorizar(motivo="")) as abertos:
+    with respondendo(PinPadDialog, _digitar_o_pin()) as abertos:
         tela._acoes.botao_reabrir.click()
 
-    assert abertos and abertos[0].windowTitle() == f"Reabrir comanda {mesa_12.id}"
+    assert abertos and abertos[0].windowTitle() == "Reabrir comanda"
+    assert not abertos[0].findChildren(QLineEdit)
     uow.session.rollback()
     assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
     assert tela._label_erro.text() == "Comanda reaberta. Itens liberados novamente."
     assert tela._botao_add_item.isEnabled()
+
+
+def test_reabrir_com_pin_errado_nao_reabre(tela, uow, comandas, mesa_12):
+    comandas.fechar_para_conferencia(mesa_12.id)
+    tela.atualizar()
+
+    def errar_e_desistir(modal: QDialog) -> None:
+        _digitar_o_pin("0000")(modal)
+        assert modal.result() != QDialog.DialogCode.Accepted
+        modal.reject()
+
+    with respondendo(PinPadDialog, errar_e_desistir):
+        tela._acoes.botao_reabrir.click()
+
+    uow.session.rollback()
+    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.EM_CONFERENCIA
 
 
 def test_cancelar_a_comanda_pede_o_pin_e_avisa_a_navegacao(tela, uow, mesa_12):
