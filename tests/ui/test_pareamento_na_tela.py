@@ -8,11 +8,14 @@ pareado) e o conteúdo do QR, que é contrato publicado: o texto dentro do códi
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from gestor_comercial.services.pareamento_service import PareamentoService
 from gestor_comercial.ui.widgets.pareamento_card import (
     TEXTO_PAREADO,
+    TEXTO_PAREADO_TOTEM,
     TEXTO_SEM_PAREAMENTO,
     TEXTO_SEM_SERVIDOR,
     CartaoDePareamento,
@@ -31,6 +34,21 @@ def test_o_qr_carrega_o_endereco_e_o_token_do_contrato():
     conteudo = url_de_pareamento(URL_DE_TESTE, "abc123")
 
     assert conteudo == "gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=abc123"
+
+
+# A tela do app onde o QR é lido por dentro (`PareamentoTela`, título "Conectar ao caixa").
+TELA_DO_QR_NO_APP = (
+    Path(__file__).resolve().parents[2] / "mobile" / "src" / "telas" / "PareamentoTela.tsx"
+)
+
+
+@pytest.mark.parametrize("texto", [TEXTO_PAREADO, TEXTO_PAREADO_TOTEM], ids=["atendente", "totem"])
+def test_o_texto_de_pareado_diz_as_duas_portas(texto):
+    """B2.1: a câmera do próprio aparelho (o link `gestorcomercial://` abre o
+    app) **ou** a leitura dentro do app, pelo nome que a tela tem lá."""
+    assert "câmera" in texto
+    assert "“Conectar ao caixa”" in texto
+    assert "Conectar ao caixa" in TELA_DO_QR_NO_APP.read_text(encoding="utf-8")
 
 
 def test_sem_servidor_a_tela_explica_e_desliga_os_botoes(qapp, pareamento):

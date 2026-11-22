@@ -50,9 +50,13 @@ TEXTO_SEM_PAREAMENTO = (
     "guarda — não precisa repetir a cada turno."
 )
 
+# As duas portas do QR (B2.1): a câmera do próprio aparelho abre o app pelo
+# link `gestorcomercial://`, ou o app lê por dentro, na tela que lá se chama
+# "Conectar ao caixa" (`mobile/src/telas/PareamentoTela.tsx`).
 TEXTO_PAREADO = (
-    "Aponte a câmera do celular do atendente para o código. Gerar um código "
-    "novo desconecta os aparelhos que já estavam pareados."
+    "Aponte a câmera do celular do atendente para o código, ou abra o app e "
+    "leia na tela “Conectar ao caixa”. Gerar um código novo desconecta os "
+    "aparelhos que já estavam pareados."
 )
 
 TEXTO_SEM_PAREAMENTO_TOTEM = (
@@ -61,8 +65,9 @@ TEXTO_SEM_PAREAMENTO_TOTEM = (
 )
 
 TEXTO_PAREADO_TOTEM = (
-    "Aponte a câmera do tablet do totem para o código. Gerar um código "
-    "novo desconecta o totem sem afetar os celulares dos atendentes."
+    "Aponte a câmera do tablet do totem para o código, ou abra o app e leia "
+    "na tela “Conectar ao caixa”. Gerar um código novo desconecta o totem sem "
+    "afetar os celulares dos atendentes."
 )
 
 

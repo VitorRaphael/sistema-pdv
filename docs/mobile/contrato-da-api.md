@@ -42,6 +42,14 @@ aparelho inútil no meio do salão (V2 Fase 2; no app, a tela "Digitar à mão"
 oferece o seletor `Atendente | Totem`, padrão `Atendente`). Revogar apaga os
 dois da tela junto com o QR.
 
+O app só aceita no `url` do QR (e no endereço digitado à mão) `http://` com
+IPv4 de rede privada — 10/8, 172.16/12, 192.168/16 —, porta opcional e sem
+caminho; é o mesmo critério do `servidor.ip_da_maquina()` do Núcleo, que monta
+esse endereço. Domínio, IP público, `localhost`, `127.0.0.1` e `https` são
+recusados com "Este código não aponta para um caixa da rede do food truck.":
+um QR falso colado na mesa não pode apontar o app para outro servidor, para
+onde iria a senha de cancelamento (ajuste de segurança da B2.1).
+
 Cada token é gerado com `secrets.token_urlsafe(32)`, vive um de cada vez por
 papel e pode ser revogado a qualquer momento pela mesma tela. Gerar um código
 novo **invalida o anterior daquele papel na hora** sem derrubar o outro papel:

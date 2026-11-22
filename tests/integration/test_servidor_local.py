@@ -108,6 +108,85 @@ def test_ip_da_maquina_nunca_levanta():
     assert ip.count(".") == 3
 
 
+class _TomadaSemRota:
+    """UDP sem gateway padrão: o `connect` falha, como no Wi-Fi do food truck
+    sem internet (roteador sem rota para fora)."""
+
+    def __init__(self, *_args, **_kwargs):
+        pass
+
+    def connect(self, _destino):
+        raise OSError(101, "Network is unreachable")
+
+    def getsockname(self):
+        raise AssertionError("sem rota, não há endereço de origem para ler")
+
+    def close(self):
+        pass
+
+
+class _TomadaComRota(_TomadaSemRota):
+    def connect(self, _destino):
+        pass
+
+    def getsockname(self):
+        return ("192.168.0.50", 54321)
+
+
+def _placas(*ips):
+    """O que `socket.getaddrinfo(socket.gethostname(), None)` devolve: um por IP."""
+    return [(socket.AF_INET, socket.SOCK_DGRAM, 17, "", (ip, 0)) for ip in ips]
+
+
+def _fingir_rede(monkeypatch, tomada, ips_das_placas):
+    monkeypatch.setattr(servidor_local.socket, "socket", tomada)
+    monkeypatch.setattr(servidor_local.socket, "gethostname", lambda: "caixa-do-food-truck")
+    monkeypatch.setattr(
+        servidor_local.socket, "getaddrinfo", lambda *_a, **_k: _placas(*ips_das_placas)
+    )
+
+
+@pytest.mark.parametrize(
+    ("ips_das_placas", "esperado"),
+    [
+        (["127.0.1.1", "192.168.0.12"], "192.168.0.12"),
+        (["127.0.0.1", "10.0.0.7"], "10.0.0.7"),
+        (["172.16.0.9"], "172.16.0.9"),
+        (["172.31.255.1"], "172.31.255.1"),
+        # 192.168/16 antes de 10/8 antes de 172.16/12 (onde moram Hyper-V, WSL, Docker).
+        (["172.17.0.1", "10.0.0.7", "192.168.0.12"], "192.168.0.12"),
+        (["172.17.0.1", "10.0.0.7"], "10.0.0.7"),
+        # Fora das faixas privadas não serve: loopback, link-local, pública, 172.32.
+        (["127.0.1.1", "169.254.3.4", "8.8.4.4", "172.32.0.1"], "127.0.0.1"),
+        ([], "127.0.0.1"),
+    ],
+)
+def test_sem_gateway_cai_no_ip_privado_de_uma_placa(monkeypatch, ips_das_placas, esperado):
+    """B2.1: sem rota até 8.8.8.8 o QR saía com 127.0.0.1 e nenhum celular
+    alcançava o caixa, embora a máquina estivesse na Wi-Fi da loja."""
+    _fingir_rede(monkeypatch, _TomadaSemRota, ips_das_placas)
+
+    assert servidor_local.ip_da_maquina() == esperado
+
+
+def test_sem_gateway_e_sem_resolver_o_nome_devolve_127(monkeypatch):
+    _fingir_rede(monkeypatch, _TomadaSemRota, [])
+
+    def nome_que_nao_resolve(*_a, **_k):
+        raise socket.gaierror(-2, "Name or service not known")
+
+    monkeypatch.setattr(servidor_local.socket, "getaddrinfo", nome_que_nao_resolve)
+
+    assert servidor_local.ip_da_maquina() == "127.0.0.1"
+
+
+def test_com_rota_vale_a_placa_da_rota_e_nao_a_lista(monkeypatch):
+    """O caminho de sempre continua mandando: a placa que o sistema usaria."""
+    _fingir_rede(monkeypatch, _TomadaComRota, ["10.0.0.7"])
+
+    assert servidor_local.ip_da_maquina() == "192.168.0.50"
+
+
 def test_a_thread_e_daemon(servidor):
     """A promessa 2: fechar a janela não pode deixar o `.exe` no Gerenciador
     de Tarefas esperando uma requisição pendurada."""

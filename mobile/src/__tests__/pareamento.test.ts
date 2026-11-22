@@ -8,7 +8,7 @@
  * a mesma linha de `docs/mobile/contrato-da-api.md`.
  */
 
-import { lerEnderecoDigitado, lerQr } from '../pareamento';
+import { apontaParaForaDaRede, lerEnderecoDigitado, lerQr } from '../pareamento';
 
 // Exatamente o que `ui/widgets/pareamento_card.py::url_de_pareamento` monta.
 const QR_DO_PDV = 'gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=abc123';
@@ -92,5 +92,77 @@ describe('lerEnderecoDigitado', () => {
 
   it('tira espaço das pontas, que o teclado do celular adiciona sozinho', () => {
     expect(lerEnderecoDigitado(' 192.168.0.12:8000 ')).toBe('http://192.168.0.12:8000');
+  });
+});
+
+/**
+ * Ajuste de segurança da gerência (B2.1): um QR falso colado na mesa e lido
+ * pela câmera do garçom apontaria o app para outro servidor, e a senha de
+ * cancelamento digitada no app iria para lá. O caixa só existe na Wi-Fi do
+ * food truck: `http://` com IPv4 privado (10/8, 172.16/12, 192.168/16), o
+ * mesmo critério de `servidor.ip_da_maquina()` no PDV.
+ */
+describe('só aceita caixa na rede do food truck', () => {
+  const qr = (url: string) => `gestorcomercial://parear?v=1&url=${url}&token=t`;
+
+  it.each([
+    'http://10.0.0.1:8000',
+    'http://10.255.255.255',
+    'http://172.16.0.1:8000',
+    'http://172.31.255.255:8010',
+    'http://192.168.0.12:8000',
+    'http://192.168.0.12',
+  ])('lerQr aceita %s', (url) => {
+    expect(lerQr(qr(url))?.url).toBe(url);
+  });
+
+  it.each([
+    'http://172.15.255.255:8000',
+    'http://172.32.0.1:8000',
+    'http://8.8.8.8:8000',
+    'http://200.150.10.1',
+    'http://127.0.0.1:8000',
+    'http://localhost:8000',
+    'https://192.168.0.12:8000',
+    'http://caixa.local:8000',
+    'http://192.168.0.12.golpe.com:8000',
+    'http://golpe.com@192.168.0.12:8000',
+    'http://192.168.0.300:8000',
+    'http://192.168.0.12:8000/outra-coisa',
+    'http://192.168.0.12:99999',
+  ])('lerQr recusa %s', (url) => {
+    expect(lerQr(qr(url))).toBeNull();
+  });
+
+  it('apontaParaForaDaRede diz quando o QR é do sistema mas o endereço não é da loja', () => {
+    expect(apontaParaForaDaRede(qr('http://8.8.8.8:8000'))).toBe(true);
+    expect(apontaParaForaDaRede(qr('http://localhost:8000'))).toBe(true);
+    expect(apontaParaForaDaRede(qr('http://192.168.0.12:8000'))).toBe(false);
+    // QR que nem é do sistema continua sendo "não é o do caixa", não "fora da rede".
+    expect(apontaParaForaDaRede('00020126360014BR.GOV.BCB.PIX')).toBe(false);
+    expect(apontaParaForaDaRede('gestorcomercial://parear?v=1&token=abc123')).toBe(false);
+  });
+
+  it.each([
+    ['172.16.0.1', 'http://172.16.0.1:8000'],
+    ['172.31.255.255:8005', 'http://172.31.255.255:8005'],
+    ['10.0.0.7', 'http://10.0.0.7:8000'],
+    ['http://192.168.0.12:8000/', 'http://192.168.0.12:8000'],
+  ])('lerEnderecoDigitado aceita %s', (digitado, esperado) => {
+    expect(lerEnderecoDigitado(digitado)).toBe(esperado);
+  });
+
+  it.each([
+    '172.15.0.1',
+    '172.32.0.1:8000',
+    '8.8.8.8:8000',
+    'localhost',
+    'localhost:8000',
+    '127.0.0.1',
+    'https://192.168.0.12:8000',
+    'caixa.local',
+    'golpe.com:8000',
+  ])('lerEnderecoDigitado recusa %s', (digitado) => {
+    expect(lerEnderecoDigitado(digitado)).toBeNull();
   });
 });

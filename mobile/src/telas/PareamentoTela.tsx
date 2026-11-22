@@ -8,26 +8,36 @@
  *
  * Não há senha aqui nem no pedido (decisão de 2026-11-03): parear uma vez basta,
  * e o token é a autorização do aparelho. O pareamento só é dado por concluído
- * depois de o `saude` responder: gravar credencial que nunca foi testada só
- * adiaria a descoberta do erro para o primeiro pedido.
+ * depois de o token lido abrir uma rota protegida do papel lido: gravar
+ * credencial que nunca foi testada só adiaria a descoberta do erro para o
+ * primeiro pedido. O `saude` sozinho não basta — é a rota fora do token, e um
+ * QR velho passava por ele (B2.1).
  */
 
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../cores';
-import { FalhaDoNucleo, saude } from '../nucleo';
-import { Credenciais, PapelDePareamento, lerEnderecoDigitado, lerQr } from '../pareamento';
+import { FalhaDoNucleo, cardapio, mesas, saude } from '../nucleo';
+import {
+  Credenciais,
+  PapelDePareamento,
+  apontaParaForaDaRede,
+  lerEnderecoDigitado,
+  lerQr,
+} from '../pareamento';
 import { Botao, Campo, Cartao, Pilula, Rotulo, batida } from '../ui';
 
 type Props = {
   aoParear: (credenciais: Credenciais, loja: string) => void;
+  /** O QR lido pela câmera do celular, fora do app, que o `App.tsx` recebeu como link. */
+  link?: { conteudo: string };
 };
 
 type Modo = 'camera' | 'digitar';
 
-export function PareamentoTela({ aoParear }: Props) {
+export function PareamentoTela({ aoParear, link }: Props) {
   const [modo, setModo] = useState<Modo>('camera');
   const [permissao, pedirPermissao] = useCameraPermissions();
   const [erro, setErro] = useState<string | null>(null);
@@ -50,13 +60,14 @@ export function PareamentoTela({ aoParear }: Props) {
         setErro('O caixa ainda não tem um código de pareamento. Peça para gerar um no PDV.');
         return;
       }
-      aoParear({ conexao: { url, token }, papel }, resposta.loja);
+      // O token lido abre a porta do papel dele? `/mesas` é só do atendente.
+      // O totem não tem rota de leitura só dele (as três são POST e a prévia
+      // exige carrinho), então vai pelo `/cardapio`, que aceita os dois papéis.
+      const conexao = { url, token };
+      await (papel === 'totem' ? cardapio(conexao) : mesas(conexao));
+      aoParear({ conexao, papel }, resposta.loja);
     } catch (falha) {
-      setErro(
-        falha instanceof FalhaDoNucleo
-          ? falha.message
-          : 'Não foi possível falar com o caixa.',
-      );
+      setErro(mensagemDaFalha(falha));
     } finally {
       setConferindo(false);
     }
@@ -66,7 +77,11 @@ export function PareamentoTela({ aoParear }: Props) {
     if (conferindo) return; // a câmera dispara muitas vezes por segundo
     const lido = lerQr(conteudo);
     if (!lido) {
-      setErro('Este código não é o do caixa. Aponte para o QR da tela de Configurações.');
+      setErro(
+        apontaParaForaDaRede(conteudo)
+          ? 'Este código não aponta para um caixa da rede do food truck.'
+          : 'Este código não é o do caixa. Aponte para o QR da tela de Configurações.',
+      );
       return;
     }
     setErro(null);
@@ -74,10 +89,27 @@ export function PareamentoTela({ aoParear }: Props) {
     void concluir(lido.url, lido.token, lido.papel);
   }
 
+  // O link segue pelo mesmo caminho do QR lido aqui dentro. Um objeto novo por
+  // link: o mesmo QR lido duas vezes pela câmera do celular confere de novo.
+  useEffect(() => {
+    if (!link) return;
+    // Dentro de uma função assíncrona, como no `SalaoTela`: o `setState` do
+    // `aoLerCodigo` é o começo da conversa com o Núcleo, não estado derivado.
+    void (async () => {
+      aoLerCodigo(link.conteudo);
+    })();
+    // Só quando chega link novo: `aoLerCodigo` é recriada a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link]);
+
   function confirmarDigitado() {
     const url = lerEnderecoDigitado(urlDigitada);
     if (!url) {
-      setErro('Digite o endereço que aparece embaixo do QR, no PDV.');
+      setErro(
+        urlDigitada.trim()
+          ? 'Este endereço não aponta para um caixa da rede do food truck.'
+          : 'Digite o endereço que aparece embaixo do QR, no PDV.',
+      );
       return;
     }
     if (!tokenDigitado.trim()) {
@@ -211,6 +243,18 @@ export function PareamentoTela({ aoParear }: Props) {
       </View>
     </View>
   );
+}
+
+/** A frase de quando o código lido não conclui o pareamento. */
+function mensagemDaFalha(falha: unknown): string {
+  if (!(falha instanceof FalhaDoNucleo)) return 'Não foi possível falar com o caixa.';
+  // 401: o PDV não conhece mais este token (QR antigo, ou gerado de novo).
+  if (falha.codigo === 'TOKEN' || falha.codigo === 'SENHA') {
+    return 'Este código é antigo. Gere um novo no PDV e leia de novo.';
+  }
+  // 403: o `nucleo.ts` traduz para REGRA; o código do corpo diz que foi o papel.
+  if (falha.codigoDoNucleo === 'AcessoNegadoError') return 'Este código é de outro papel.';
+  return falha.message;
 }
 
 const estilos = StyleSheet.create({
