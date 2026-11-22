@@ -14,8 +14,10 @@ olho humano e senha de gerente continua só no PDV.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
@@ -628,6 +630,21 @@ def sair_totem(
 
 _CANCELAMENTO_MAX_TENTATIVAS = 5
 _CANCELAMENTO_BLOQUEIO_SEGUNDOS = 300.0
+_TRAVA_CANCELAMENTO = threading.Lock()
+
+
+@dataclass
+class _TentativasDeCancelamento:
+    """Senhas erradas de cancelamento de UM aparelho (um IP)."""
+
+    tentativas: int = 0
+    ultima_errada: float = 0.0
+    bloqueado_ate: float | None = None
+
+    def vencido(self, agora: float) -> bool:
+        if self.bloqueado_ate is not None:
+            return agora >= self.bloqueado_ate
+        return agora - self.ultima_errada >= _CANCELAMENTO_BLOQUEIO_SEGUNDOS
 
 
 def _autorizar_cancelamento(
@@ -637,38 +654,51 @@ def _autorizar_cancelamento(
 
     Após 5 senhas erradas seguidas, bloqueia novas tentativas de cancelamento
     por 5 minutos em memória (429 `MUITAS_TENTATIVAS`), com contador próprio
-    independente do `/totem/sair`. Senha errada → 401 antes de qualquer outra
-    coisa. O usuário que responde pelo ato é o operador do turno, como no PDV
-    (`validar_pin_gerente`): a senha não é pessoal de ninguém. Sem caixa aberto,
-    409 com a frase do PDV.
+    independente do `/totem/sair`. O contador é **por aparelho** (IP de origem):
+    um garçom que erra não impede os outros celulares de cancelar. Entradas
+    vencidas (bloqueio terminado, ou última senha errada há mais de 5 minutos)
+    saem do dicionário a cada consulta, para ele não crescer sem fim. Senha
+    errada → 401 antes de qualquer outra coisa. O usuário que responde pelo ato
+    é o operador do turno, como no PDV (`validar_pin_gerente`): a senha não é
+    pessoal de ninguém. Sem caixa aberto, 409 com a frase do PDV.
     """
     relogio = getattr(request.app.state, "relogio_cancelamento", time.monotonic)
     agora = float(relogio())
-    bloqueado_ate = getattr(request.app.state, "cancelamento_bloqueado_ate", None)
-    if bloqueado_ate is not None:
-        if agora < bloqueado_ate:
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "erro": "MUITAS_TENTATIVAS",
-                    "codigo": "MUITAS_TENTATIVAS",
-                    "mensagem": "Muitas tentativas. Aguarde 5 minutos.",
-                },
-            )
-        request.app.state.cancelamento_bloqueado_ate = None
-        request.app.state.cancelamento_tentativas = 0
+    ip = request.client.host if request.client is not None else "desconhecido"
+    # As rotas síncronas rodam no pool de threads: duas requisições ao mesmo
+    # tempo não podem varrer e alterar o dicionário juntas.
+    with _TRAVA_CANCELAMENTO:
+        por_ip: dict[str, _TentativasDeCancelamento] | None = getattr(
+            request.app.state, "cancelamento_por_ip", None
+        )
+        if por_ip is None:
+            por_ip = request.app.state.cancelamento_por_ip = {}
+        for ip_vencido in [chave for chave, item in por_ip.items() if item.vencido(agora)]:
+            del por_ip[ip_vencido]
+        registro = por_ip.get(ip)
+        bloqueado = registro is not None and registro.bloqueado_ate is not None
+
+    if bloqueado:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "erro": "MUITAS_TENTATIVAS",
+                "codigo": "MUITAS_TENTATIVAS",
+                "mensagem": "Muitas tentativas. Aguarde 5 minutos.",
+            },
+        )
 
     if not contexto.auth.validar_pin_nivel(senha, nivel_minimo=1):
-        tentativas = int(getattr(request.app.state, "cancelamento_tentativas", 0)) + 1
-        request.app.state.cancelamento_tentativas = tentativas
-        if tentativas >= _CANCELAMENTO_MAX_TENTATIVAS:
-            request.app.state.cancelamento_bloqueado_ate = (
-                agora + _CANCELAMENTO_BLOQUEIO_SEGUNDOS
-            )
+        with _TRAVA_CANCELAMENTO:
+            registro = por_ip.setdefault(ip, _TentativasDeCancelamento())
+            registro.tentativas += 1
+            registro.ultima_errada = agora
+            if registro.tentativas >= _CANCELAMENTO_MAX_TENTATIVAS:
+                registro.bloqueado_ate = agora + _CANCELAMENTO_BLOQUEIO_SEGUNDOS
         raise NaoAutorizadoError("Senha inválida.")
 
-    request.app.state.cancelamento_tentativas = 0
-    request.app.state.cancelamento_bloqueado_ate = None
+    with _TRAVA_CANCELAMENTO:
+        por_ip.pop(ip, None)
     _assumir_operador_do_turno(contexto)
     return contexto.auth.usuario_atual()
 

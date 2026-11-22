@@ -831,6 +831,44 @@ def test_cancelamento_bloqueia_apos_5_senhas_erradas_zera_no_acerto_e_nao_afeta_
     assert uow.comandas.buscar_por_id(comanda_id).status.value == "CANCELADA"
 
 
+def test_bloqueio_de_cancelamento_e_por_aparelho_e_descarta_entradas_vencidas(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """B2.0 (ajuste da B4): o bloqueio vale para o IP que errou, não para o salão.
+
+    Um garçom que erra 5 vezes não pode impedir os outros celulares de cancelar
+    numa noite cheia. E o dicionário de tentativas não cresce sem fim: entrada
+    vencida é descartada na consulta seguinte, de qualquer aparelho.
+    """
+    agora = [5000.0]
+    api.app.state.relogio_cancelamento = lambda: agora[0]
+    aparelho_a = TestClient(api.app, raise_server_exceptions=False, client=("10.0.0.11", 50000))
+    aparelho_b = TestClient(api.app, raise_server_exceptions=False, client=("10.0.0.12", 50000))
+
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=3)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+
+    for _ in range(5):
+        assert _cancelar_item(aparelho_a, cabecalho, comanda_id, item.id, senha=SENHA_ERRADA).status_code == 401
+    bloqueado = _cancelar_item(aparelho_a, cabecalho, comanda_id, item.id, senha=PIN_LOGIN)
+    assert bloqueado.status_code == 429
+    assert bloqueado.json()["codigo"] == "MUITAS_TENTATIVAS"
+
+    # O aparelho B, no mesmo instante, cancela normalmente.
+    liberado = _cancelar_item(aparelho_b, cabecalho, comanda_id, item.id, senha=PIN_LOGIN)
+    assert liberado.status_code == 200
+    assert uow.itens.buscar_por_id(item.id).cancelado is True
+
+    # Passado o bloqueio, a entrada do A é descartada na próxima consulta (do B).
+    assert "10.0.0.11" in api.app.state.cancelamento_por_ip
+    agora[0] += 300.0
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=1)
+    (item2,) = [i for i in uow.itens.listar_por_comanda(comanda_id) if not i.cancelado]
+    assert _cancelar_item(aparelho_b, cabecalho, comanda_id, item2.id, senha=SENHA_ERRADA).status_code == 401
+    assert "10.0.0.11" not in api.app.state.cancelamento_por_ip
+    assert set(api.app.state.cancelamento_por_ip) == {"10.0.0.12"}
+
+
 def test_falha_de_impressao_no_cancelamento_nao_desfaz_o_cancelamento(
     api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver_que_falha, uow
 ):

@@ -235,7 +235,11 @@ na conta. Após **5 senhas erradas seguidas** nas rotas de cancelamento, novas
 tentativas ficam bloqueadas por **5 minutos** em memória com **429**
 (`codigo: "MUITAS_TENTATIVAS"`, `mensagem: "Muitas tentativas. Aguarde 5 minutos."`),
 mesmo com a senha correta; acertar a senha antes do bloqueio zera o contador, e
-o contador é independente do de `/totem/sair`. Limites de tamanho (422
+o contador é independente do de `/totem/sair`. Contador e bloqueio são **por
+aparelho** (IP de origem da requisição, 2026-11-22): o celular que errou fica
+bloqueado e os outros continuam cancelando. Uma entrada vence quando o bloqueio
+acaba ou quando a última senha errada daquele aparelho tem mais de 5 minutos, e
+entradas vencidas são descartadas a cada consulta. Limites de tamanho (422
 `RequisicaoInvalida`): `motivo` até **200** caracteres e `senha` até **32**
 caracteres. `motivo` vazio → 409. Item de outra conta → 404. Sem caixa aberto →
 409 com a mesma frase do PDV. Quem fica gravado como autorizador é o operador
