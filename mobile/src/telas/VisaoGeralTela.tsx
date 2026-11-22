@@ -1,27 +1,24 @@
 /**
- * O Início do dono: a "Visão geral" do layout de 2026-11-01 (imagem `_.png`).
+ * O Dashboard do dono (redesign 2026-11-22):
  *
- * Substitui o `PainelDoDia` e a antiga tela de conferência da ligação. De cima
- * para baixo:
+ *  1. **Cabeçalho da loja**: emblema SVG roxo/dourado, nome da loja publicado
+ *     pelo PDV, linha "Última atualização" e sino de alertas (leva a Contexto e Insights).
+ *  2. **Vendas do mês**: valor em destaque, acompanhamento do realizado contra a
+ *     projeção mensal calculada pelo PDV com barra de progresso laranja e os
+ *     três meses anteriores em pílulas compactas (Out / Set / Ago).
+ *  3. **Análise do período** (Hoje / Ontem / Semana / Mês): seletor segmentado
+ *     lavanda, grade 2×2 de cartões brancos elevados (Pedidos, Faturamento,
+ *     Lucro estimado, Ticket Médio) e faixa compacta de cancelamentos.
+ *  4. **Contexto e Insights**: cartão âmbar quente que traduz os sinais reais
+ *     do PDV (projeção mensal, métricas que pioraram com dica, pontos fortes).
+ *  5. **Vendas (7 dias)**, **Mais vendidos**, **Serviço** e **Atalhos** logo abaixo.
  *
- *  1. **Performance**: seis cartões em duas colunas — pedidos, ganhos, lucro,
- *     ticket, e os dois de cancelamento em rosa — cada um com a linha
- *     "Último dom X" e a variação ▲/▼ que o PDV calculou. O seletor de período
- *     (Hoje/Ontem/Semana/Mês) mora dentro do cartão.
- *  2. **Vendas**: o gráfico de linha dos 7 dias contra os 7 anteriores.
- *  3. **Mais vendidos** do período, em cartões lado a lado.
- *  4. **Serviço**: taxa de cancelamento e o que o espelho já recebeu (é a
- *     "prova de ligação" que esta tela mostrava desde a Fase 4).
- *  5. **Consultor**: o que pode melhorar e o que vai bem (fora das imagens,
- *     mantido por decisão do Vitor: nada do que existia some).
- *  6. **Ferramentas**: a lista de tudo o que o app tem.
- *
- * Só exibe. Comparação, variação, altura do gráfico, perda por cancelamento e
- * taxa vêm prontas do PDV; o app não soma, não compara e não converte dinheiro.
- * Dia sem documento diz "sem dados", nunca "R$ 0,00".
+ * Só exibe. Comparação, variação, altura do gráfico, projeção, perda por
+ * cancelamento e taxa vêm prontas do PDV; o app não soma, não compara e não
+ * converte dinheiro. Dia sem documento diz "sem dados", nunca "R$ 0,00".
  */
 
-import { useState } from 'react';
+import { ComponentRef, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { dicaDaMetrica, leituraDoConsultor, rotuloDaMetrica, rotuloDoAnterior } from '../dono/consultor';
@@ -30,7 +27,6 @@ import { dataCurta, instanteCurto, mesCurto, variacaoEmTexto } from '../dono/for
 import { FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import {
   ComparativoDoMes,
-  MetricaDoComparativo,
   EstadoDasMetricas,
   MetricaDoConsultor,
   MetricasDoDia,
@@ -48,16 +44,18 @@ import { Toque } from '../ui';
 import { GraficoDeLinha } from './GraficoDeLinha';
 import { Icone } from './Icone';
 import {
-
   AvatarDeProduto,
+  CabecalhoDaLoja,
   Carregando,
   CartaoBranco,
   ErroDeLeitura,
   LinhaDaLista,
+  Medalhao,
   Secao,
-  TituloDaLoja,
+  SeloVariacao,
   TopoDoCartao,
   VerMais,
+  sombraSuave,
   textos,
 } from './PecasDoDono';
 import { SeletorDePeriodo } from './SeletorDePeriodo';
@@ -76,59 +74,82 @@ type Props = {
 };
 
 const TITULO_DO_PERIODO: Record<Periodo, string> = {
-  hoje: 'Performance de hoje',
-  ontem: 'Performance de ontem',
-  semana: 'Performance da semana',
-  mes: 'Performance do mês',
+  hoje: 'Análise de Hoje',
+  ontem: 'Análise de Ontem',
+  semana: 'Análise da Semana',
+  mes: 'Análise do Mês',
 };
 
 export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Props) {
   const [periodo, setPeriodo] = useState<Periodo>('hoje');
+  const rolagemRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const insightsY = useRef<number>(0);
+
   const carregando = estado.nome === 'carregando' || metricas.nome === 'carregando';
   const pronto = metricas.nome === 'pronto' ? metricas : null;
   const atual = pronto ? metricasDoPeriodo(pronto, periodo).metricas : null;
   const ultima = instanteCurto(pronto?.dias[0]?.metricas?.geradoEm ?? pronto?.painel?.geradoEm ?? null);
+  const textoAtualizacao = ultima
+    ? `Última atualização: ${ultima}`
+    : carregando
+      ? 'Atualizando…'
+      : 'Ainda sem atualização da loja';
+
+  const leitura = atual?.consultor ? leituraDoConsultor(atual.consultor) : null;
+  const temAlertas =
+    (leitura?.podeMelhorar.length ?? 0) > 0 ||
+    (atual?.itensSemCusto ?? 0) > 0 ||
+    (atual?.caixa.comDiferenca ?? 0) > 0;
+
+  const irParaInsights = () => {
+    rolagemRef.current?.scrollTo({ y: Math.max(0, insightsY.current - 12), animated: true });
+  };
 
   return (
     <ScrollView
+      ref={rolagemRef}
       contentContainerStyle={estilos.rolagem}
-      refreshControl={<RefreshControl refreshing={carregando} onRefresh={aoRecarregar} tintColor={cores.destaque} />}
+      refreshControl={<RefreshControl refreshing={carregando} onRefresh={aoRecarregar} tintColor={cores.acento} />}
     >
-      <Text style={estilos.atualizacao} accessibilityLiveRegion="polite">
-        {ultima ? `Última atualização: ${ultima}` : carregando ? 'Atualizando…' : 'Ainda sem atualização da loja'}
-      </Text>
-      <TituloDaLoja />
+      <CabecalhoDaLoja atualizacao={textoAtualizacao} temAlertas={temAlertas} aoTocarSino={irParaInsights} />
 
       {estado.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler a loja" mensagem={estado.mensagem} /> : null}
       {metricas.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o resumo" mensagem={metricas.mensagem} /> : null}
 
-      {pronto?.comparativo ? <MesAteHoje c={pronto.comparativo} /> : null}
+      {pronto?.comparativo ? <ResumoMensal c={pronto.comparativo} /> : null}
 
-      <CartaoBranco>
-        <TopoDoCartao
-          titulo={TITULO_DO_PERIODO[periodo]}
-          direita={
-            <Toque
-              accessibilityRole="button"
-              accessibilityLabel="Atualizar"
-              onPress={aoRecarregar}
-              hitSlop={8}
-              style={estilos.botaoRedondo}
-            >
-              <Icone nome="atualizar" cor={cores.texto} tamanho={16} />
-            </Toque>
-          }
-        />
+      <Secao
+        titulo={TITULO_DO_PERIODO[periodo]}
+        direita={
+          <Toque
+            accessibilityRole="button"
+            accessibilityLabel="Atualizar"
+            onPress={aoRecarregar}
+            hitSlop={8}
+            style={estilos.botaoRedondo}
+          >
+            <Icone nome="atualizar" cor={cores.textoFraco} tamanho={16} />
+          </Toque>
+        }
+      >
         <SeletorDePeriodo periodo={periodo} aoEscolher={setPeriodo} />
         {metricas.nome === 'carregando' ? <Carregando texto="Carregando o resumo…" /> : null}
         {pronto && atual ? <Performance m={atual} periodo={periodo} /> : null}
         {pronto && !atual ? (
-          <Text style={textos.fraco}>
-            Sem dados neste período. Pode não ter havido venda, ou o espelho ainda não subiu. O caixa da
-            loja segue vendendo normalmente.
-          </Text>
+          <CartaoBranco>
+            <Text style={textos.fraco}>
+              Sem dados neste período. Pode não ter havido venda, ou o espelho ainda não subiu. O caixa da
+              loja segue vendendo normalmente.
+            </Text>
+          </CartaoBranco>
         ) : null}
-      </CartaoBranco>
+      </Secao>
+
+      {(atual?.consultor || pronto?.comparativo) ? (
+        <View onLayout={(e) => { insightsY.current = e.nativeEvent.layout.y; }}>
+          <ContextoEInsights m={atual} comparativo={pronto?.comparativo ?? null} />
+        </View>
+      ) : null}
 
       {pronto ? <IntervaloDoGrafico painel={pronto.painel} /> : null}
       {pronto ? <Grafico painel={pronto.painel} aoVerMais={() => aoAbrir('vendas')} /> : null}
@@ -141,19 +162,19 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
 
       <Servico estado={estado} m={atual} aoVerMais={() => aoAbrir('caixa')} />
 
-      {atual?.consultor ? <Consultor m={atual} /> : null}
-
       <Secao titulo="Ferramentas">
         <CartaoBranco semRecheio>
           {FERRAMENTAS.filter((f) => f.id !== 'inicio').map((f, i, todas) => (
             <LinhaDaLista key={f.id} ultima={i === todas.length - 1} aoTocar={() => aoAbrir(f.id)} rotulo={f.rotulo}>
               <View style={estilos.ferramenta}>
-                <Icone nome={f.icone} cor={cores.texto} />
+                <Medalhao tamanho={38} corFundo={cores.superficie2}>
+                  <Icone nome={f.icone} cor={cores.destaque} tamanho={19} />
+                </Medalhao>
                 <View style={estilos.flex}>
                   <Text style={textos.nome}>{f.rotulo}</Text>
                   <Text style={textos.fraco}>{f.descricao}</Text>
                 </View>
-                <Icone nome="seta" cor={cores.textoFraco} tamanho={18} />
+                <Icone nome="seta" cor={cores.textoFraquissimo} tamanho={18} />
               </View>
             </LinhaDaLista>
           ))}
@@ -164,50 +185,10 @@ export function VisaoGeralTela({ estado, metricas, aoRecarregar, aoAbrir }: Prop
 }
 
 // ---------------------------------------------------------------------------
-// Performance
+// Hero mensal: Vendas do mês + barra de projeção + chips Out / Set / Ago
 // ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// O mês até hoje, contra os meses anteriores
-// ---------------------------------------------------------------------------
-
-const ROTULO_DO_COMPARATIVO: Record<string, string> = {
-  faturamento: 'Vendas',
-  projecao: 'Projeção',
-  ticket_medio: 'Ticket médio',
-};
-
-function MesAteHoje({ c }: { c: ComparativoDoMes }) {
-  const [ano, mesNumero] = c.mes.split('-').map(Number);
-  const diasDoMes = new Date(ano, mesNumero, 0).getDate();
-  const andamento = Math.max(0, Math.min(1, diasDoMes > 0 ? c.ateDia / diasDoMes : 0));
-  const nomeDoMes = rotuloDoMes(c.mes).split(' ')[0];
-  return (
-    <View style={estilos.mesCartao}>
-      <View style={estilos.mesTopo}>
-        <Text style={estilos.mesTitulo} accessibilityRole="header">
-          Visão Geral
-        </Text>
-        <View style={estilos.mesAndamento} accessible accessibilityLabel={`${nomeDoMes}, dia ${c.ateDia} de ${diasDoMes}`}>
-          <Text style={estilos.mesAndamentoTexto}>
-            {nomeDoMes} <Text style={estilos.mesAndamentoDias}>{`${c.ateDia}/${diasDoMes}`}</Text>
-          </Text>
-          <View style={estilos.mesBarraTrilho}>
-            <View style={[estilos.mesBarra, { width: `${Math.round(andamento * 100)}%` }]} />
-          </View>
-        </View>
-      </View>
-      <TabelaDoComparativo c={c} />
-    </View>
-  );
-}
-
-/**
- * As três métricas numa GRADE: uma coluna fixa com os meses à esquerda e uma coluna por métrica.
- * Cada linha é um mês, então tudo alinha por construção (antes, cada métrica era uma caixa
- * própria, e o produto de duas linhas desalinhava as porcentagens ao lado).
- */
-/** R$ do card: a partir de dez mil vira "R$ 43,4 mil", senão o valor não cabe na coluna e o card fica apertado. */
+/** R$ compacto: a partir de dez mil vira "R$ 30,1 mil" para destaque editorial limpo. */
 function reaisDoCard(valor: string | number | null): string {
   if (valor === null) return '—';
   const numero = Number(valor);
@@ -215,76 +196,137 @@ function reaisDoCard(valor: string | number | null): string {
   return `R$ ${(numero / 1000).toFixed(1).replace('.', ',')} mil`;
 }
 
-function TabelaDoComparativo({ c }: { c: ComparativoDoMes }) {
-  const [vendas, lider, ticket] = ['faturamento', 'projecao', 'ticket_medio'].map((id) => c.metricas.find((m) => m.id === id));
-  const colunas = [vendas, lider, ticket].filter((m): m is MetricaDoComparativo => m !== undefined);
-  const meses = (colunas[0]?.anteriores ?? []).map((a) => a.mes);
+function ResumoMensal({ c }: { c: ComparativoDoMes }) {
+  const [ano, mesNumero] = c.mes.split('-').map(Number);
+  const diasDoMes = new Date(ano, mesNumero, 0).getDate();
+  const andamento = Math.max(0, Math.min(1, diasDoMes > 0 ? c.ateDia / diasDoMes : 0));
+  const pctMes = Math.round(andamento * 100);
+  const nomeDoMes = rotuloDoMes(c.mes).split(' ')[0];
+
+  const vendas = c.metricas.find((m) => m.id === 'faturamento');
+  const projecao = c.metricas.find((m) => m.id === 'projecao');
+  const anteriores = vendas?.anteriores ?? [];
+
   return (
-    <View style={estilos.grade3}>
-      <View style={estilos.celulaLinha}>
-        <View style={estilos.colunaDoMes} />
-        {colunas.map((m) => (
-          <Text key={m.id} style={[estilos.celula, estilos.mesRotulo, estilos.centro]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-            {ROTULO_DO_COMPARATIVO[m.id] ?? m.id}
-          </Text>
-        ))}
+    <View style={estilos.heroMes}>
+      <Text style={estilos.heroRotulo} accessibilityRole="header">
+        {`Vendas (${nomeDoMes})`}
+      </Text>
+      <Text style={estilos.heroValor} numberOfLines={1} adjustsFontSizeToFit>
+        {reaisDoCard(vendas?.atual ?? null)}
+      </Text>
+
+      <Text style={estilos.heroMeta}>
+        {vendas?.atual !== null && vendas?.atual !== undefined && projecao?.atual !== null && projecao?.atual !== undefined ? (
+          <>
+            <Text style={estilos.heroMetaForte}>{reaisDoCard(vendas.atual)}</Text>
+            {' alcançados de '}
+            <Text style={estilos.heroMetaForte}>{reaisDoCard(projecao.atual)}</Text>
+            {` projetados (${pctMes}% do mês)`}
+          </>
+        ) : (
+          `Dia ${c.ateDia} de ${diasDoMes} (${pctMes}% do mês)`
+        )}
+      </Text>
+
+      <View
+        style={estilos.heroBarraTrilho}
+        accessible
+        accessibilityLabel={`${nomeDoMes}, dia ${c.ateDia} de ${diasDoMes}, ${pctMes}% do mês`}
+      >
+        <View style={[estilos.heroBarraPreenchimento, { width: `${pctMes}%` }]} />
       </View>
-      <View style={[estilos.celulaLinha, estilos.linhaAtual]}>
-        <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesAceso]}>{mesCurto(c.mes)}</Text>
-        {colunas.map((m) => (
-          <View key={m.id} style={[estilos.celula, estilos.centro]}>
-            <Text style={[estilos.mesValor, estilos.centro]} numberOfLines={1} adjustsFontSizeToFit>
-              {reaisDoCard(m.atual)}
-            </Text>
-            {m.id === 'projecao' && m.porDia != null ? <Text style={[estilos.mesLiderQtd, estilos.centro]}>{`${formatarReais(String(m.porDia))}/dia`}</Text> : <Text style={[estilos.mesLiderQtd, estilos.centro]}> </Text>}
-          </View>
-        ))}
-      </View>
-      {meses.map((mes, linha) => (
-        <View key={mes} style={[estilos.celulaLinha, estilos.linhaDoMes]}>
-          <Text style={[estilos.colunaDoMes, estilos.mesMes, estilos.mesMesApagado]}>{mesCurto(mes)}</Text>
-          {colunas.map((m) => {
-            const a = m.anteriores[linha];
+
+      {anteriores.length > 0 ? (
+        <View style={estilos.chipsMeses}>
+          {anteriores.map((a) => {
             const v = variacaoEmTexto(a.variacaoPct);
-            const situacao = a.situacao;
-            // Sem faixa de tolerância (decisão do dono): acima de zero verde e seta para cima, abaixo vermelho e seta para baixo.
-            const cor = situacao === 'MELHOROU' ? cores.sucesso : situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
+            const cor = a.situacao === 'MELHOROU' ? cores.sucesso : a.situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
             return (
-              <View key={m.id} style={[estilos.celula, estilos.centro]}>
-                <Text style={[estilos.mesVariacao, { color: cor }]}>{v ? `${v.sinal} ${v.numero}%` : '—'}</Text>
+              <View key={a.mes} style={estilos.chipMes}>
+                <Text style={estilos.chipMesNome}>{mesCurto(a.mes)}</Text>
+                <Text style={[estilos.chipMesPct, { color: cor }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {v ? `${v.sinal} ${v.numero}%` : '—'}
+                </Text>
               </View>
             );
           })}
         </View>
-      ))}
+      ) : null}
     </View>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Performance — Grade 2×2 elevada + faixa de cancelamentos
+// ---------------------------------------------------------------------------
 
 function Performance({ m, periodo }: { m: MetricasDoDia; periodo: Periodo }) {
   const a = m.anterior;
   const rotulo = rotuloDoAnterior(periodo, a?.inicio ?? null);
   const variacao = (id: string) => m.consultor?.metricas.find((x) => x.id === id) ?? null;
-  const antes = (valor: string | null | undefined) => (a ? { rotulo, valor: valor ?? '—' } : null);
+
+  // Para contagem inteira de pedidos (não dinheiro), calcula diferença direta para o selo "+4 vs. ..."
+  const diffPedidos = a ? m.vendasFechadas - a.vendasFechadas : null;
+  const seloPedidos: { texto: string; tom: 'sucesso' | 'perigo' | 'neutro' } | null =
+    diffPedidos !== null && variacao('vendas')?.situacao !== 'EM_ANDAMENTO'
+      ? {
+          texto: `${diffPedidos > 0 ? `+${diffPedidos}` : String(diffPedidos)} vs. ${rotulo.toLowerCase()}`,
+          tom: diffPedidos > 0 ? 'sucesso' : diffPedidos < 0 ? 'perigo' : 'neutro',
+        }
+      : null;
 
   return (
     <View style={estilos.grade}>
-      <Kpi rotulo="Pedidos finalizados" valor={String(m.vendasFechadas)} antes={antes(a ? String(a.vendasFechadas) : null)} variacao={variacao('vendas')} />
-      <Kpi rotulo="Ganhos de vendas" valor={formatarReais(m.faturamento)} antes={antes(a ? formatarReais(a.faturamento) : null)} variacao={variacao('faturamento')} />
-      <Kpi rotulo="Lucro estimado" valor={formatarReais(m.lucroItens)} antes={antes(a ? formatarReais(a.lucroItens) : null)} variacao={variacao('lucro')} />
-      <Kpi rotulo="Ticket médio" valor={formatarReais(m.ticketMedio)} antes={antes(a ? formatarReais(a.ticketMedio) : null)} variacao={variacao('ticket_medio')} />
-      <Kpi rotulo="Pedidos cancelados" valor={String(m.vendasCanceladas)} antes={antes(a ? String(a.vendasCanceladas) : null)} variacao={null} rosa />
+      <Kpi
+        rotulo="Pedidos"
+        valor={String(m.vendasFechadas)}
+        selo={seloPedidos}
+        variacao={seloPedidos ? null : variacao('vendas')}
+        antes={a ? `${rotulo} ${a.vendasFechadas}` : null}
+      />
+      <Kpi
+        rotulo="Faturamento"
+        valor={formatarReais(m.faturamento)}
+        variacao={variacao('faturamento')}
+        antes={a && a.faturamento !== null ? `${rotulo} ${formatarReais(a.faturamento)}` : null}
+        rotuloAnterior={rotulo}
+      />
+      <Kpi
+        rotulo="Lucro estimado"
+        valor={formatarReais(m.lucroItens)}
+        variacao={variacao('lucro')}
+        antes={a && a.lucroItens !== null ? `${rotulo} ${formatarReais(a.lucroItens)}` : null}
+        rotuloAnterior={rotulo}
+      />
+      <Kpi
+        rotulo="Ticket Médio"
+        valor={formatarReais(m.ticketMedio)}
+        variacao={variacao('ticket_medio')}
+        antes={a && a.ticketMedio !== null ? `${rotulo} ${formatarReais(a.ticketMedio)}` : null}
+        rotuloAnterior={rotulo}
+      />
+      <Kpi
+        rotulo="Pedidos cancelados"
+        valor={String(m.vendasCanceladas)}
+        variacao={null}
+        antes={a ? `${rotulo} ${a.vendasCanceladas}` : null}
+        rosa
+      />
       <Kpi
         rotulo="Perda por cancelamento"
         valor={formatarReais(m.valorCancelado)}
-        antes={antes(a?.valorCancelado ? formatarReais(a.valorCancelado) : null)}
         variacao={null}
+        antes={a?.valorCancelado ? `${rotulo} ${formatarReais(a.valorCancelado)}` : null}
         rosa
       />
       {m.itensSemCusto > 0 ? (
-        <Text style={[textos.aviso, estilos.cheio]}>
-          O lucro não conta {m.itensSemCusto} {m.itensSemCusto === 1 ? 'item' : 'itens'} sem custo cadastrado.
-        </Text>
+        <View style={estilos.avisoSemCusto}>
+          <Icone nome="alerta" cor={cores.aviso} tamanho={15} />
+          <Text style={[textos.aviso, estilos.flex]}>
+            O lucro não conta {m.itensSemCusto} {m.itensSemCusto === 1 ? 'item' : 'itens'} sem custo cadastrado.
+          </Text>
+        </View>
       ) : null}
     </View>
   );
@@ -293,48 +335,136 @@ function Performance({ m, periodo }: { m: MetricasDoDia; periodo: Periodo }) {
 function Kpi({
   rotulo,
   valor,
-  antes,
+  selo,
   variacao,
+  antes,
+  rotuloAnterior,
   rosa = false,
 }: {
   rotulo: string;
   valor: string;
-  antes: { rotulo: string; valor: string } | null;
+  selo?: { texto: string; tom: 'sucesso' | 'perigo' | 'neutro' } | null;
   variacao: MetricaDoConsultor | null;
+  antes: string | null;
+  rotuloAnterior?: string;
   rosa?: boolean;
 }) {
+  const temVariacaoValida =
+    variacao !== null &&
+    variacao.variacaoPct !== null &&
+    variacao.situacao !== 'EM_ANDAMENTO' &&
+    variacao.situacao !== 'SEM_BASE';
+
+  const varFormatada = temVariacaoValida ? variacaoEmTexto(variacao.variacaoPct) : null;
+  const tomVariacao: 'sucesso' | 'perigo' | 'neutro' =
+    variacao?.situacao === 'MELHOROU' ? 'sucesso' : variacao?.situacao === 'PIOROU' ? 'perigo' : 'neutro';
+
   return (
-    <View style={[estilos.kpi, rosa && estilos.kpiRosa]} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
-      <Text style={estilos.kpiRotulo} numberOfLines={2}>
+    <View
+      style={[estilos.kpi, sombraSuave, rosa && estilos.kpiRosa]}
+      accessible
+      accessibilityLabel={`${rotulo}: ${valor}`}
+    >
+      <Text style={[estilos.kpiRotulo, rosa && estilos.kpiRotuloRosa]} numberOfLines={2}>
         {rotulo}
       </Text>
-      <View style={estilos.kpiLinhaDoValor}>
-        <Text style={estilos.kpiValor} numberOfLines={1} adjustsFontSizeToFit>
-          {valor}
-        </Text>
-        <Variacao m={variacao} />
-      </View>
-      <Text style={estilos.kpiAntes} numberOfLines={1}>
-        {antes ? (
-          <>
-            {antes.rotulo} <Text style={estilos.kpiAntesValor}>{antes.valor}</Text>
-          </>
-        ) : (
-          'Sem período anterior'
-        )}
+      <Text style={[estilos.kpiValor, rosa && estilos.kpiValorRosa]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {valor}
       </Text>
+      {selo ? (
+        <SeloVariacao texto={selo.texto} tom={selo.tom} />
+      ) : varFormatada ? (
+        <SeloVariacao
+          texto={`${varFormatada.sinal} ${varFormatada.numero}%${rotuloAnterior ? ` vs. ${rotuloAnterior.toLowerCase()}` : ''}`}
+          tom={tomVariacao}
+        />
+      ) : antes ? (
+        <Text style={estilos.kpiAntes} numberOfLines={1}>
+          {antes}
+        </Text>
+      ) : (
+        <Text style={estilos.kpiAntes} numberOfLines={1}>
+          Sem período anterior
+        </Text>
+      )}
     </View>
   );
 }
 
-/** ▲/▼ com a variação que o PDV calculou. Em andamento ou sem base: nada. */
-function Variacao({ m }: { m: MetricaDoConsultor | null }) {
-  if (m === null || m.variacaoPct === null) return null;
-  if (m.situacao === 'EM_ANDAMENTO' || m.situacao === 'SEM_BASE') return null;
-  const cor = m.situacao === 'MELHOROU' ? cores.sucesso : m.situacao === 'PIOROU' ? cores.perigo : cores.textoFraco;
-  const sinal = m.variacaoPct.startsWith('-') ? '▼' : '▲';
-  const numero = m.variacaoPct.replace(/^[+-]/, '').replace('.', ',');
-  return <Text style={[estilos.variacao, { color: cor }]}>{`${sinal}${numero}%`}</Text>;
+// ---------------------------------------------------------------------------
+// Contexto e Insights (Cartão âmbar quente com dados reais do PDV)
+// ---------------------------------------------------------------------------
+
+function ContextoEInsights({ m, comparativo }: { m: MetricasDoDia | null; comparativo: ComparativoDoMes | null }) {
+  const leitura = m?.consultor ? leituraDoConsultor(m.consultor) : null;
+  const projecao = comparativo?.metricas.find((x) => x.id === 'projecao');
+  const vendas = comparativo?.metricas.find((x) => x.id === 'faturamento');
+  const diasDoMes = comparativo
+    ? new Date(Number(comparativo.mes.split('-')[0]), Number(comparativo.mes.split('-')[1]), 0).getDate()
+    : 0;
+
+  return (
+    <Secao titulo="Contexto e Insights">
+      <View style={estilos.cartaoInsights}>
+        {comparativo && projecao?.atual !== null && projecao?.atual !== undefined ? (
+          <View style={estilos.insightLinha}>
+            <View style={estilos.insightIcone}>
+              <Icone nome="alerta" cor={cores.acento} tamanho={18} espessura={2} />
+            </View>
+            <Text style={estilos.insightTexto}>
+              <Text style={estilos.insightForte}>Projeção Mensal: </Text>
+              {`Com ${reaisDoCard(vendas?.atual ?? null)} vendidos até o dia ${comparativo.ateDia}/${diasDoMes}, o ritmo atual`}
+              {projecao.porDia != null ? ` (${formatarReais(String(projecao.porDia))}/dia)` : ''}
+              {` projeta fechar o mês em ${reaisDoCard(projecao.atual)}.`}
+            </Text>
+          </View>
+        ) : null}
+
+        {leitura ? (
+          <>
+            {leitura.podeMelhorar.map((x) => (
+              <View key={x.id} style={estilos.insightLinha}>
+                <View style={estilos.insightIcone}>
+                  <Icone nome="lampada" cor={cores.aviso} tamanho={18} espessura={2} />
+                </View>
+                <Text style={estilos.insightTexto}>
+                  <Text style={estilos.insightForte}>{`${rotuloDaMetrica(x.id)}: `}</Text>
+                  {`${mostrarMetrica(x)}. ${dicaDaMetrica(x.id)}`}
+                </Text>
+              </View>
+            ))}
+
+            {leitura.podeMelhorar.length === 0 && leitura.indoBem.length > 0 ? (
+              <View style={estilos.insightLinha}>
+                <View style={estilos.insightIcone}>
+                  <Icone nome="conferido" cor={cores.sucesso} tamanho={18} espessura={2} />
+                </View>
+                <Text style={estilos.insightTexto}>
+                  <Text style={[estilos.insightForte, { color: cores.sucesso }]}>{`${leitura.titulo} `}</Text>
+                  {leitura.indoBem.map((x) => `${rotuloDaMetrica(x.id)} (${mostrarMetrica(x)})`).join(' · ')}
+                </Text>
+              </View>
+            ) : null}
+
+            {leitura.podeMelhorar.length === 0 && leitura.indoBem.length === 0 ? (
+              <View style={estilos.insightLinha}>
+                <View style={estilos.insightIcone}>
+                  <Icone nome="lampada" cor={cores.aviso} tamanho={18} espessura={2} />
+                </View>
+                <Text style={estilos.insightTexto}>
+                  <Text style={estilos.insightForte}>Consultor: </Text>
+                  {leitura.titulo}
+                  {leitura.aguardandoFechar
+                    ? '. Faturamento, vendas e lucro só são comparados quando o período fecha.'
+                    : '.'}
+                </Text>
+              </View>
+            ) : null}
+          </>
+        ) : null}
+      </View>
+    </Secao>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -347,7 +477,7 @@ function IntervaloDoGrafico({ painel }: { painel: PainelDosDias | null }) {
   const de = dataCurta(pontos[0].dia);
   const ate = dataCurta(pontos[pontos.length - 1].dia);
   return (
-    <View style={estilos.intervalo} accessible accessibilityLabel={`Gráfico de ${de} a ${ate}`}>
+    <View style={[estilos.intervalo, sombraSuave]} accessible accessibilityLabel={`Gráfico de ${de} a ${ate}`}>
       <Text style={estilos.intervaloTexto}>{de}</Text>
       <Text style={estilos.intervaloTraco}>—</Text>
       <Text style={estilos.intervaloTexto}>{ate}</Text>
@@ -366,7 +496,7 @@ function Grafico({ painel, aoVerMais }: { painel: PainelDosDias | null; aoVerMai
   const [serie, setSerie] = useState<NomeDaSerie>('faturamento');
   return (
     <CartaoBranco>
-      <TopoDoCartao titulo="Vendas" direita={<VerMais aoTocar={aoVerMais} />} />
+      <TopoDoCartao titulo="Vendas (7 dias)" direita={<VerMais aoTocar={aoVerMais} />} />
       {painel === null ? (
         <Text style={textos.fraco}>O gráfico aparece depois que a loja tiver vendas espelhadas.</Text>
       ) : (
@@ -395,7 +525,7 @@ function Grafico({ painel, aoVerMais }: { painel: PainelDosDias | null; aoVerMai
 }
 
 // ---------------------------------------------------------------------------
-// Mais vendidos, Serviço, Consultor
+// Mais vendidos e Serviço
 // ---------------------------------------------------------------------------
 
 function MaisVendidos({ m }: { m: MetricasDoDia }) {
@@ -403,7 +533,12 @@ function MaisVendidos({ m }: { m: MetricasDoDia }) {
   return (
     <View style={estilos.maisVendidos}>
       {top.map((p) => (
-        <View key={p.produto} style={estilos.produto} accessible accessibilityLabel={`${p.produto}, ${p.quantidade} unidades, ${formatarReais(p.faturamento)}`}>
+        <View
+          key={p.produto}
+          style={[estilos.produto, sombraSuave]}
+          accessible
+          accessibilityLabel={`${p.produto}, ${p.quantidade} unidades, ${formatarReais(p.faturamento)}`}
+        >
           <AvatarDeProduto nome={p.produto} tamanho={52} forma="quadrado" />
           <Text style={estilos.produtoNome} numberOfLines={1}>
             {p.produto}
@@ -411,7 +546,7 @@ function MaisVendidos({ m }: { m: MetricasDoDia }) {
           <Text style={estilos.produtoApoio} numberOfLines={1}>
             {p.quantidade} un
           </Text>
-          <Text style={estilos.produtoApoio} numberOfLines={1}>
+          <Text style={estilos.produtoValor} numberOfLines={1}>
             {formatarReais(p.faturamento)}
           </Text>
         </View>
@@ -427,9 +562,11 @@ function Servico({ estado, m, aoVerMais }: { estado: EstadoDoInicio; m: Metricas
   return (
     <CartaoBranco>
       <TopoDoCartao titulo="Serviço" direita={<VerMais aoTocar={aoVerMais} />} />
-      <Bloco rotulo="Taxa de cancelamentos" valor={taxa && taxa.atual !== null ? mostrarMetrica(taxa) : '—'} />
-      <Bloco rotulo="Vendas sincronizadas" valor={resumo ? String(resumo.vendas) : '—'} />
-      <Bloco rotulo="Turnos / movimentos" valor={resumo ? `${resumo.turnos} / ${resumo.movimentos}` : '—'} />
+      <View style={estilos.servicoGrade}>
+        <Bloco rotulo="Taxa de cancelamento" valor={taxa && taxa.atual !== null ? mostrarMetrica(taxa) : '—'} />
+        <Bloco rotulo="Vendas sincronizadas" valor={resumo ? String(resumo.vendas) : '—'} />
+        <Bloco rotulo="Turnos / movimentos" valor={resumo ? `${resumo.turnos} / ${resumo.movimentos}` : '—'} />
+      </View>
       {ultima ? (
         <Text style={textos.fraco}>
           Última venda recebida: {formatarReais(ultima.valorTotal)}
@@ -445,93 +582,100 @@ function Servico({ estado, m, aoVerMais }: { estado: EstadoDoInicio; m: Metricas
 function Bloco({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
     <View style={estilos.bloco} accessible accessibilityLabel={`${rotulo}: ${valor}`}>
-      <Text style={estilos.kpiRotulo}>{rotulo}</Text>
+      <Text style={estilos.blocoRotulo}>{rotulo}</Text>
       <Text style={estilos.blocoValor}>{valor}</Text>
     </View>
   );
 }
 
-function Consultor({ m }: { m: MetricasDoDia }) {
-  const leitura = leituraDoConsultor(m.consultor!);
-  const cor = leitura.tom === 'ok' ? cores.sucesso : leitura.tom === 'atencao' ? cores.aviso : cores.textoFraco;
-  return (
-    <CartaoBranco>
-      <TopoDoCartao titulo="Consultor" />
-      <Text style={[estilos.leitura, { color: cor }]}>{leitura.titulo}</Text>
-      {leitura.aguardandoFechar ? (
-        <Text style={textos.fraco}>
-          Faturamento, vendas e lucro só são comparados quando o período fecha. Antes disso o volume
-          parcial pareceria queda.
-        </Text>
-      ) : null}
-      {leitura.podeMelhorar.map((x) => (
-        <View key={x.id} style={estilos.bloco}>
-          <View style={estilos.linhaSplit}>
-            <Text style={textos.nome}>{rotuloDaMetrica(x.id)}</Text>
-            <Text style={[textos.valor, { color: cores.perigo }]}>{mostrarMetrica(x)}</Text>
-          </View>
-          <Text style={textos.fraco}>{dicaDaMetrica(x.id)}</Text>
-        </View>
-      ))}
-      {leitura.indoBem.map((x) => (
-        <View key={x.id} style={estilos.linhaSplit}>
-          <Text style={textos.fraco}>{rotuloDaMetrica(x.id)}</Text>
-          <Text style={[textos.valor, { color: cores.sucesso }]}>{mostrarMetrica(x)}</Text>
-        </View>
-      ))}
-    </CartaoBranco>
-  );
-}
-
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 18 },
-  /** Discreta, no canto superior direito: informa sem disputar atenção com o título. */
-  atualizacao: { alignSelf: 'flex-end', marginTop: -12, marginBottom: -14, fontSize: 10.5, color: cores.textoFraco, opacity: 0.55 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 20 },
   flex: { flex: 1 },
-  cheio: { flexBasis: '100%' },
   botaoRedondo: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: cores.superficie2,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: cores.superficie,
+    borderWidth: 1,
+    borderColor: cores.borda,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  mesCartao: { backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, borderRadius: 20, paddingVertical: 20, paddingHorizontal: 16, gap: 18 },
-  mesTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
-  mesTitulo: { color: cores.texto, fontSize: 24, fontWeight: '900', letterSpacing: -0.4 },
-  mesAndamento: { alignItems: 'flex-end', gap: 5, minWidth: 96 },
-  mesAndamentoTexto: { color: cores.texto, fontSize: 14, fontWeight: '800' },
-  mesAndamentoDias: { color: cores.textoFraco, fontWeight: '800' },
-  mesBarraTrilho: { alignSelf: 'stretch', height: 5, borderRadius: 3, backgroundColor: cores.trilho, overflow: 'hidden' },
-  mesBarra: { height: 5, borderRadius: 3, backgroundColor: cores.acento },
-  grade3: { gap: 2 },
-  centro: { textAlign: 'center', alignItems: 'center' },
-  celulaLinha: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  colunaDoMes: { width: 30 },
-  celula: { flex: 1, justifyContent: 'center', minWidth: 0 },
-  linhaAtual: { minHeight: 64, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: cores.borda, marginTop: 8, marginBottom: 4, paddingVertical: 8 },
-  linhaDoMes: { minHeight: 40 },
-  mesRotulo: { color: cores.textoFraco, fontSize: 12, fontWeight: '800', letterSpacing: 0.3, textTransform: 'uppercase' },
-  mesValor: { color: cores.texto, fontSize: 16, fontWeight: '800', marginBottom: 2 },
-  mesMes: { fontSize: 13, fontWeight: '800' },
-  mesMesApagado: { color: cores.textoFraquissimo },
-  mesMesAceso: { color: '#FFFFFF' },
-  mesValorAnterior: { color: cores.textoFraco, fontSize: 11, fontWeight: '700' },
-  mesLiderQtd: { color: cores.textoFraco, fontSize: 12, fontWeight: '800', marginBottom: 2 },
+  heroMes: { gap: 8, paddingTop: 2 },
+  heroRotulo: { color: cores.texto, fontSize: 18, fontWeight: '700', letterSpacing: -0.2 },
+  heroValor: { color: cores.texto, fontSize: 44, fontWeight: '900', letterSpacing: -1.3, lineHeight: 50 },
+  heroMeta: { color: cores.textoFraco, fontSize: 13.5, lineHeight: 19 },
+  heroMetaForte: { color: cores.texto, fontWeight: '700' },
+  heroBarraTrilho: {
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: cores.trilho,
+    overflow: 'hidden',
+    marginTop: 2,
+  },
+  heroBarraPreenchimento: {
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: cores.acento,
+  },
+  chipsMeses: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  chipMes: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: cores.superficie2,
+    borderRadius: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+  },
+  chipMesNome: { color: cores.texto, fontSize: 13, fontWeight: '600' },
+  chipMesPct: { fontSize: 12.5, fontWeight: '800', flexShrink: 1 },
 
+  grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  kpi: {
+    flexBasis: '46%',
+    flexGrow: 1,
+    backgroundColor: cores.superficie,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    padding: 15,
+    gap: 8,
+  },
+  kpiRosa: { backgroundColor: cores.perigoSuave, borderColor: cores.perigoBorda },
+  kpiRotulo: { color: cores.textoFraco, fontSize: 13.5, fontWeight: '500' },
+  kpiRotuloRosa: { color: cores.perigo },
+  kpiValor: { color: cores.texto, fontSize: 23, fontWeight: '900', letterSpacing: -0.5 },
+  kpiValorRosa: { color: cores.perigo },
+  kpiAntes: { color: cores.textoFraquissimo, fontSize: 12, fontWeight: '500' },
+  avisoSemCusto: {
+    flexBasis: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: cores.avisoSuave,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: cores.avisoBorda,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
 
-  grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpi: { flexBasis: '47%', flexGrow: 1, backgroundColor: cores.superficie2, borderRadius: 14, padding: 12, gap: 6 },
-  kpiRosa: { backgroundColor: cores.perigoSuave },
-  kpiRotulo: { color: cores.textoFraco, fontSize: 12 },
-  kpiLinhaDoValor: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  kpiValor: { color: cores.texto, fontSize: 20, fontWeight: '800', flexShrink: 1 },
-  kpiAntes: { color: cores.textoFraco, fontSize: 11 },
-  kpiAntesValor: { color: cores.texto, fontWeight: '600' },
-  variacao: { fontSize: 11, fontWeight: '700' },
-  mesVariacao: { fontSize: 13, fontWeight: '800' },
+  cartaoInsights: {
+    backgroundColor: cores.avisoSuave,
+    borderWidth: 1,
+    borderColor: cores.avisoBorda,
+    borderRadius: 18,
+    padding: 16,
+    gap: 12,
+  },
+  insightLinha: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  insightIcone: { paddingTop: 2 },
+  insightTexto: { flex: 1, color: cores.texto, fontSize: 13.5, lineHeight: 20 },
+  insightForte: { color: cores.texto, fontWeight: '800' },
 
   intervalo: {
     flexDirection: 'row',
@@ -544,14 +688,14 @@ const estilos = StyleSheet.create({
     paddingHorizontal: 16,
     minHeight: 44,
   },
-  intervaloTexto: { color: cores.texto, fontSize: 15 },
+  intervaloTexto: { color: cores.texto, fontSize: 14.5, fontWeight: '600' },
   intervaloTraco: { color: cores.textoFraquissimo },
 
   abasDoGrafico: { flexDirection: 'row', gap: 6 },
   abaDoGrafico: { paddingHorizontal: 12, minHeight: 34, borderRadius: 17, justifyContent: 'center' },
-  abaDoGraficoAtiva: { backgroundColor: cores.superficie2 },
-  abaDoGraficoTexto: { color: cores.textoFraco, fontSize: 14 },
-  abaDoGraficoTextoAtiva: { color: cores.texto, fontWeight: '600' },
+  abaDoGraficoAtiva: { backgroundColor: cores.lavanda },
+  abaDoGraficoTexto: { color: cores.textoFraco, fontSize: 13.5, fontWeight: '600' },
+  abaDoGraficoTextoAtiva: { color: cores.lavandaTexto, fontWeight: '700' },
 
   maisVendidos: { flexDirection: 'row', gap: 8 },
   produto: {
@@ -559,17 +703,19 @@ const estilos = StyleSheet.create({
     backgroundColor: cores.superficie,
     borderWidth: 1,
     borderColor: cores.borda,
-    borderRadius: 14,
-    padding: 8,
-    gap: 2,
+    borderRadius: 16,
+    padding: 9,
+    gap: 3,
+    alignItems: 'center',
   },
-  produtoNome: { color: cores.texto, fontSize: 12, fontWeight: '600', marginTop: 6 },
+  produtoNome: { color: cores.texto, fontSize: 12, fontWeight: '700', marginTop: 4, textAlign: 'center' },
   produtoApoio: { color: cores.textoFraco, fontSize: 11 },
+  produtoValor: { color: cores.destaque, fontSize: 11.5, fontWeight: '700' },
 
-  bloco: { backgroundColor: cores.superficie2, borderRadius: 14, padding: 12, gap: 4 },
-  blocoValor: { color: cores.texto, fontSize: 24, fontWeight: '800' },
-  leitura: { fontSize: 16, fontWeight: '700' },
-  linhaSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  servicoGrade: { gap: 8 },
+  bloco: { backgroundColor: cores.superficie2, borderRadius: 14, padding: 12, gap: 3 },
+  blocoRotulo: { color: cores.textoFraco, fontSize: 12, fontWeight: '600' },
+  blocoValor: { color: cores.texto, fontSize: 22, fontWeight: '800' },
 
-  ferramenta: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  ferramenta: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 });

@@ -31,6 +31,6 @@ export function Assinatura({ json }: { json: string | null }) {
 }
 
 const estilos = StyleSheet.create({
-  quadro: { backgroundColor: cores.superficie2, borderRadius: 12, borderWidth: 1, borderColor: cores.borda, padding: 6 },
+  quadro: { backgroundColor: cores.superficie, borderRadius: 12, borderWidth: 1, borderColor: cores.borda, padding: 6 },
   sem: { color: cores.textoFraco, fontSize: 12, fontStyle: 'italic' },
 });

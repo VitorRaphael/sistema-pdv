@@ -18,11 +18,16 @@ import { cores } from '../dono/tema';
 import { Toque } from '../ui';
 import { Assinatura } from './Assinatura';
 import { EscolhaDePeriodo, seleciona } from './EscolhaDePeriodo';
-import { Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, Vazio, textos } from './PecasDoDono';
+import { Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, Vazio, sombraSuave, textos } from './PecasDoDono';
 
 export type CarregarConsumo = (meses: string[]) => Promise<Record<string, ConsumoDoMes | null>>;
 
 const COR: Record<SituacaoDaRetirada, string> = { ABERTO: cores.perigo, PARCIAL: cores.aviso, PAGO: cores.sucesso };
+const FUNDO_SELO: Record<SituacaoDaRetirada, string> = {
+  ABERTO: cores.perigoSuave,
+  PARCIAL: cores.avisoSuave,
+  PAGO: cores.sucessoSuave,
+};
 const ROTULO: Record<SituacaoDaRetirada, string> = { ABERTO: 'Aberto', PARCIAL: 'Parcial', PAGO: 'Pago' };
 
 type Carga = { nome: 'carregando' } | { nome: 'erro'; mensagem: string } | { nome: 'pronto'; mes: ConsumoDoMes | null };
@@ -119,11 +124,11 @@ export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoj
 
       {retiradas.length > 0 ? (
         <View style={estilos.resumo}>
-          <View style={estilos.resumoCaixa}>
+          <View style={[estilos.resumoCaixa, sombraSuave]}>
             <Text style={estilos.resumoRotulo}>Consumido</Text>
             <Text style={estilos.resumoValor}>{formatarReais(emDecimal(total))}</Text>
           </View>
-          <View style={estilos.resumoCaixa}>
+          <View style={[estilos.resumoCaixa, sombraSuave]}>
             <Text style={estilos.resumoRotulo}>Em aberto</Text>
             <Text style={[estilos.resumoValor, pendente > 0 && { color: cores.perigo }]}>{formatarReais(emDecimal(pendente))}</Text>
           </View>
@@ -161,7 +166,9 @@ export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoj
                     <Text style={textos.nome}>{formatarReais(r.valor)}</Text>
                     <Text style={textos.fraquissimo}>{`${r.em.slice(8, 10)}/${r.em.slice(5, 7)} às ${r.em.slice(11, 16)}`}</Text>
                   </View>
-                  <Text style={[estilos.selo, { color: COR[r.situacao], borderColor: COR[r.situacao] }]}>{ROTULO[r.situacao]}</Text>
+                  <View style={[estilos.seloBox, { backgroundColor: FUNDO_SELO[r.situacao] }]}>
+                    <Text style={[estilos.selo, { color: COR[r.situacao] }]}>{ROTULO[r.situacao]}</Text>
+                  </View>
                 </View>
                 {aberta === r.id ? (
                   <View style={estilos.detalhe}>
@@ -211,14 +218,15 @@ const estilos = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   itemComDivisor: { borderTopWidth: 1, borderTopColor: cores.borda },
   resumo: { flexDirection: 'row', gap: 10 },
-  resumoCaixa: { flex: 1, backgroundColor: cores.superficie, borderRadius: 14, borderWidth: 1, borderColor: cores.borda, padding: 12, gap: 2 },
-  resumoRotulo: { color: cores.textoFraco, fontSize: 12 },
-  resumoValor: { color: cores.texto, fontSize: 20, fontWeight: '800' },
+  resumoCaixa: { flex: 1, backgroundColor: cores.superficie, borderRadius: 16, borderWidth: 1, borderColor: cores.borda, padding: 14, gap: 3 },
+  resumoRotulo: { color: cores.textoFraco, fontSize: 12.5, fontWeight: '600' },
+  resumoValor: { color: cores.texto, fontSize: 21, fontWeight: '900' },
   grupoTopo: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderBottomWidth: 1, borderBottomColor: cores.borda },
   quitar: { backgroundColor: cores.acento, borderRadius: 12, paddingHorizontal: 14, minHeight: 36, justifyContent: 'center' },
   quitarApagado: { opacity: 0.5 },
   quitarTexto: { color: cores.acentoTexto, fontSize: 13, fontWeight: '800' },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  selo: { fontSize: 12, fontWeight: '700', borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  seloBox: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  selo: { fontSize: 12, fontWeight: '700' },
   detalhe: { marginTop: 10, gap: 8 },
 });

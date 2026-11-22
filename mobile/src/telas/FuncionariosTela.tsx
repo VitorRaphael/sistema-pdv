@@ -82,5 +82,5 @@ export function FuncionariosTela({ metricas, carregarDias, carregarConsumo, uid,
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 16 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 16 },
 });

@@ -1,18 +1,16 @@
 /**
- * O mapa do menu do dono (escopo de 2026-10-31, `docs/V2.md` §"Fase 4, o escopo").
+ * O mapa do menu do dono (redesign 2026-11-22).
  *
- * Dado puro, sem React: a casca desenha a barra e o hub a partir daqui, e o
- * teste confere o mapa sem montar tela. Acrescentar uma ferramenta é uma linha
- * nova neste arquivo.
+ * Dado puro, sem React: a casca desenha a barra inferior e o hub Menu a partir
+ * daqui, e o teste confere o mapa sem montar tela. Acrescentar uma ferramenta é
+ * uma linha nova neste arquivo.
  *
- * A barra de baixo tem quatro abas fixas e "Mais", porque seis botões num
- * celular viram alvo pequeno demais. Tudo o que não cabe na barra mora em
- * "Mais", e o hub do Início mostra TODAS as ferramentas, de modo que nada fica
- * escondido de quem não procura em "Mais".
+ * A barra inferior tem quatro abas limpas e espaçosas:
+ *   Dashboard (`inicio`) · Vendas (`vendas`) · Financeiro (`caixa`) · Menu (`mais`).
  *
- * Layout de 2026-11-01: os glifos de texto viraram ícones de traço
- * (`telas/Icone.tsx`) e cada ferramenta ganhou a `descricao`, a linha de apoio
- * da lista "Ferramentas" do Início.
+ * Tudo o que não está diretamente na barra (Produtos, Funcionários, Desempenho,
+ * Horários e Pessoas) fica alcançável em um toque pelo Menu e pelos atalhos do
+ * Dashboard, mantendo todas as telas da Fase 4 acessíveis.
  */
 
 import type { NomeDoIcone } from '../telas/Icone';
@@ -31,11 +29,11 @@ export type Ferramenta = {
   id: IdDaFerramenta;
   rotulo: string;
   icone: NomeDoIcone;
-  /** A linha de apoio na lista "Ferramentas" do Início. */
+  /** A linha de apoio nas listas de ferramentas. */
   descricao: string;
   /** Uma frase: a pergunta que a ferramenta responde. */
   pergunta: string;
-  /** O que a tela vai mostrar — aparece enquanto ela não está construída. */
+  /** O que a tela mostra. */
   vaiMostrar: string[];
   /** De onde vêm os números (coleção do Firestore). */
   fonte: string;
@@ -44,17 +42,17 @@ export type Ferramenta = {
 export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'inicio',
-    rotulo: 'Início',
+    rotulo: 'Dashboard',
     icone: 'inicio',
-    descricao: 'Como foi o dia',
+    descricao: 'Como foi o dia e o mês',
     pergunta: 'Como foi o dia?',
-    vaiMostrar: ['Faturamento, lucro, vendas, ticket médio e cancelamentos', 'Formas de pagamento'],
+    vaiMostrar: ['Faturamento, lucro, vendas, ticket médio e cancelamentos', 'Projeção mensal e insights'],
     fonte: 'metricas',
   },
   {
     id: 'caixa',
-    rotulo: 'Caixa',
-    icone: 'caixa',
+    rotulo: 'Financeiro',
+    icone: 'financeiro',
     descricao: 'Confira se o dinheiro bateu',
     pergunta: 'O dinheiro bateu?',
     vaiMostrar: ['Turnos: esperado × contado, quebra e sobra', 'Sangrias, reforços e despesas'],
@@ -63,7 +61,7 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'vendas',
     rotulo: 'Vendas',
-    icone: 'vendas',
+    icone: 'tendencia',
     descricao: 'Todas as vendas do dia',
     pergunta: 'O que foi vendido?',
     vaiMostrar: ['Lista de vendas', 'Itens, pagamentos e cancelamentos com motivo'],
@@ -116,20 +114,17 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   },
 ] as const;
 
-/** As abas da barra de baixo. "mais" não é ferramenta: é a gaveta do resto (conta e configurações), a engrenagem no fim da barra. */
-export type IdDaAba = 'inicio' | 'caixa' | 'vendas' | 'produtos' | 'funcionarios' | 'desempenho' | 'mais';
+/** As quatro abas da barra inferior: Dashboard, Vendas, Financeiro e Menu. */
+export type IdDaAba = 'inicio' | 'vendas' | 'caixa' | 'mais';
 
 export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeDoIcone }[] = [
-  { id: 'inicio', rotulo: 'Início', icone: 'inicio' },
-  { id: 'caixa', rotulo: 'Caixa', icone: 'caixa' },
-  { id: 'vendas', rotulo: 'Vendas', icone: 'vendas' },
-  { id: 'produtos', rotulo: 'Produtos', icone: 'produtos' },
-  { id: 'funcionarios', rotulo: 'Equipe', icone: 'pessoas' },
-  { id: 'desempenho', rotulo: 'Desempenho', icone: 'desempenho' },
-  { id: 'mais', rotulo: 'Ajustes', icone: 'engrenagem' },
+  { id: 'inicio', rotulo: 'Dashboard', icone: 'inicio' },
+  { id: 'vendas', rotulo: 'Vendas', icone: 'tendencia' },
+  { id: 'caixa', rotulo: 'Financeiro', icone: 'financeiro' },
+  { id: 'mais', rotulo: 'Menu', icone: 'menu' },
 ];
 
-/** As ferramentas que a barra não mostra e que "Mais" lista. */
+/** As ferramentas que a barra não mostra diretamente e que o Menu reúne. */
 export function ferramentasDeMais(): Ferramenta[] {
   const naBarra = new Set<string>(ABAS_DA_BARRA.map((aba) => aba.id));
   return FERRAMENTAS.filter((ferramenta) => !naBarra.has(ferramenta.id));
@@ -143,7 +138,5 @@ export function ferramentaPorId(id: IdDaFerramenta): Ferramenta {
 
 /** Qual aba da barra fica acesa quando a ferramenta `id` está aberta. */
 export function abaDaFerramenta(id: IdDaFerramenta): IdDaAba {
-  if (id === 'horarios') return 'desempenho'; // abre pelo Desempenho
-  if (id === 'pessoas') return 'funcionarios';
   return ABAS_DA_BARRA.some((aba) => aba.id === id) ? (id as IdDaAba) : 'mais';
 }

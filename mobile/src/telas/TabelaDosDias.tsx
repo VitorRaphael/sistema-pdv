@@ -9,7 +9,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { formatarReais, MetricasDoDia } from '../dono/metricas';
 import { Somado, centavos, diaDaSemana, numeroDoDia, somarDias } from '../dono/periodos';
 import { cores } from '../dono/tema';
-import { LinhaDaLista } from './PecasDoDono';
+import { LinhaDaLista, sombraSuave } from './PecasDoDono';
 
 const sem = (v: string | null) => (v === null ? '—' : formatarReais(v).replace('R$', '').trim());
 
@@ -24,7 +24,7 @@ export function TabelaDosDias({ dias, docs, escolhido, aoEscolher }: Props) {
   const total = somarDias(dias.map((d) => docs[d]));
   const ordem = [...dias].sort().reverse();
   return (
-    <View style={estilos.tabela}>
+    <View style={[estilos.tabela, sombraSuave]}>
       <Cabecalho />
       {ordem.map((dia, i) => (
         <Linha key={dia} dia={dia} m={docs[dia] ?? null} ativo={dia === escolhido} ultima={false} aoTocar={() => aoEscolher(dia)} indice={i} />
@@ -90,7 +90,7 @@ const estilos = StyleSheet.create({
   linha: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 4 },
   cabecalho: { paddingHorizontal: 12, paddingVertical: 10, backgroundColor: cores.superficie2 },
   rodape: { paddingHorizontal: 12, paddingVertical: 12, backgroundColor: cores.superficie2, borderTopWidth: 1, borderTopColor: cores.borda },
-  ativa: { backgroundColor: cores.acento + '33', marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 8 },
+  ativa: { backgroundColor: cores.lavandaFundo, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 8 },
   cel: { color: cores.texto, fontSize: 12 },
   dia: { width: 52 },
   valor: { flex: 1, textAlign: 'right' },

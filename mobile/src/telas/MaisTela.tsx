@@ -1,28 +1,17 @@
 /**
- * A aba Mais: equipe, horários e conta (layout de 2026-11-01, imagens
- * `_mais.png` e `s_mais.png`).
- *
- * Um resumo de cada ferramenta que não cabe na barra, com "Ver mais" para a
- * tela inteira:
- *
- *  - **Pessoas**: quem vendeu quanto na semana (os três primeiros, na ordem que
- *    o PDV deu) e, logo abaixo, o consumo em aberto da equipe — o caminho mais
- *    curto para a quitação, que é a única coisa que o app faz além de ler.
- *  - **Horários**: as barras por hora da semana, com o pico em amarelo. A
- *    altura de cada barra e a palavra PICO vêm do PDV.
- *  - **Conta**: o e-mail e o "Sair desta conta".
- *
- * Os avatares são a inicial no círculo (`s_mais.png`): fotos de gente não
- * sobem para a nuvem.
+ * A aba Menu: hub completo das ferramentas da loja (Produtos, Funcionários,
+ * Desempenho, Horários), resumo da equipe com atalho para Consumo em aberto,
+ * gráfico de horários de pico e conta/saída.
  */
 
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { horaEmTexto } from '../dono/horarios';
+import { IdDaFerramenta } from '../dono/menu';
 import { EstadoDasMetricas, HoraDoMovimento, formatarReais } from '../dono/metricas';
 import { cores } from '../dono/tema';
 import { Toque } from '../ui';
-import { Icone } from './Icone';
+import { Icone, NomeDoIcone } from './Icone';
 import {
   Avatar,
   Carregando,
@@ -38,24 +27,93 @@ import {
 type Props = {
   metricas: EstadoDasMetricas;
   email: string;
+  aoAbrirFerramenta: (id: IdDaFerramenta) => void;
   aoAbrirPessoas: (visao?: 'consumo') => void;
   aoAbrirHorarios: () => void;
   aoSair: () => void;
 };
 
-export function MaisTela({ metricas, email, aoAbrirPessoas, aoAbrirHorarios, aoSair }: Props) {
+const ATALHOS_DO_MENU: readonly {
+  id: IdDaFerramenta;
+  rotulo: string;
+  descricao: string;
+  icone: NomeDoIcone;
+  corFundo: string;
+  corIcone: string;
+}[] = [
+  {
+    id: 'produtos',
+    rotulo: 'Produtos',
+    descricao: 'Ranking do que mais vende e fatia (%)',
+    icone: 'produtos',
+    corFundo: cores.acentoSuave,
+    corIcone: cores.destaque,
+  },
+  {
+    id: 'funcionarios',
+    rotulo: 'Funcionários',
+    descricao: 'Consumo, equipe e vendas por atendente',
+    icone: 'pessoas',
+    corFundo: cores.roxoSuave,
+    corIcone: cores.roxoMarca,
+  },
+  {
+    id: 'desempenho',
+    rotulo: 'Desempenho',
+    descricao: 'Campeões, previsão da semana e do mês',
+    icone: 'desempenho',
+    corFundo: cores.sucessoSuave,
+    corIcone: cores.sucesso,
+  },
+  {
+    id: 'horarios',
+    rotulo: 'Horários',
+    descricao: 'Quando a loja enche · pico por hora',
+    icone: 'horarios',
+    corFundo: cores.azulFundo,
+    corIcone: cores.azul,
+  },
+];
+
+export function MaisTela({ metricas, email, aoAbrirFerramenta, aoAbrirPessoas, aoAbrirHorarios, aoSair }: Props) {
   const pronto = metricas.nome === 'pronto' ? metricas : null;
   const semana = pronto?.semana ?? null;
-  const atendentes = semana ? [...semana.pessoas.atendentes].sort((a, b) => a.posFaturamento - b.posFaturamento).slice(0, 3) : [];
+  const atendentes = semana
+    ? [...semana.pessoas.atendentes].sort((a, b) => a.posFaturamento - b.posFaturamento).slice(0, 3)
+    : [];
   const consumo = pronto?.consumo ?? null;
 
   return (
     <ScrollView contentContainerStyle={estilos.rolagem}>
-      <TituloDaTela titulo="Ajustes" apoio="Equipe, horários e conta" />
+      <TituloDaTela titulo="Menu" apoio="Ferramentas da loja, equipe e conta" />
       {metricas.nome === 'carregando' ? <Carregando /> : null}
       {metricas.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o resumo" mensagem={metricas.mensagem} /> : null}
 
-      <Secao titulo="Pessoas · quem vendeu quanto" aoVerMais={() => aoAbrirPessoas()}>
+      <Secao titulo="Ferramentas">
+        <CartaoBranco semRecheio>
+          {ATALHOS_DO_MENU.map((item, i) => (
+            <LinhaDaLista
+              key={item.id}
+              ultima={i === ATALHOS_DO_MENU.length - 1}
+              aoTocar={() => aoAbrirFerramenta(item.id)}
+              rotulo={item.rotulo}
+            >
+              <View style={estilos.linha}>
+                <Medalhao tamanho={40} corFundo={item.corFundo}>
+                  <Icone nome={item.icone} cor={item.corIcone} tamanho={20} />
+                </Medalhao>
+                <View style={estilos.meio}>
+                  <Text style={textos.nome}>{item.rotulo}</Text>
+                  <Text style={textos.fraquissimo}>{item.descricao}</Text>
+                </View>
+                <Icone nome="seta" cor={cores.textoFraquissimo} tamanho={18} />
+              </View>
+            </LinhaDaLista>
+          ))}
+        </CartaoBranco>
+      </Secao>
+
+      <Secao titulo="Equipe · quem vendeu quanto" aoVerMais={() => aoAbrirPessoas()}>
         <CartaoBranco semRecheio>
           {atendentes.length === 0 ? (
             <LinhaDaLista ultima={consumo === null}>
@@ -87,7 +145,7 @@ export function MaisTela({ metricas, email, aoAbrirPessoas, aoAbrirHorarios, aoS
           {consumo !== null ? (
             <LinhaDaLista ultima aoTocar={() => aoAbrirPessoas('consumo')} rotulo="Consumo da equipe em aberto">
               <View style={estilos.linha}>
-                <Medalhao>
+                <Medalhao corFundo={cores.acentoSuave}>
                   <Icone nome="consumo" cor={cores.destaque} tamanho={20} />
                 </Medalhao>
                 <View style={estilos.meio}>
@@ -99,7 +157,7 @@ export function MaisTela({ metricas, email, aoAbrirPessoas, aoAbrirHorarios, aoS
                   </Text>
                 </View>
                 <Text style={textos.valor}>{formatarReais(consumo.totalEmAberto)}</Text>
-                <Icone nome="seta" cor={cores.textoFraco} tamanho={18} />
+                <Icone nome="seta" cor={cores.textoFraquissimo} tamanho={18} />
               </View>
             </LinhaDaLista>
           ) : null}
@@ -121,14 +179,18 @@ export function MaisTela({ metricas, email, aoAbrirPessoas, aoAbrirHorarios, aoS
         <CartaoBranco semRecheio>
           <LinhaDaLista>
             <View style={estilos.linha}>
-              <Icone nome="email" cor={cores.textoFraco} tamanho={18} />
+              <Medalhao tamanho={36} corFundo={cores.superficie2}>
+                <Icone nome="email" cor={cores.textoFraco} tamanho={18} />
+              </Medalhao>
               <Text style={[textos.nome, estilos.meio]} numberOfLines={1}>
                 {email}
               </Text>
             </View>
           </LinhaDaLista>
           <Toque accessibilityRole="button" accessibilityLabel="Sair desta conta" onPress={aoSair} style={estilos.sair}>
-            <Icone nome="sair" cor={cores.perigo} tamanho={18} />
+            <Medalhao tamanho={36} corFundo={cores.perigoSuave}>
+              <Icone nome="sair" cor={cores.perigo} tamanho={18} />
+            </Medalhao>
             <Text style={estilos.sairTexto}>Sair desta conta</Text>
           </Toque>
         </CartaoBranco>
@@ -139,7 +201,7 @@ export function MaisTela({ metricas, email, aoAbrirPessoas, aoAbrirHorarios, aoS
 
 const ALTURA_DAS_BARRAS = 104;
 
-/** As barras azuis com o pico em amarelo. Altura e classe vêm prontas do PDV. */
+/** As barras por hora com o pico em laranja da marca. Altura e classe vêm prontas do PDV. */
 export function BarrasDasHoras({ horas }: { horas: HoraDoMovimento[] }) {
   const pico = horas.find((h) => h.classe === 'PICO') ?? null;
   return (
@@ -153,7 +215,8 @@ export function BarrasDasHoras({ horas }: { horas: HoraDoMovimento[] }) {
                   estilos.barra,
                   {
                     height: Math.max(8, (h.barraFaturamento / 100) * ALTURA_DAS_BARRAS),
-                    backgroundColor: h.classe === 'PICO' ? cores.acento : h.classe === 'SEM_VENDA' ? cores.trilho : cores.azulSuave,
+                    backgroundColor:
+                      h.classe === 'PICO' ? cores.acento : h.classe === 'SEM_VENDA' ? cores.trilho : cores.azulSuave,
                   },
                 ]}
               />
@@ -172,17 +235,17 @@ export function BarrasDasHoras({ horas }: { horas: HoraDoMovimento[] }) {
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 20 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 20 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   meio: { flex: 1, gap: 2 },
-  sair: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 52 },
-  sairTexto: { color: cores.perigo, fontSize: 15, fontWeight: '600' },
+  sair: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 56 },
+  sairTexto: { color: cores.perigo, fontSize: 15, fontWeight: '700' },
 
   barrasBloco: { gap: 12 },
   barras: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   coluna: { flex: 1, alignItems: 'center', gap: 6 },
   colunaTrilho: { height: ALTURA_DAS_BARRAS, width: '100%', justifyContent: 'flex-end' },
-  barra: { width: '100%', borderRadius: 10 },
-  hora: { color: cores.textoFraco, fontSize: 10 },
+  barra: { width: '100%', borderRadius: 8 },
+  hora: { color: cores.textoFraco, fontSize: 10, fontWeight: '600' },
   forte: { color: cores.texto, fontWeight: '700' },
 });

@@ -304,7 +304,7 @@ function Desfecho({
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 12 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 12 },
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 28 },
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '900', textAlign: 'center' },
   fraco: { color: cores.textoFraco, fontSize: 14, lineHeight: 20 },

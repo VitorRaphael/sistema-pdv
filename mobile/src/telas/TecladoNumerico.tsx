@@ -11,6 +11,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { cores } from '../dono/tema';
 import { Toque } from '../ui';
+import { sombraSuave } from './PecasDoDono';
 
 const LINHAS = [
   ['1', '2', '3'],
@@ -63,7 +64,7 @@ function Tecla({
       accessibilityState={{ disabled: desligada }}
       disabled={desligada}
       onPress={aoTocar}
-      style={[estilos.tecla, discreta && estilos.teclaDiscreta, desligada && estilos.teclaDesligada]}
+      style={[estilos.tecla, !discreta && sombraSuave, discreta && estilos.teclaDiscreta, desligada && estilos.teclaDesligada]}
     >
       <Text style={estilos.rotulo}>{rotulo}</Text>
     </Toque>

@@ -443,9 +443,9 @@ function Barra({ largura }: { largura: number }) {
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 12 },
-  bloco: { gap: 10 },
-  titulo: { color: cores.texto, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 14 },
+  bloco: { gap: 12 },
+  titulo: { color: cores.texto, fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
   subtitulo: { color: cores.texto, fontSize: 16, fontWeight: '800' },
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
   secaoTitulo: { color: cores.texto, fontSize: 18, fontWeight: '800', marginTop: 6 },

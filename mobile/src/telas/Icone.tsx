@@ -1,10 +1,8 @@
 /**
- * Os ícones de traço do app do dono (layout de 2026-11-01).
+ * Os ícones de traço do app do dono.
  *
- * Desenhados aqui, em SVG, e não um pacote de ícones: são quinze formas
- * simples, e um pacote inteiro seria mais uma dependência para um app que
- * conta cada uma (`mobile/AGENTS.md`). A grade é a de 24×24 com traço de 1,8,
- * o desenho das imagens de referência. Os caminhos foram escritos à mão.
+ * Desenhados aqui, em SVG, e não um pacote de ícones: formas simples na grade
+ * 24×24 com traço limpo, sem inflar dependências (`mobile/AGENTS.md`).
  *
  * Só o lado do dono importa este arquivo: o celular do garçom não carrega o
  * `react-native-svg`.
@@ -16,6 +14,11 @@ export type NomeDoIcone =
   | 'inicio'
   | 'caixa'
   | 'vendas'
+  | 'tendencia'
+  | 'financeiro'
+  | 'menu'
+  | 'sino'
+  | 'lampada'
   | 'produtos'
   | 'mais'
   | 'engrenagem'
@@ -82,6 +85,43 @@ function desenho(nome: NomeDoIcone, t: Traco) {
         <>
           <Path {...t} d="M6 3.5h12V20.5l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3z" />
           <Path {...t} d="M9 8h6M9 11.5h6M9 15h4" />
+        </>
+      );
+    case 'tendencia':
+      return (
+        <>
+          <Path {...t} d="M3.5 16.5 9.5 10.5l4 4 7-7" />
+          <Path {...t} d="M15.5 7.5h5v5" />
+        </>
+      );
+    case 'financeiro':
+      return (
+        <>
+          <Circle {...t} cx="12" cy="12" r="8.5" />
+          <Path {...t} d="M12 7v10" />
+          <Path {...t} d="M14.8 9.4c-.5-.8-1.5-1.3-2.8-1.3-1.5 0-2.6.8-2.6 1.9 0 1.2 1 1.7 2.6 2 1.7.3 2.8.8 2.8 2.1 0 1.2-1.1 2-2.8 2-1.4 0-2.5-.6-3-1.5" />
+        </>
+      );
+    case 'menu':
+      return (
+        <>
+          <Path {...t} d="M4.5 7h15" />
+          <Path {...t} d="M4.5 12h15" />
+          <Path {...t} d="M4.5 17h15" />
+        </>
+      );
+    case 'sino':
+      return (
+        <>
+          <Path {...t} d="M18 15.5V10a6 6 0 1 0-12 0v5.5L4.5 17.5h15z" />
+          <Path {...t} d="M10 19.5a2 2 0 0 0 4 0" />
+        </>
+      );
+    case 'lampada':
+      return (
+        <>
+          <Path {...t} d="M9 18h6M10 21h4" />
+          <Path {...t} d="M9.5 15c0-1.6-2.5-2.6-2.5-5.5a5 5 0 1 1 10 0c0 2.9-2.5 3.9-2.5 5.5z" />
         </>
       );
     case 'produtos':

@@ -1,13 +1,16 @@
 /**
- * O app do dono MONTADO, no layout de 2026-11-01: a barra de abas leva a cada
- * tela, os números novos do PDV aparecem como vieram, e o que não está nas
- * imagens (quitação, Pessoas, Horários) continua alcançável pelos "Ver mais".
+ * O app do dono MONTADO, no redesign 2026-11-22:
+ * - barra inferior com 4 abas (Dashboard, Vendas, Financeiro, Menu)
+ * - Dashboard com cabeçalho da loja, vendas do mês com projeção e chips Out/Set/Ago,
+ *   Análise de Hoje (2×2 KPIs + cancelamentos) e Contexto e Insights
+ * - todas as ferramentas (Produtos, Funcionários, Desempenho, Horários, quitação)
+ *   seguem alcançáveis pelo Menu e pelos atalhos.
  */
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ConsumoEmAberto } from '../dono/consumo';
-import { EstadoDasMetricas, lerMetricasDoDia, lerPainel } from '../dono/metricas';
+import { EstadoDasMetricas, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
 import { cores } from '../dono/tema';
 import { DonoCasca, EstadoDoInicio } from '../telas/DonoCasca';
 import { ProvedorDeTema } from '../ui';
@@ -88,6 +91,34 @@ const SEMANA = lerMetricasDoDia({
   ],
 });
 
+const COMPARATIVO = lerComparativo({
+  gerado_em: '2026-11-21T11:23:00',
+  mes: '2026-11',
+  ate_dia: 21,
+  metricas: [
+    {
+      id: 'faturamento',
+      atual: '30100.00',
+      anteriores: [
+        { mes: '2026-10', valor: '24750.00', variacao_pct: '+21.6', situacao: 'MELHOROU' },
+        { mes: '2026-09', valor: '24040.00', variacao_pct: '+25.2', situacao: 'MELHOROU' },
+        { mes: '2026-08', valor: '25140.00', variacao_pct: '+19.7', situacao: 'MELHOROU' },
+      ],
+    },
+    {
+      id: 'projecao',
+      atual: '43000.00',
+      por_dia: '1433.33',
+      anteriores: [],
+    },
+    {
+      id: 'ticket_medio',
+      atual: '86.39',
+      anteriores: [],
+    },
+  ],
+});
+
 const serie = {
   unidade: 'REAIS',
   maximo: '380.00',
@@ -116,6 +147,7 @@ function metricas(extra: Partial<Extract<EstadoDasMetricas, { nome: 'pronto' }>>
     semana: SEMANA,
     mes: null,
     painel: PAINEL,
+    comparativo: COMPARATIVO,
     tendencias: null,
     consumo: CONSUMO,
     pedidosPendentes: [],
@@ -155,13 +187,13 @@ async function montar(m: EstadoDasMetricas = metricas(), estado: EstadoDoInicio 
   );
 }
 
-describe('Visão geral', () => {
-  it('o topo diz o nome da loja que o PDV publicou', async () => {
+describe('Dashboard', () => {
+  it('o topo mostra o nome da loja, a atualização e a barra inferior tem as 4 abas', async () => {
     await montar();
     expect(screen.getByText('Scooby Lanches')).toBeTruthy();
-    expect(screen.queryByText('SL')).toBeNull(); // o círculo de iniciais saiu: a engrenagem é a última aba
+    expect(screen.getByText('Última atualização: 01/11/2026 07:08')).toBeTruthy();
     const abas = screen.getAllByRole('tab').map((a) => a.props.accessibilityLabel);
-    expect(abas[abas.length - 1]).toBe('Ajustes');
+    expect(abas.slice(-4)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
   });
 
   it('sem nome cadastrado no PDV, o topo mostra o código da loja', async () => {
@@ -169,16 +201,34 @@ describe('Visão geral', () => {
     expect(screen.getByText('foodtruck')).toBeTruthy();
   });
 
-  it('os seis cartões de performance, com o período anterior do PDV', async () => {
+  it('exibe o hero mensal com projeção do PDV e as pílulas Out, Set e Ago', async () => {
     await montar();
-    expect(screen.getByText('Última atualização: 01/11/2026 07:08')).toBeTruthy();
-    expect(screen.getByText('Ganhos de vendas')).toBeTruthy();
+    expect(screen.getByText('Vendas (Novembro)')).toBeTruthy();
+    expect(screen.getAllByText('R$ 30,1 mil').length).toBeGreaterThan(0);
+    expect(screen.getByText(/alcançados de/)).toBeTruthy();
+    expect(screen.getByText(/70% do mês/)).toBeTruthy();
+    expect(screen.getByText('Out')).toBeTruthy();
+    expect(screen.getByText('▲ 21,6%')).toBeTruthy();
+    expect(screen.getByText('Set')).toBeTruthy();
+    expect(screen.getByText('▲ 25,2%')).toBeTruthy();
+    expect(screen.getByText('Ago')).toBeTruthy();
+    expect(screen.getByText('▲ 19,7%')).toBeTruthy();
+  });
+
+  it('exibe os cartões de Análise de Hoje e Contexto e Insights', async () => {
+    await montar();
+    expect(screen.getByText('Análise de Hoje')).toBeTruthy();
+    expect(screen.getByText('Pedidos')).toBeTruthy();
+    expect(screen.getByText('Faturamento')).toBeTruthy();
     expect(screen.getByText('R$ 994,00')).toBeTruthy();
+    expect(screen.getByText('Lucro estimado')).toBeTruthy();
+    expect(screen.getByText('Ticket Médio')).toBeTruthy();
     expect(screen.getByText('Perda por cancelamento')).toBeTruthy();
     expect(screen.getByText('R$ 42,00')).toBeTruthy();
-    expect(screen.getByText('R$ 901,65')).toBeTruthy();
+    expect(screen.getByText('Último dom R$ 901,65')).toBeTruthy();
     expect(screen.getByText('2,44%')).toBeTruthy(); // taxa de cancelamento, calculada no PDV
     expect(screen.getByText('218')).toBeTruthy(); // vendas sincronizadas
+    expect(screen.getByText('Contexto e Insights')).toBeTruthy();
   });
 
   it('documento antigo, sem a perda por cancelamento: mostra "—", nunca NaN nem undefined', async () => {
@@ -198,30 +248,18 @@ describe('Visão geral', () => {
 });
 
 describe('a barra de abas', () => {
-  it('leva ao Caixa, com as barras das formas de pagamento', async () => {
+  it('leva ao Financeiro (Caixa), com as barras das formas de pagamento', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Caixa' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Financeiro' }));
     expect(screen.getByText('O dinheiro bateu?')).toBeTruthy();
     expect(await screen.findByText('Por forma de pagamento')).toBeTruthy();
     expect(screen.getByText('Pix')).toBeTruthy();
     expect(screen.getByText('Diferença: R$ 0,00')).toBeTruthy();
   });
 
-  it('leva a Produtos, com o ranking do mês: nome, quantidade e % das vendas', async () => {
-    await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Produtos' }));
-    // O mês inteiro é o padrão; X-Bacon (R$ 1.050) e Refrigerante (R$ 348) somam R$ 1.398.
-    expect(await screen.findByText('X-Bacon')).toBeTruthy();
-    expect(screen.getByText('42 un')).toBeTruthy();
-    expect(screen.getByText('Refrigerante lata')).toBeTruthy();
-    expect(screen.getByText('58 un')).toBeTruthy();
-    expect(screen.getByText('75,1%')).toBeTruthy();
-  });
-
   it('leva a Vendas', async () => {
     await montar();
     await fireEvent.press(screen.getByRole('tab', { name: 'Vendas' }));
-    // A tabela do mês: uma linha por dia, com o total do mês no rodapé.
     expect(await screen.findByText('Vendas R$')).toBeTruthy();
     expect(screen.getByText('Novembro 2026')).toBeTruthy();
     expect(screen.getByText('Mês')).toBeTruthy();
@@ -229,9 +267,13 @@ describe('a barra de abas', () => {
     expect(await screen.findByText('Nenhuma venda espelhada')).toBeTruthy();
   });
 
-  it('Mais mostra quem vendeu quanto na ordem do PDV, o pico e a conta', async () => {
+  it('Menu mostra ferramentas, quem vendeu quanto na ordem do PDV, o pico e a conta', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Ajustes' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    expect(screen.getByRole('button', { name: 'Produtos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Funcionários' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Desempenho' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Horários' })).toBeTruthy();
     const nomes = screen.getAllByText(/^(Ana|Bruno)$/).map((n) => n.props.children);
     expect(nomes).toEqual(['Ana', 'Bruno']);
     expect(screen.getByText('loja@exemplo.com')).toBeTruthy();
@@ -240,43 +282,49 @@ describe('a barra de abas', () => {
   });
 });
 
-describe('o que não está nas imagens continua alcançável', () => {
-  it('Conta → Consumo em aberto leva à aba Funcionários, com a aba Equipe acesa', async () => {
+describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboard', () => {
+  it('Menu → Produtos mostra o ranking do mês e mantém a aba Menu acesa', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Ajustes' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Produtos' }));
+    expect(await screen.findByText('X-Bacon')).toBeTruthy();
+    expect(screen.getByText('42 un')).toBeTruthy();
+    expect(screen.getByText('Refrigerante lata')).toBeTruthy();
+    expect(screen.getByText('58 un')).toBeTruthy();
+    expect(screen.getByText('75,1%')).toBeTruthy();
+    const menu = screen.getByRole('tab', { name: 'Menu' });
+    expect(menu.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
+    expect(screen.getByRole('button', { name: 'Voltar para Menu' })).toBeTruthy();
+  });
+
+  it('Menu → Consumo em aberto leva a Funcionários com a aba Menu acesa', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Consumo da equipe em aberto' }));
     expect(screen.getByText('Consumo, equipe e quem vendeu quanto')).toBeTruthy();
-    const equipe = screen.getByRole('tab', { name: 'Equipe' });
-    expect(equipe.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
-  });
-
-  it('a lista de Ferramentas do Início abre Horários, com a aba Desempenho acesa e o voltar certo', async () => {
-    await montar();
-    await fireEvent.press(screen.getByRole('button', { name: 'Horários' }));
-    expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
-    const desempenho = screen.getByRole('tab', { name: 'Desempenho' });
-    expect(desempenho.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
-    expect(screen.getByRole('button', { name: 'Voltar para Desempenho' })).toBeTruthy();
-  });
-
-  it('Desempenho analisa o histórico: campeões, previsão da semana e do mês', async () => {
-    await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Desempenho' }));
-    expect(await screen.findByText('Os campeões · últimos 30 dias')).toBeTruthy();
-    expect(screen.getByText('Previsão da semana')).toBeTruthy();
-    expect(screen.getByText('Previsão do mês')).toBeTruthy();
-  });
-
-  it('Equipe abre as três abas internas', async () => {
-    await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Equipe' }));
     expect(screen.getByRole('tab', { name: 'Consumo' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Funcionários' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Atendentes' })).toBeTruthy();
+    const menu = screen.getByRole('tab', { name: 'Menu' });
+    expect(menu.props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
   });
 
-  it('o Consultor continua no Início', async () => {
+  it('Menu → Desempenho analisa o histórico e abre Horários com voltar para Desempenho', async () => {
     await montar();
-    expect(screen.getByText('Consultor')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Desempenho' }));
+    expect(await screen.findByText('Os campeões · últimos 30 dias')).toBeTruthy();
+    expect(screen.getByText('Previsão da semana')).toBeTruthy();
+    expect(screen.getByText('Previsão do mês')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver horários de pico' }));
+    expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar para Desempenho' })).toBeTruthy();
+  });
+
+  it('a lista de Ferramentas do Dashboard abre Horários com voltar para Dashboard', async () => {
+    await montar();
+    await fireEvent.press(screen.getByRole('button', { name: 'Horários' }));
+    expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar para Dashboard' })).toBeTruthy();
   });
 });

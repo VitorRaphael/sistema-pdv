@@ -125,7 +125,7 @@ export function VendasTela({ carregar, carregarDias, hoje }: Props) {
     <ScrollView
       contentContainerStyle={estilos.rolagem}
       refreshControl={
-        <RefreshControl refreshing={visivel.nome === 'carregando' && dia !== null} onRefresh={recarregar} tintColor={cores.destaque} />
+        <RefreshControl refreshing={visivel.nome === 'carregando' && dia !== null} onRefresh={recarregar} tintColor={cores.acento} />
       }
     >
       <TituloDaTela titulo="Vendas" apoio="Dia a dia: valor, mesas, ticket, cancelamentos e consumo" />
@@ -294,7 +294,7 @@ function Detalhe({ venda: v }: { venda: VendaDoEspelho }) {
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 16 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 16 },
   diaEscolhido: { color: cores.texto, fontSize: 16, fontWeight: '700' },
   filtros: { flexDirection: 'row', gap: 8 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 12 },

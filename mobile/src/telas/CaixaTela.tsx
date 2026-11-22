@@ -81,7 +81,7 @@ export function CaixaTela({
   };
   return (
     <ScrollView contentContainerStyle={estilos.rolagem}>
-      <TituloDaTela titulo="Caixa" apoio="O dinheiro bateu?" />
+      <TituloDaTela titulo="Financeiro" apoio="O dinheiro bateu?" />
       <EscolhaDePeriodo
         modos={['dia']}
         mes={mes}
@@ -183,6 +183,8 @@ function Resultado({ m }: { m: MetricasDoDia }) {
       : [!ehZero(faltas) ? `Falta: ${formatarReais(faltas)}` : null, !ehZero(sobras) ? `Sobra: ${formatarReais(sobras)}` : null]
           .filter(Boolean)
           .join(' · ');
+  const fundoDestaque =
+    leitura.tom === 'ok' ? cores.sucessoSuave : leitura.tom === 'atencao' ? cores.avisoSuave : cores.superficie2;
   return (
     <CartaoBranco style={estilos.resultado}>
       <View style={estilos.status}>
@@ -190,7 +192,7 @@ function Resultado({ m }: { m: MetricasDoDia }) {
         <Text style={[estilos.statusTexto, { color: cor }]}>{leitura.titulo}</Text>
       </View>
       {diferenca ? (
-        <View style={[estilos.destaque, { borderColor: cor }]} accessible accessibilityLabel={diferenca}>
+        <View style={[estilos.destaque, { backgroundColor: fundoDestaque, borderColor: cor }]} accessible accessibilityLabel={diferenca}>
           <Text style={[estilos.destaqueTexto, { color: cor }]}>{diferenca}</Text>
         </View>
       ) : null}
@@ -291,14 +293,14 @@ function Linha({ nome, valor, cor }: { nome: string; valor: string; cor?: string
 
 const estilos = StyleSheet.create({
   itemVendido: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
-  rolagem: { padding: 20, paddingBottom: 120, gap: 18 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 18 },
   flex: { flex: 1 },
   resultado: { gap: 12, paddingVertical: 20 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statusTexto: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
-  total: { color: cores.texto, fontSize: 36, fontWeight: '800', letterSpacing: -0.5 },
-  destaque: { borderWidth: 2, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14 },
-  destaqueTexto: { fontSize: 22, fontWeight: '800' },
+  statusTexto: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  total: { color: cores.texto, fontSize: 36, fontWeight: '900', letterSpacing: -0.8 },
+  destaque: { borderWidth: 1, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 },
+  destaqueTexto: { fontSize: 18, fontWeight: '800' },
 
   linha: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   formaMeio: { flex: 1, gap: 6 },

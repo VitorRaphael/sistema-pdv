@@ -22,7 +22,7 @@ import {
 import { cores } from '../dono/tema';
 import { Toque } from '../ui';
 import { Icone } from './Icone';
-import { Segmentado } from './PecasDoDono';
+import { Segmentado, sombraSuave } from './PecasDoDono';
 
 export type ModoDePeriodo = Selecao['tipo'];
 
@@ -68,7 +68,7 @@ export function EscolhaDePeriodo({ modos, mes, aoMudarMes, selecao, aoSelecionar
   return (
     <View style={estilos.bloco}>
       <View style={estilos.mes}>
-        <Toque accessibilityRole="button" accessibilityLabel="Mês anterior" onPress={() => aoMudarMes(moverMes(mes, -1))} hitSlop={10} style={estilos.seta}>
+        <Toque accessibilityRole="button" accessibilityLabel="Mês anterior" onPress={() => aoMudarMes(moverMes(mes, -1))} hitSlop={10} style={[estilos.seta, sombraSuave]}>
           <Icone nome="voltar" cor={cores.texto} tamanho={18} espessura={2} />
         </Toque>
         <Text style={estilos.mesTexto} accessibilityRole="header">
@@ -81,7 +81,7 @@ export function EscolhaDePeriodo({ modos, mes, aoMudarMes, selecao, aoSelecionar
           disabled={noMesAtual}
           onPress={() => aoMudarMes(moverMes(mes, 1))}
           hitSlop={10}
-          style={[estilos.seta, noMesAtual && estilos.apagado]}
+          style={[estilos.seta, sombraSuave, noMesAtual && estilos.apagado]}
         >
           <Icone nome="seta" cor={cores.texto} tamanho={18} espessura={2} />
         </Toque>
@@ -112,7 +112,12 @@ export function EscolhaDePeriodo({ modos, mes, aoMudarMes, selecao, aoSelecionar
               >
                 <Text style={[estilos.diaSemana, ativo && estilos.diaTextoAtivo]}>{diaDaSemana(dia)}</Text>
                 <Text style={[estilos.diaNumero, ativo && estilos.diaTextoAtivo]}>{numeroDoDia(dia)}</Text>
-                <View style={[estilos.ponto, diasComDados?.has(dia) && estilos.pontoAceso]} />
+                <View
+                  style={[
+                    estilos.ponto,
+                    diasComDados?.has(dia) && (ativo ? estilos.pontoAcesoAtivo : estilos.pontoAceso),
+                  ]}
+                />
               </Toque>
             );
           })}
@@ -126,7 +131,16 @@ const estilos = StyleSheet.create({
   bloco: { gap: 12 },
   mes: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   mesTexto: { color: cores.texto, fontSize: 17, fontWeight: '700' },
-  seta: { width: 40, height: 40, borderRadius: 20, backgroundColor: cores.superficie2, alignItems: 'center', justifyContent: 'center' },
+  seta: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: cores.superficie,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   apagado: { opacity: 0.35 },
   dias: { gap: 8, paddingVertical: 2 },
   dia: {
@@ -140,9 +154,10 @@ const estilos = StyleSheet.create({
     borderColor: cores.borda,
   },
   diaAtivo: { backgroundColor: cores.acento, borderColor: cores.acento },
-  diaSemana: { color: cores.textoFraco, fontSize: 11 },
-  diaNumero: { color: cores.texto, fontSize: 16, fontWeight: '700' },
+  diaSemana: { color: cores.textoFraco, fontSize: 11, fontWeight: '600' },
+  diaNumero: { color: cores.texto, fontSize: 16, fontWeight: '800' },
   diaTextoAtivo: { color: cores.acentoTexto },
   ponto: { width: 5, height: 5, borderRadius: 3, backgroundColor: 'transparent' },
-  pontoAceso: { backgroundColor: cores.destaque },
+  pontoAceso: { backgroundColor: cores.acento },
+  pontoAcesoAtivo: { backgroundColor: cores.acentoTexto },
 });

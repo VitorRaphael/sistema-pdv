@@ -1,6 +1,6 @@
 /**
- * O mapa do menu do dono: o que o escopo de 2026-10-31 promete tem de estar
- * no código, e nenhuma ferramenta pode ficar inalcançável.
+ * O mapa do menu do dono (redesign 2026-11-22): o que o escopo promete tem de
+ * estar no código, e nenhuma ferramenta pode ficar inalcançável.
  */
 
 import {
@@ -18,11 +18,12 @@ describe('menu do dono', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('a barra tem sete abas: as seis ferramentas e a engrenagem (Ajustes) por último', () => {
-    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho', 'mais']);
+  test('a barra tem quatro abas: Dashboard, Vendas, Financeiro e Menu', () => {
+    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'vendas', 'caixa', 'mais']);
+    expect(ABAS_DA_BARRA.map((a) => a.rotulo)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
   });
 
-  test('toda ferramenta é alcançável: ou está na barra, ou está em "Mais"', () => {
+  test('toda ferramenta é alcançável: ou está na barra, ou está em "Menu"', () => {
     const naBarra = new Set<string>(ABAS_DA_BARRA.map((a) => a.id));
     const emMais = new Set(ferramentasDeMais().map((f) => f.id));
     for (const ferramenta of FERRAMENTAS) {
@@ -30,14 +31,25 @@ describe('menu do dono', () => {
     }
   });
 
-  test('"Mais" guarda Pessoas e Horários', () => {
-    expect(ferramentasDeMais().map((f) => f.id)).toEqual(['pessoas', 'horarios']);
+  test('"Menu" reúne Produtos, Funcionários, Desempenho, Pessoas e Horários', () => {
+    expect(ferramentasDeMais().map((f) => f.id)).toEqual([
+      'produtos',
+      'funcionarios',
+      'desempenho',
+      'pessoas',
+      'horarios',
+    ]);
   });
 
-  test('Horários acende Desempenho (abre por lá) e Pessoas acende Equipe', () => {
-    expect(abaDaFerramenta('horarios')).toBe('desempenho');
-    expect(abaDaFerramenta('pessoas')).toBe('funcionarios');
+  test('ferramentas fora da barra mantêm a aba Menu acesa; as da barra acendem a própria aba', () => {
+    expect(abaDaFerramenta('produtos')).toBe('mais');
+    expect(abaDaFerramenta('funcionarios')).toBe('mais');
+    expect(abaDaFerramenta('desempenho')).toBe('mais');
+    expect(abaDaFerramenta('horarios')).toBe('mais');
+    expect(abaDaFerramenta('pessoas')).toBe('mais');
     expect(abaDaFerramenta('caixa')).toBe('caixa');
+    expect(abaDaFerramenta('vendas')).toBe('vendas');
+    expect(abaDaFerramenta('inicio')).toBe('inicio');
   });
 
   test('toda ferramenta diz a pergunta e o que vai mostrar', () => {

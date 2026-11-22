@@ -141,7 +141,7 @@ export default function App() {
           tela.nome === 'totem' && estilos.raizDoTotem,
         ]}
       >
-        <StatusBar style={tela.nome === 'totem' ? 'dark' : 'light'} hidden={tela.nome === 'totem'} />
+        <StatusBar style={tela.nome === 'totem' || tela.nome === 'dono' ? 'dark' : 'light'} hidden={tela.nome === 'totem'} />
         {tela.nome === 'abrindo' ? (
           <View style={estilos.centro}>
             <ActivityIndicator color={cores.acento} size="large" />
@@ -316,7 +316,7 @@ export default function App() {
 
 const estilos = StyleSheet.create({
   raiz: { flex: 1, backgroundColor: cores.fundo },
-  raizDoDono: { backgroundColor: coresDoDono.superficie },
+  raizDoDono: { backgroundColor: coresDoDono.fundo },
   raizDoTotem: { backgroundColor: temaTotem.fundo },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 12 },
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '900' },

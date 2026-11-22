@@ -1,22 +1,20 @@
 /**
- * A casca do app do dono (layout de 2026-11-01, imagem `grid.png`): o conteúdo e a barra de abas
- * flutuante embaixo — Início, Caixa, Vendas, Produtos, Equipe, Desempenho e a engrenagem (Ajustes,
- * conta e configurações), com a aba acesa numa pílula amarela. O nome da loja NÃO é mais um
- * cabeçalho fixo: é o `TituloDaLoja`, o primeiro item da rolagem do Início, e só dele (2026-11-02).
+ * A casca do app do dono (redesign 2026-11-22):
+ * conteúdo em tema creme claro + barra de abas fixa embaixo com quatro abas
+ * limpas (Dashboard, Vendas, Financeiro, Menu).
  *
- * A navegação é um estado aqui, no mesmo espírito do `App.tsx` (sem Expo
- * Router; ver `mobile/AGENTS.md`). Pessoas e Horários não estão na barra: são
- * abertas pelos "Ver mais" da aba Mais (e pela lista de Ferramentas do Início)
- * e têm um "voltar" no topo, com a aba Mais acesa.
+ * A navegação segue como estado local aqui, no mesmo espírito do `App.tsx`
+ * (sem Expo Router; ver `mobile/AGENTS.md`). As ferramentas que não ficam na
+ * barra (Produtos, Funcionários, Desempenho, Horários e Pessoas) abrem pelo
+ * Menu ou pelos atalhos do Dashboard, com uma barra de "Voltar" no topo e a
+ * aba Menu acesa.
  *
  * O nome da loja vem do PDV (Configurações → nome da loja, publicado no
  * `metricas/painel`). Sem nome cadastrado, aparece o código da loja na nuvem.
- * O sino das imagens ficou de fora de propósito: ainda não existe nada para
- * avisar, e um sino que nunca toca ensina o dono a ignorá-lo.
  */
 
 import { ReactNode, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { ABAS_DA_BARRA, IdDaAba, IdDaFerramenta, abaDaFerramenta } from '../dono/menu';
 import { FotosDoCardapio } from '../dono/fotos';
@@ -57,7 +55,7 @@ type Props = {
   canalDaQuitacao: CanalDaQuitacao | null;
   aoRecarregar: () => void;
   aoSair: () => void;
-  /** A aba em que a casca abre (padrão: Início). Usado pela captura de telas da revisão visual. */
+  /** A aba em que a casca abre (padrão: Dashboard). */
   telaInicial?: IdDaFerramenta | 'mais';
   /** O "hoje" da tela; só os testes passam, para não dependerem do relógio. */
   hoje?: Date;
@@ -65,7 +63,14 @@ type Props = {
   fotos?: FotosDoCardapio;
 };
 
-type Aberta = { tela: IdDaFerramenta | 'mais'; visaoDePessoas?: 'consumo' };
+type TelaAberta = IdDaFerramenta | 'mais';
+
+type Aberta = {
+  tela: TelaAberta;
+  visaoDePessoas?: 'consumo';
+  /** Para onde o botão Voltar leva nas subtelas abertas a partir de outra tela. */
+  voltarPara?: { tela: TelaAberta; rotulo: string };
+};
 
 export function DonoCasca({
   uid,
@@ -84,102 +89,137 @@ export function DonoCasca({
 }: Props) {
   const [aberta, setAberta] = useState<Aberta>({ tela: telaInicial });
   const [hoje] = useState(() => hojeDoTeste ?? new Date());
-  const abrir = (tela: IdDaFerramenta | 'mais') => setAberta({ tela });
+  const abrir = (tela: TelaAberta, voltarPara?: { tela: TelaAberta; rotulo: string }) =>
+    setAberta({ tela, voltarPara });
   const abaAcesa: IdDaAba = aberta.tela === 'mais' ? 'mais' : abaDaFerramenta(aberta.tela);
   const loja =
     (metricas.nome === 'pronto' ? metricas.painel?.loja : null) ??
     (estado.nome === 'pronto' ? estado.restauranteId : null) ??
     'Sua loja';
 
+  const destinoVoltar = aberta.voltarPara ?? { tela: 'mais' as const, rotulo: 'Menu' };
+
   return (
     <FotosContexto.Provider value={fotos}>
-    <LojaContexto.Provider value={loja}>
-    <View style={estilos.tela}>
-      <View style={estilos.conteudo}>
-        {aberta.tela === 'inicio' ? (
-          <VisaoGeralTela estado={estado} metricas={metricas} aoRecarregar={aoRecarregar} aoAbrir={abrir} />
-        ) : null}
-        {aberta.tela === 'caixa' ? <CaixaTela carregarDias={carregarDias} hoje={hoje} /> : null}
-        {aberta.tela === 'vendas' ? <VendasTela carregar={carregarVendas} carregarDias={carregarDias} hoje={hoje} /> : null}
-        {aberta.tela === 'funcionarios' ? (
-          <FuncionariosTela
-            metricas={metricas}
-            carregarDias={carregarDias}
-            carregarConsumo={carregarConsumo}
-            uid={uid}
-            email={email}
-            canal={canalDaQuitacao}
-            aoAtualizar={aoRecarregar}
-            hoje={hoje}
-            abaInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
-          />
-        ) : null}
-        {aberta.tela === 'desempenho' ? (
-          <DesempenhoTela carregarDias={carregarDias} hoje={hoje} aoAbrirHorarios={() => abrir('horarios')} />
-        ) : null}
-        {aberta.tela === 'produtos' ? <ProdutosTela carregarDias={carregarDias} hoje={hoje} /> : null}
-        {aberta.tela === 'mais' ? (
-          <MaisTela
-            metricas={metricas}
-            email={email}
-            aoAbrirPessoas={(visao) => setAberta({ tela: 'funcionarios', visaoDePessoas: visao })}
-            aoAbrirHorarios={() => abrir('horarios')}
-            aoSair={aoSair}
-          />
-        ) : null}
-        {aberta.tela === 'pessoas' ? (
-          <ComVoltar aoVoltar={() => abrir('mais')}>
-            <PessoasTela
-              metricas={metricas}
-              uid={uid}
-              email={email}
-              canal={canalDaQuitacao}
-              aoAtualizar={aoRecarregar}
-              visaoInicial={aberta.visaoDePessoas}
-            />
-          </ComVoltar>
-        ) : null}
-        {aberta.tela === 'horarios' ? (
-          <ComVoltar aoVoltar={() => abrir('desempenho')} rotulo="Desempenho">
-            <HorariosTela metricas={metricas} />
-          </ComVoltar>
-        ) : null}
-      </View>
+      <LojaContexto.Provider value={loja}>
+        <View style={estilos.tela}>
+          <View style={estilos.conteudo}>
+            {aberta.tela === 'inicio' ? (
+              <VisaoGeralTela
+                estado={estado}
+                metricas={metricas}
+                aoRecarregar={aoRecarregar}
+                aoAbrir={(id) =>
+                  abrir(
+                    id,
+                    ABAS_DA_BARRA.some((a) => a.id === id) ? undefined : { tela: 'inicio', rotulo: 'Dashboard' },
+                  )
+                }
+              />
+            ) : null}
+            {aberta.tela === 'caixa' ? <CaixaTela carregarDias={carregarDias} hoje={hoje} /> : null}
+            {aberta.tela === 'vendas' ? <VendasTela carregar={carregarVendas} carregarDias={carregarDias} hoje={hoje} /> : null}
+            {aberta.tela === 'produtos' ? (
+              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
+                <ProdutosTela carregarDias={carregarDias} hoje={hoje} />
+              </ComVoltar>
+            ) : null}
+            {aberta.tela === 'funcionarios' ? (
+              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
+                <FuncionariosTela
+                  metricas={metricas}
+                  carregarDias={carregarDias}
+                  carregarConsumo={carregarConsumo}
+                  uid={uid}
+                  email={email}
+                  canal={canalDaQuitacao}
+                  aoAtualizar={aoRecarregar}
+                  hoje={hoje}
+                  abaInicial={aberta.visaoDePessoas === 'consumo' ? 'consumo' : undefined}
+                />
+              </ComVoltar>
+            ) : null}
+            {aberta.tela === 'desempenho' ? (
+              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
+                <DesempenhoTela
+                  carregarDias={carregarDias}
+                  hoje={hoje}
+                  aoAbrirHorarios={() => abrir('horarios', { tela: 'desempenho', rotulo: 'Desempenho' })}
+                />
+              </ComVoltar>
+            ) : null}
+            {aberta.tela === 'mais' ? (
+              <MaisTela
+                metricas={metricas}
+                email={email}
+                aoAbrirFerramenta={(id) => abrir(id, { tela: 'mais', rotulo: 'Menu' })}
+                aoAbrirPessoas={(visao) =>
+                  setAberta({
+                    tela: 'funcionarios',
+                    visaoDePessoas: visao,
+                    voltarPara: { tela: 'mais', rotulo: 'Menu' },
+                  })
+                }
+                aoAbrirHorarios={() => abrir('horarios', { tela: 'mais', rotulo: 'Menu' })}
+                aoSair={aoSair}
+              />
+            ) : null}
+            {aberta.tela === 'pessoas' ? (
+              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
+                <PessoasTela
+                  metricas={metricas}
+                  uid={uid}
+                  email={email}
+                  canal={canalDaQuitacao}
+                  aoAtualizar={aoRecarregar}
+                  visaoInicial={aberta.visaoDePessoas}
+                />
+              </ComVoltar>
+            ) : null}
+            {aberta.tela === 'horarios' ? (
+              <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
+                <HorariosTela metricas={metricas} />
+              </ComVoltar>
+            ) : null}
+          </View>
 
-      <View style={estilos.barra} accessibilityRole="tablist">
-        {ABAS_DA_BARRA.map((aba) => {
-          const acesa = aba.id === abaAcesa;
-          return (
-            <Toque
-              key={aba.id}
-              accessibilityRole="tab"
-              accessibilityLabel={aba.rotulo}
-              accessibilityState={{ selected: acesa }}
-              onPress={() => abrir(aba.id)}
-              style={[estilos.aba, acesa && estilos.abaAcesa]}
-            >
-              <Icone nome={aba.icone} cor={acesa ? cores.acentoTexto : cores.textoFraco} tamanho={21} espessura={acesa ? 2.1 : 1.8} />
-              {acesa ? (
-                <Text style={estilos.abaRotuloAceso} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                  {aba.rotulo}
-                </Text>
-              ) : null}
-            </Toque>
-          );
-        })}
-      </View>
-    </View>
-    </LojaContexto.Provider>
+          <View style={estilos.barra} accessibilityRole="tablist">
+            {ABAS_DA_BARRA.map((aba) => {
+              const acesa = aba.id === abaAcesa;
+              return (
+                <Toque
+                  key={aba.id}
+                  accessibilityRole="tab"
+                  accessibilityLabel={aba.rotulo}
+                  accessibilityState={{ selected: acesa }}
+                  onPress={() => abrir(aba.id)}
+                  style={estilos.aba}
+                >
+                  <Icone
+                    nome={aba.icone}
+                    cor={acesa ? cores.douradoAba : cores.textoFraco}
+                    tamanho={23}
+                    espessura={acesa ? 2.1 : 1.7}
+                  />
+                  <Text style={[estilos.abaRotulo, acesa && estilos.abaRotuloAceso]} numberOfLines={1}>
+                    {aba.rotulo}
+                  </Text>
+                </Toque>
+              );
+            })}
+          </View>
+        </View>
+      </LojaContexto.Provider>
     </FotosContexto.Provider>
   );
 }
 
-/** O "voltar" das telas que não estão na barra (Pessoas e Horários). */
-function ComVoltar({ aoVoltar, children, rotulo = 'Mais' }: { aoVoltar: () => void; children: ReactNode; rotulo?: string }) {
+/** O "voltar" das subtelas abertas pelo Menu ou pelo Dashboard. */
+function ComVoltar({ aoVoltar, children, rotulo = 'Menu' }: { aoVoltar: () => void; children: ReactNode; rotulo?: string }) {
   return (
     <View style={estilos.conteudo}>
       <Toque accessibilityRole="button" accessibilityLabel={`Voltar para ${rotulo}`} onPress={aoVoltar} hitSlop={10} style={estilos.voltar}>
-        <Icone nome="voltar" cor={cores.texto} tamanho={18} espessura={2} />
+        <Icone nome="voltar" cor={cores.destaque} tamanho={18} espessura={2.2} />
         <Text style={estilos.voltarTexto}>{rotulo}</Text>
       </Toque>
       <View style={estilos.conteudo}>{children}</View>
@@ -190,24 +230,46 @@ function ComVoltar({ aoVoltar, children, rotulo = 'Mais' }: { aoVoltar: () => vo
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   conteudo: { flex: 1 },
-  voltar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingTop: 12, minHeight: 40 },
-  voltarTexto: { color: cores.texto, fontSize: 15, fontWeight: '500' },
+  voltar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 2,
+    minHeight: 40,
+  },
+  voltarTexto: { color: cores.destaque, fontSize: 15, fontWeight: '700' },
 
   barra: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: cores.superficie,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    padding: 6,
-    gap: 4,
+    borderTopWidth: 1,
+    borderTopColor: cores.borda,
+    paddingTop: 8,
+    paddingBottom: 10,
+    paddingHorizontal: 8,
+    ...Platform.select({
+      ios: {
+        shadowColor: cores.sombra,
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 8,
+      },
+      default: {},
+    }),
   },
-  aba: { flex: 1, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, minHeight: 48, borderRadius: 999 },
-  abaAcesa: { flex: 2.4, backgroundColor: cores.acento },
-  abaRotuloAceso: { color: cores.acentoTexto, fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  aba: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 48,
+  },
+  abaRotulo: { color: cores.textoFraco, fontSize: 11.5, fontWeight: '500' },
+  abaRotuloAceso: { color: cores.douradoAba, fontWeight: '700' },
 });

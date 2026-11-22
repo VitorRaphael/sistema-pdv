@@ -19,6 +19,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 
 import { cores } from '../dono/tema';
 import { Botao, Campo, Cartao, Insignia } from '../ui';
+import { EmblemaDaLoja } from './PecasDoDono';
 
 type Props = {
   /** `null` quando o build está configurado; a lista do que falta quando não. */
@@ -83,7 +84,7 @@ export function DonoLoginTela({ faltandoNaConfiguracao, aoEntrar, aoVoltar }: Pr
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={estilos.centro} keyboardShouldPersistTaps="handled">
-        <Insignia glifo="▤" />
+        <EmblemaDaLoja nome="Scooby Lanches" tamanho={58} />
         <Text accessibilityRole="header" style={estilos.titulo}>
           Entrar como dono
         </Text>

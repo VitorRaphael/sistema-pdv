@@ -116,7 +116,7 @@ export function ProdutosTela({ carregarDias, hoje }: { carregarDias: CarregarDia
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 16 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 16 },
   flex: { flex: 1 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   posicao: { width: 20, color: cores.textoFraco, fontSize: 13, fontWeight: '700', textAlign: 'center' },

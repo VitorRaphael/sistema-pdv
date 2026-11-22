@@ -1,54 +1,47 @@
-# Início
+# Dashboard (Início)
 
-A primeira tela do app do dono. Responde: **"como está a minha loja neste mês?"**
+A primeira tela do app do dono. Responde: **"como está a minha loja hoje e neste mês?"**
 
 ## O que aparece, de cima para baixo
-1. **A hora da última atualização**, pequena e apagada, no canto de cima à direita. Mostra quando o computador da loja enviou os números pela última vez.
-2. **O nome da loja**, grande, dourado, no centro. Só aparece no Início e sobe junto com a tela quando você rola. O nome é o que foi cadastrado no programa do caixa (PDV), em Configurações.
-3. **O card "Visão Geral"**, descrito abaixo.
-4. Os cartões de desempenho (hoje, ontem, semana, mês), o gráfico dos 7 dias e as ferramentas.
+1. **Cabeçalho da loja**: emblema da marca (roxo e dourado) à esquerda, o **nome da loja** cadastrado no PDV em dourado com a linha **Última atualização** logo abaixo, e o **sino de alertas** à direita (com ponto laranja quando há algum ponto de atenção — tocar leva direto para **Contexto e Insights**).
+2. **Vendas do mês** (bloco principal no topo), descrito abaixo.
+3. **Análise de Hoje** (com seletor lavanda **Hoje · Ontem · Semana · Mês**): grade 2×2 de cartões brancos com **Pedidos**, **Faturamento**, **Lucro estimado** e **Ticket Médio**, cada um com sua variação contra o período anterior, além dos dois cartões suaves de **Pedidos cancelados** e **Perda por cancelamento**.
+4. **Contexto e Insights**: cartão âmbar com a leitura prática do mês e do período — projeção mensal, alertas de métricas que pioraram (com dica de ação) ou resumo do que vai bem.
+5. **Vendas (7 dias)** (gráfico de linha comparando estes 7 dias contra os 7 anteriores), **Mais vendidos**, **Serviço** (situação do espelho) e a lista de **Ferramentas**.
 
-A **engrenagem** (última aba da barra de baixo, "Ajustes") abre a conta e as configurações.
+A **barra inferior** tem quatro abas fixas sobre fundo branco: **Dashboard**, **Vendas**, **Financeiro** (Caixa) e **Menu** (que reúne Produtos, Funcionários, Desempenho, Horários e Conta).
 
-## O card "Visão Geral"
+## Bloco "Vendas (Mês)"
 
 ### Para que serve
-Dizer, de relance, **como o mês atual está indo** e **como ele deve terminar** comparado com os 3 meses anteriores.
+Mostrar, de relance, **quanto a loja já vendeu no mês**, **como está o avanço frente à projeção mensal** e **se o mês está acima ou abaixo dos 3 meses anteriores**.
 
 ### O que aparece
-- No topo: o título **Visão Geral** e, à direita, **o mês e o dia em que estamos** ("Novembro 2/30") com uma barrinha que mostra quanto do mês já passou.
-- Embaixo, uma pequena tabela. À esquerda ficam os meses (o mês atual em branco, os anteriores apagados) e, à direita, uma coluna para cada métrica. Cada linha é um mês, então tudo fica alinhado:
-  - **Vendas**: quanto a loja vendeu no mês até hoje.
-  - **Projeção**: quanto o mês deve fechar se o ritmo de agora continuar (com o ritmo por dia embaixo, por exemplo "R$ 100,00/dia").
-  - **Ticket médio**: quanto cada venda rendeu, em média, no mês até hoje.
-- Abaixo da linha do mês atual, uma linha para cada um dos 3 meses anteriores (por exemplo Out, Set, Ago), com **a porcentagem** de quanto o mês atual está acima ou abaixo daquele mês: **seta para cima verde** se está acima, **seta para baixo vermelha** se está abaixo. Sem margem: qualquer diferença, por pequena que seja, ganha cor.
+- O título com o mês atual (por exemplo, **Vendas (Novembro)**) e o valor grande em destaque (a partir de dez mil, abreviado como **R$ 30,1 mil**).
+- A linha de acompanhamento: quanto já foi alcançado frente à **projeção do mês** calculada pelo PDV e a porcentagem de avanço do mês (por exemplo: *"R$ 30,1 mil alcançados de R$ 43,0 mil projetados (70% do mês)"*).
+- Uma **barra de progresso laranja** acompanhando o andamento do mês.
+- Três pílulas lado a lado com os 3 meses anteriores (**Out**, **Set**, **Ago**) e a porcentagem de variação: **seta verde ▲** quando está acima, **seta vermelha ▼** quando está abaixo. Sem faixa de tolerância: qualquer diferença ganha cor.
 
 ### Como é calculado (com um exemplo)
-**Vendas e Ticket médio** comparam o mês atual com os **mesmos dias** de cada mês anterior. Se hoje é dia 2 de novembro, o app olha só os dias 1 e 2 de novembro, e os dias 1 e 2 de outubro, de setembro e de agosto. Nunca mês inteiro contra mês pela metade.
+As comparações das pílulas (**Out**, **Set**, **Ago**) comparam o mês atual com os **mesmos dias** de cada mês anterior. Se hoje é dia 21 de novembro, o app olha os dias 1 a 21 de novembro contra os dias 1 a 21 de outubro, setembro e agosto. Nunca mês inteiro contra mês pela metade.
 
-Exemplo: nos dias 1 e 2 de novembro a loja vendeu R$ 120. Nos dias 1 e 2 de outubro tinha vendido R$ 180.
-- Variação = (120 − 180) ÷ 180 = −33,3%. Aparece **▼ 33,3%** em vermelho na linha de Out.
-- Se tivesse vendido R$ 90 em outubro, seria (120 − 90) ÷ 90 = +33,3%: **▲ 33,3%** em verde.
+Exemplo: nos dias 1 a 21 de novembro a loja vendeu R$ 30.100. Nos dias 1 a 21 de outubro tinha vendido R$ 24.750.
+- Variação = (30.100 − 24.750) ÷ 24.750 = +21,6%. Aparece **Out ▲ 21,6%** em verde.
 
-O **ticket médio** é o valor vendido dividido pelo número de vendas do mesmo período. As vendas canceladas não entram em nenhuma das contas.
-
-**A Projeção** estima como o mês termina e compara com o **total do mês anterior inteiro**:
-1. Pega tudo o que foi vendido do **dia 1 até hoje** (o dia de hoje conta).
-2. Divide pelo número de dias decorridos (contando hoje): é o **ritmo por dia**.
+A **Projeção mensal** estima como o mês fecha mantendo o ritmo atual:
+1. Soma tudo o que foi vendido do **dia 1 até hoje** (hoje entra na conta).
+2. Divide pelo número de dias decorridos: é o **ritmo por dia**.
 3. Multiplica pelos dias do mês: é a **projeção**.
-4. Compara a projeção com o que cada mês anterior vendeu no total.
 
-Exemplo: dia 10 de novembro, 10 dias decorridos e R$ 1.000 vendidos → ritmo de R$ 100/dia → projeção de R$ 3.000 (novembro tem 30 dias). Outubro fechou em R$ 3.100 → (3.000 − 3.100) ÷ 3.100 = **▼ 3,2%** em vermelho: nesse ritmo, novembro termina um pouco abaixo de outubro.
-Os dias em que a loja fecha (segunda-feira) entram na conta dos dois lados, então a comparação é justa.
+Os dias em que a loja fecha (segunda-feira) entram igualmente na conta dos dois lados, mantendo a comparação justa.
 
 ### Regras e casos especiais
-- **Mês sem venda naquele período**: aparece "—" no lugar da porcentagem (não existe "0%" nem "infinito").
-- **Sem venda no mês ainda**: a Projeção mostra "—".
-- **Hoje conta**: se você olha de manhã, antes das primeiras vendas do dia, o ritmo fica um pouco para baixo, porque o dia de hoje entra inteiro na divisão.
-- **Poucos dias de mês**: a porcentagem aparece mesmo assim, como o dono pediu, mas oscila bastante. A projeção de poucos dias é especialmente instável: um fim de semana forte no começo do mês estica o ritmo para o mês todo.
-- Se a diferença é exatamente zero, a linha fica cinza.
+- **Mês sem venda naquele recorte**: aparece "—" no lugar da porcentagem.
+- **Sem venda no mês ainda**: aparece apenas o andamento dos dias ("Dia X de Y"), sem inventar valor nem meta.
+- **Diferença exatamente zero**: o texto fica cinza neutro.
+- **Variações dos 4 cartões de Análise**: em **Pedidos**, o selo mostra a diferença direta de pedidos (ex.: `+4 vs. último dom`); nos cartões em dinheiro (**Faturamento**, **Lucro estimado**, **Ticket Médio**), a porcentagem de variação vem pronta do PDV (enquanto o período ainda está em andamento, aparece o valor do período anterior sem afirmar queda).
 
 ### De onde vêm os números
-O programa do caixa (PDV) soma as vendas fechadas, separadas por dia, e publica um documento chamado `comparativo` na nuvem (Firebase). O app só lê e mostra: não faz conta nenhuma de dinheiro.
-- PDV: `src/gestor_comercial/nuvem/comparativo.py`
-- App: `mobile/src/telas/VisaoGeralTela.tsx` (componente `MesAteHoje`) e `mobile/src/dono/metricas.ts` (`lerComparativo`)
+O PDV soma as vendas fechadas por dia e publica os documentos `comparativo` e `dia-AAAA-MM-DD` na nuvem (Firebase). O app só lê e exibe: não faz conta de dinheiro nem inventa metas.
+- PDV: `src/gestor_comercial/nuvem/comparativo.py` e `src/gestor_comercial/nuvem/consultor.py`
+- App: `mobile/src/telas/VisaoGeralTela.tsx`, `mobile/src/telas/DonoCasca.tsx` e `mobile/src/dono/tema.ts`

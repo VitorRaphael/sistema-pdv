@@ -32,11 +32,11 @@ import { SeletorDePeriodo } from './SeletorDePeriodo';
 type Visao = 'horas' | 'dias';
 
 const COR_DA_HORA: Record<ClasseDaHora, string> = {
-  PICO: cores.destaque,
+  PICO: cores.acento,
   FORTE: cores.sucesso,
-  NORMAL: cores.textoFraco,
+  NORMAL: cores.azul,
   FRACA: cores.perigo,
-  SEM_VENDA: cores.borda,
+  SEM_VENDA: cores.trilho,
 };
 
 const SELO_DA_HORA: Partial<Record<ClasseDaHora, string>> = {
@@ -47,8 +47,8 @@ const SELO_DA_HORA: Partial<Record<ClasseDaHora, string>> = {
 };
 
 const COR_DO_DIA: Record<ClasseDoDiaDaSemana, string> = {
-  MELHOR: cores.destaque,
-  NORMAL: cores.textoFraco,
+  MELHOR: cores.acento,
+  NORMAL: cores.azul,
   FRACO: cores.perigo,
 };
 
@@ -201,9 +201,9 @@ function LinhaDoDia({ d }: { d: DiaDaSemana }) {
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 12 },
-  bloco: { gap: 10 },
-  titulo: { color: cores.texto, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 14 },
+  bloco: { gap: 12 },
+  titulo: { color: cores.texto, fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
   subtitulo: { color: cores.texto, fontSize: 16, fontWeight: '800' },
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
   erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '800' },
@@ -212,7 +212,7 @@ const estilos = StyleSheet.create({
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
   hora: { color: cores.texto, fontSize: 14, fontWeight: '800', width: 38 },
   meio: { flex: 1, gap: 4 },
-  trilho: { height: 8, borderRadius: 4, backgroundColor: cores.superficie2, overflow: 'hidden' },
+  trilho: { height: 8, borderRadius: 4, backgroundColor: cores.trilho, overflow: 'hidden' },
   preenchimento: { height: 8, borderRadius: 4 },
   detalhe: { color: cores.textoFraco, fontSize: 12 },
   selo: { fontSize: 11, fontWeight: '800', minWidth: 54, textAlign: 'right' },

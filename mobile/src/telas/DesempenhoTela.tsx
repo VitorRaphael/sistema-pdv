@@ -22,7 +22,7 @@ import { mostrarPorcentagem } from '../dono/produtos';
 import { cores } from '../dono/tema';
 import { Toque } from '../ui';
 import { Icone } from './Icone';
-import { AvatarDeProduto, Barra, Carregando, CartaoBranco, ErroDeLeitura, Secao, TituloDaTela, Vazio, textos } from './PecasDoDono';
+import { AvatarDeProduto, Barra, Carregando, CartaoBranco, ErroDeLeitura, Secao, TituloDaTela, Vazio, sombraSuave, textos } from './PecasDoDono';
 import { CarregarDias } from './useDiasDoMes';
 import { useDiasRecentes } from './useDiasRecentes';
 
@@ -149,10 +149,10 @@ export function DesempenhoTela({
             </CartaoBranco>
           </Secao>
 
-          <Toque accessibilityRole="button" accessibilityLabel="Ver horários de pico" onPress={aoAbrirHorarios} style={estilos.botaoHorarios}>
-            <Icone nome="horarios" cor={cores.texto} />
+          <Toque accessibilityRole="button" accessibilityLabel="Ver horários de pico" onPress={aoAbrirHorarios} style={[estilos.botaoHorarios, sombraSuave]}>
+            <Icone nome="horarios" cor={cores.destaque} />
             <Text style={estilos.botaoTexto}>Ver horários de pico</Text>
-            <Icone nome="seta" cor={cores.textoFraco} tamanho={18} />
+            <Icone nome="seta" cor={cores.textoFraquissimo} tamanho={18} />
           </Toque>
           <Text style={textos.fraco}>Em breve: clima (chuva e calor) e eventos da sua região entrando na previsão.</Text>
         </>
@@ -163,7 +163,7 @@ export function DesempenhoTela({
 
 function Campeao({ rotulo, nome, detalhe }: { rotulo: string; nome: string | null; detalhe: string }) {
   return (
-    <View style={estilos.campeao} accessible accessibilityLabel={`${rotulo}: ${nome ?? 'sem dados'}`}>
+    <View style={[estilos.campeao, sombraSuave]} accessible accessibilityLabel={`${rotulo}: ${nome ?? 'sem dados'}`}>
       <Text style={textos.fraco}>{rotulo}</Text>
       {nome ? <AvatarDeProduto nome={nome} tamanho={44} forma="quadrado" /> : null}
       <Text style={textos.nome} numberOfLines={2}>
@@ -175,7 +175,7 @@ function Campeao({ rotulo, nome, detalhe }: { rotulo: string; nome: string | nul
 }
 
 const estilos = StyleSheet.create({
-  rolagem: { padding: 20, paddingBottom: 120, gap: 18 },
+  rolagem: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 18 },
   flex: { flex: 1 },
   duplas: { flexDirection: 'row', gap: 10 },
   campeao: { flex: 1, backgroundColor: cores.superficie, borderRadius: 16, borderWidth: 1, borderColor: cores.borda, padding: 12, gap: 6 },
