@@ -100,6 +100,7 @@ def test_a_virada_de_tema_invalida_os_placeholders(qapp):
     """Placeholder é pintado com `superficie_2`/`borda_card`/`texto_fraquissimo`.
     Depois de acender o modo claro, a miniatura não pode voltar com as cores do
     tema escuro."""
+    ThemeController.instancia().alternar_para(False)
     escuro = obter_pixmap(None, TAMANHO, "Coca-Cola").toImage()
 
     ThemeController.instancia().alternar_para(True)

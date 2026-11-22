@@ -221,9 +221,10 @@ class ConfiguracoesView(QWidget):
         botao_escuro.setChecked(not controlador.claro)
         botao_claro.toggled.connect(lambda marcado: marcado and controlador.alternar_para(True))
         botao_escuro.toggled.connect(lambda marcado: marcado and controlador.alternar_para(False))
-        # Guardado em atributo porque `_ao_mudar_tema` precisa dele — e ele
+        # Guardado em atributo porque `_ao_mudar_tema` precisa deles — e ele
         # precisa ser um método ligado, não `lambda`; ver o docstring de lá.
         self._botao_tema_claro = botao_claro
+        self._botao_tema_escuro = botao_escuro
         controlador.mudou.connect(self._ao_mudar_tema)
 
         cartao_layout.addWidget(pilula)
@@ -239,11 +240,15 @@ class ConfiguracoesView(QWidget):
         `if claro == self._claro: return` em `ThemeController.alternar_para`;
         mexer aqui ou lá sem olhar para o outro trava o app (§3.14).
 
+        Num `QButtonGroup` exclusivo, `setChecked(False)` no botão já marcado é
+        ignorado pelo Qt: é preciso marcar o botão do tema ativo.
+
         Método ligado, e não `lambda`: o controlador é singleton e vive o
         processo inteiro, então uma conexão sem objeto receptor nunca seria
         desfeita e seguraria esta tela junto.
         """
-        self._botao_tema_claro.setChecked(ThemeController.instancia().claro)
+        alvo = self._botao_tema_claro if ThemeController.instancia().claro else self._botao_tema_escuro
+        alvo.setChecked(True)
 
     # ------------------------------------------------------------------
     # Seção "Dados da Loja" (§9.30) — o cabeçalho do recibo

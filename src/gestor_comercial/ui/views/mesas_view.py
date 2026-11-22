@@ -250,9 +250,11 @@ class MesasView(QWidget):
         # grade pedia 884px e a 1366px a área só tem 710: a última coluna e
         # meia ficava atrás de uma barra de rolagem horizontal.
         conteudo_scroll = QWidget()
+        conteudo_scroll.setObjectName("mesasGradeConteudo")
         self._grade = GradeFluida(conteudo_scroll, margin=_MARGEM_GRADE, spacing=_ESPACAMENTO)
 
         scroll = QScrollArea()
+        scroll.setObjectName("mesasGradeScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         # A grade nunca fica mais larga que a área (o mínimo dela é um cartão
@@ -357,11 +359,14 @@ class MesasView(QWidget):
         self._layout_lista_comandas.addStretch()
 
         conteudo = QWidget()
+        conteudo.setObjectName("comandasAtivasConteudo")
         conteudo.setLayout(self._layout_lista_comandas)
 
         scroll = QScrollArea()
+        scroll.setObjectName("comandasAtivasScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(conteudo)
         layout_externo.addWidget(scroll, 1)
         return card
@@ -446,14 +451,19 @@ class MesasView(QWidget):
 
     def _montar_linha_comanda_balcao(self, comanda: Comanda) -> QWidget:
         linha = QWidget()
-        layout = QHBoxLayout(linha)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        linha.setObjectName("comandaAtivaLinha")
+        layout = QVBoxLayout(linha)
+        layout.setContentsMargins(0, 0, 0, 4)
+        layout.setSpacing(6)
+
+        topo = QHBoxLayout()
+        topo.setContentsMargins(0, 0, 0, 0)
+        topo.setSpacing(8)
 
         em_conferencia = comanda.status is StatusComanda.EM_CONFERENCIA
         ponto = QLabel("●")
         ponto.setObjectName("comandaListaPontoFechando" if em_conferencia else "comandaListaPontoOcupada")
-        layout.addWidget(ponto)
+        topo.addWidget(ponto, 0, Qt.AlignmentFlag.AlignTop)
 
         if comanda.origem == "TOTEM":
             numero = comanda.numero_totem or f"T-{comanda.id:03d}"
@@ -462,24 +472,31 @@ class MesasView(QWidget):
             rotulo = f"Balcão #{comanda.id}"
         titulo = QLabel(rotulo)
         titulo.setObjectName("comandaListaMesa")
-        layout.addWidget(titulo)
+        titulo.setWordWrap(True)
+        topo.addWidget(titulo, 1)
+        layout.addLayout(topo)
 
-        layout.addStretch()
+        rodape = QHBoxLayout()
+        rodape.setContentsMargins(18, 0, 0, 0)
+        rodape.setSpacing(8)
 
         valor = QLabel(formatar_reais(self._comanda_service.calcular_total(comanda.id)))
         valor.setObjectName("comandaListaValor")
-        layout.addWidget(valor)
+        rodape.addWidget(valor)
+        rodape.addStretch()
 
         botao = QPushButton("Abrir")
         botao.setObjectName(f"comandaBalcao-{comanda.id}")
         botao.setProperty("variante", "secundario")
         botao.setCursor(Qt.CursorShape.PointingHandCursor)
         botao.clicked.connect(lambda _=False, c=comanda: self.comanda_aberta.emit(c))
-        layout.addWidget(botao)
+        rodape.addWidget(botao)
+        layout.addLayout(rodape)
         return linha
 
     def _montar_linha_comanda(self, resumo: _ResumoMesa) -> QWidget:
         linha = QWidget()
+        linha.setObjectName("comandaAtivaLinha")
         layout = QHBoxLayout(linha)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)

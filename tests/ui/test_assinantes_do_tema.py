@@ -42,16 +42,17 @@ RAIZ_UI = Path(pacote_ui.__file__).parent
 
 @pytest.fixture
 def tema(qapp):
-    """Devolve o controlador e garante que o tema volte ao escuro no fim.
+    """Devolve o controlador no tema claro padrão e devolve ao padrão no fim.
 
-    O controlador é singleton: sem esta limpeza, um teste que acende o modo
-    claro deixaria todos os seguintes rodando com outra paleta.
+    O controlador é singleton: sem esta limpeza, um teste que troca o tema
+    deixaria todos os seguintes rodando com outra paleta.
     """
     controlador = ThemeController.instancia()
+    controlador.alternar_para(True)
     try:
         yield controlador
     finally:
-        controlador.alternar_para(False)
+        controlador.alternar_para(True)
 
 
 # ---------------------------------------------------------------------------
@@ -166,21 +167,26 @@ def test_a_pilula_espelha_o_tema_sem_entrar_em_laco(qapp, tema, auth):
     exatamente o travamento que a guarda existe para impedir.
     """
     tela = ConfiguracoesView(auth)
-    assert not tela._botao_tema_claro.isChecked()
+    assert tela._botao_tema_claro.isChecked()
+
+    tema.alternar_para(False)
+
+    assert not tela._botao_tema_claro.isChecked(), "a pílula não acompanhou a troca para escuro"
+    assert not tema.claro
 
     tema.alternar_para(True)
 
-    assert tela._botao_tema_claro.isChecked(), "a pílula não acompanhou a troca de tema"
+    assert tela._botao_tema_claro.isChecked(), "a pílula não acompanhou a troca de volta para claro"
     assert tema.claro
 
 
 def test_o_login_repinta_quando_outra_tela_troca_o_tema(qapp, tema, auth):
-    """O motivo de a `LoginView` se inscrever: o logo isométrico é desenhado com
-    `QPainter` e não pega o QSS global, então precisa ser avisado na mão."""
+    """O motivo de a `LoginView` se inscrever: o login tem stylesheet próprio
+    (e logo fallback via `QPainter`) que não pegam o QSS global."""
     tela = LoginView(auth)
     aplicados: list[dict] = []
     tela._aplicar_tema = aplicados.append  # type: ignore[method-assign]
 
-    tema.alternar_para(True)
+    tema.alternar_para(not tema.claro)
 
     assert aplicados, "o login não foi avisado da troca de tema"

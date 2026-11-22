@@ -14,6 +14,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from gestor_comercial.core.resilience import nao_deixa_escapar
+from gestor_comercial.ui.theme.logo import carregar_logo_scooby
 from gestor_comercial.ui.widgets.flow_layout import FlowLayout
 
 # (rótulo, subtítulo, glifo do ícone)
@@ -80,19 +81,41 @@ class LojaHubView(QWidget):
         layout.setContentsMargins(0, 12, 0, 0)
         layout.setSpacing(4)
 
+        cabecalho = QWidget()
+        cabecalho.setObjectName("centralLojaCabecalho")
+        layout_cabecalho = QHBoxLayout(cabecalho)
+        layout_cabecalho.setContentsMargins(0, 0, 0, 0)
+        layout_cabecalho.setSpacing(16)
+
+        pixmap_logo = carregar_logo_scooby(56)
+        if pixmap_logo is not None:
+            logo_label = QLabel()
+            logo_label.setObjectName("centralLojaLogo")
+            logo_label.setPixmap(pixmap_logo)
+            logo_label.setFixedSize(56, 56)
+            logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout_cabecalho.addWidget(logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        bloco_titulo = QVBoxLayout()
+        bloco_titulo.setContentsMargins(0, 0, 0, 0)
+        bloco_titulo.setSpacing(4)
+
         self._breadcrumb = QLabel("GERENTE")
         self._breadcrumb.setObjectName("centralLojaBreadcrumb")
-        layout.addWidget(self._breadcrumb)
+        bloco_titulo.addWidget(self._breadcrumb, 0, Qt.AlignmentFlag.AlignLeft)
 
         titulo = QLabel("Central de Loja")
         titulo.setObjectName("centralLojaTitulo")
-        layout.addWidget(titulo)
+        bloco_titulo.addWidget(titulo)
 
         subtitulo = QLabel("Tudo que configura a operação — organizado por área")
         subtitulo.setObjectName("centralLojaSubtitulo")
-        layout.addWidget(subtitulo)
+        bloco_titulo.addWidget(subtitulo)
 
-        layout.addSpacing(28)
+        layout_cabecalho.addLayout(bloco_titulo, 1)
+        layout.addWidget(cabecalho)
+
+        layout.addSpacing(24)
         layout.addWidget(self._montar_secao("CATÁLOGO E PRODUÇÃO", _SECAO_CATALOGO))
         layout.addSpacing(24)
         layout.addWidget(self._montar_secao("EQUIPE, RESULTADOS E SISTEMA", _SECAO_EQUIPE))

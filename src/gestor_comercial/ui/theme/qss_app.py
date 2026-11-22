@@ -14,7 +14,7 @@ from __future__ import annotations
 def construir_qss_app(t: dict[str, str]) -> str:
     return f"""
     * {{
-      font-family: "Archivo Black", "Segoe UI Variable Display", "Segoe UI", "Inter", Arial, sans-serif;
+      font-family: "Inter", "Segoe UI", "Ubuntu", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
     }}
 
     QWidget {{
@@ -27,38 +27,38 @@ def construir_qss_app(t: dict[str, str]) -> str:
     }}
 
     QLineEdit {{
-      background: {t['superficie_2']};
-      border: 1px solid {t['borda']};
+      background: {t['input_bg']};
+      border: 1px solid {t['input_borda']};
       border-radius: 8px;
       padding: 10px 12px;
       color: {t['texto']};
     }}
-    QLineEdit:focus {{ border: 1px solid {t['acento']}; }}
+    QLineEdit:focus {{ border: 1.5px solid {t['acento']}; }}
 
     /* ---------- Combo Box ---------- */
 
     QComboBox {{
-      background: {t['superficie_2']};
-      border: 1px solid {t['borda']};
+      background: {t['input_bg']};
+      border: 1px solid {t['input_borda']};
       border-radius: 8px;
       padding: 8px 12px;
       color: {t['texto']};
       font-size: 13px;
     }}
-    QComboBox:focus {{ border: 1px solid {t['acento']}; }}
+    QComboBox:focus {{ border: 1.5px solid {t['acento']}; }}
     QComboBox::drop-down {{ border: none; width: 24px; background: transparent; }}
     QComboBox::down-arrow {{ image: none; width: 0px; height: 0px; }}
 
     QComboBox QAbstractItemView {{
-      background: {t['superficie_2']};
-      border: 1px solid {t['borda']};
+      background: {t['superficie']};
+      border: 1px solid {t['input_borda']};
       border-radius: 8px;
       color: {t['texto']};
       selection-background-color: {t['acento']};
       selection-color: {t['acento_texto']};
     }}
     QComboBox QAbstractItemView::item {{ padding: 8px 12px; border: none; }}
-    QComboBox QAbstractItemView::item:hover {{ background: {t['borda']}; }}
+    QComboBox QAbstractItemView::item:hover {{ background: {t['superficie_2']}; }}
 
     /* ---------- Sidebar ---------- */
 
@@ -66,18 +66,20 @@ def construir_qss_app(t: dict[str, str]) -> str:
       background: {t['bg_terminal']};
       border-right: 1px solid {t['borda']};
     }}
+    QWidget#sidebarCabecalho {{ background: transparent; }}
+    QLabel#sidebarLogo {{ background: transparent; }}
     #sidebarSelo {{
-      color: {t['texto_fraquissimo']};
+      color: {t['roxo_marca']};
       font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 2px;
-      padding: 0 12px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      padding: 0;
     }}
     #sidebarMarca {{
       color: {t['texto']};
-      font-size: 15px;
+      font-size: 13px;
       font-weight: 700;
-      padding: 2px 12px 0 12px;
+      padding: 2px 0 0 0;
     }}
     #sidebarDivisor {{
       background: {t['borda']};
@@ -86,10 +88,10 @@ def construir_qss_app(t: dict[str, str]) -> str:
       margin: 0 8px;
     }}
     #sidebarGrupoRotulo {{
-      color: {t['texto_fraquissimo']};
+      color: {t['roxo_marca']};
       font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 2px;
+      font-weight: 800;
+      letter-spacing: 1.8px;
       padding: 0 12px;
       background: transparent;
     }}
@@ -104,11 +106,13 @@ def construir_qss_app(t: dict[str, str]) -> str:
       padding: 11px 12px;
       border-radius: 10px;
       font-size: 13px;
+      font-weight: 600;
     }}
     QPushButton[variante="nav"]:hover {{ background: {t['superficie']}; color: {t['texto']}; }}
     QPushButton[variante="nav"][ativo="true"] {{
-      background: {t['superficie_2']};
-      color: {t['texto']};
+      background: {t['nav_ativo_bg']};
+      color: {t['nav_ativo_texto']};
+      font-weight: 700;
       border-left: 3px solid {t['acento']};
     }}
 
@@ -145,7 +149,7 @@ def construir_qss_app(t: dict[str, str]) -> str:
     }}
 
     QPushButton[variante="primario"] {{ background: {t['acento']}; color: {t['acento_texto']}; }}
-    QPushButton[variante="primario"]:hover {{ background: {t['acento']}; }}
+    QPushButton[variante="primario"]:hover {{ background: {t['acento_hover']}; }}
     QPushButton[variante="primario"]:disabled {{ background: {t['borda']}; color: {t['texto_fraquissimo']}; }}
 
     QPushButton[variante="secundario"] {{
@@ -209,8 +213,8 @@ def construir_qss_app(t: dict[str, str]) -> str:
       background: {t['pilula_perigo_bg']};
       color: {t['pilula_perigo_texto']};
       border: none;
-      border-radius: 18px;
-      padding: 7px 20px;
+      border-radius: 14px;
+      padding: 8px 20px;
       font-size: 13px;
       font-weight: 700;
     }}
@@ -218,19 +222,33 @@ def construir_qss_app(t: dict[str, str]) -> str:
     QPushButton[variante="pilula-perigo"]:disabled {{ background: {t['pilula_disabled_bg']}; color: {t['pilula_disabled_texto']}; }}
 
     /* Petróleo cheio: nasceu no "Enviar Pedido à Produção" da tela antiga da
-       comanda, que ganhou seletor próprio no §9.27 (`#mesaDetBotaoEnviar`).
-       Hoje só o botão de sangria do Caixa usa esta variante. */
+       comanda, que ganhou seletor próprio no §9.27 (`#mesaDetBotaoEnviar`). */
     QPushButton[variante="enviar-pedido"] {{
       background: {t['enviar_pedido_bg']};
       color: {t['enviar_pedido_texto']};
       border: none;
-      border-radius: 18px;
-      padding: 8px 22px;
+      border-radius: 14px;
+      padding: 8px 20px;
       font-size: 13px;
-      font-weight: 800;
+      font-weight: 700;
     }}
     QPushButton[variante="enviar-pedido"]:hover {{ background: {t['enviar_pedido_hover']}; }}
     QPushButton[variante="enviar-pedido"]:disabled {{ background: {t['pilula_disabled_bg']}; color: {t['pilula_disabled_texto']}; }}
+
+    QPushButton[variante="pilula-movimento"] {{
+      background: {t['acento']};
+      color: {t['acento_texto']};
+      border: none;
+      border-radius: 14px;
+      padding: 8px 18px;
+      font-size: 12px;
+      font-weight: 700;
+    }}
+    QPushButton[variante="pilula-movimento"]:hover {{ background: {t['acento_hover']}; }}
+    QPushButton[variante="pilula-movimento"]:disabled {{
+      background: {t['pilula_disabled_bg']};
+      color: {t['pilula_disabled_texto']};
+    }}
 
     QPushButton[variante="neutro"] {{
       background: {t['superficie_2']};
@@ -247,14 +265,14 @@ def construir_qss_app(t: dict[str, str]) -> str:
 
     QFrame[variante="mesa"] {{
       background: {t['mesa_livre_bg']};
-      border: 1px solid {t['borda']};
+      border: 1px solid {t['mesa_livre_borda']};
       border-top: 3px solid {t['sucesso']};
       border-radius: 14px;
     }}
     QFrame[variante="mesa"]:hover {{ background: {t['superficie_2']}; }}
     QLabel#mesaCartaoNumero {{ color: {t['texto']}; font-size: 20px; font-weight: 800; background: transparent; }}
     QLabel#mesaCartaoTag {{
-      color: {t['texto_fraquissimo']};
+      color: {t['mesa_livre_tag']};
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 1px;
@@ -294,9 +312,16 @@ def construir_qss_app(t: dict[str, str]) -> str:
     /* "Fechando" = comanda em conferência (pré-conta emitida) numa mesa
        ocupada -- sobrepõe a cor de "ocupada" acima. */
     QFrame[variante="mesa"][fechando="true"] {{
-      background: {t['mesa_bg']};
+      background: {t['mesa_fechando_bg']};
       border: 1px solid {t['mesa_fechando_borda']};
       border-top: 3px solid {t['mesa_fechando_borda']};
+    }}
+    QFrame[variante="mesa"][fechando="true"]:hover {{
+      background: {t['mesa_fechando_bg']};
+    }}
+    QFrame[variante="mesa"][fechando="true"] QLabel#mesaCartaoNumero,
+    QFrame[variante="mesa"][fechando="true"] QLabel#mesaCartaoValor {{
+      color: {t['mesa_fechando_texto']};
     }}
 
     /* ---------- Tela de Mesas: cabeçalho, filtros, container do grid ---------- */
@@ -308,22 +333,30 @@ def construir_qss_app(t: dict[str, str]) -> str:
       background: {t['superficie_2']};
       color: {t['texto_fraco']};
       border: 1px solid {t['borda']};
-      border-radius: 16px;
+      border-radius: 14px;
       padding: 7px 16px;
       font-size: 12px;
       font-weight: 700;
     }}
     QPushButton[variante="filtro-pill"]:hover {{ color: {t['texto']}; }}
     QPushButton[variante="filtro-pill"][ativo="true"] {{
-      background: {t['superficie_2']};
-      color: {t['acento']};
-      border: 1px solid {t['acento']};
+      background: {t['filtro_ativo_bg']};
+      color: {t['filtro_ativo_texto']};
+      border: 1px solid {t['filtro_ativo_borda']};
     }}
 
     QFrame#mesasContainer {{
       background: {t['bg_terminal']};
       border: 1px solid {t['borda']};
       border-radius: 16px;
+    }}
+    QScrollArea#mesasGradeScroll,
+    QWidget#mesasGradeConteudo,
+    QScrollArea#comandasAtivasScroll,
+    QWidget#comandasAtivasConteudo,
+    QWidget#comandaAtivaLinha {{
+      background: transparent;
+      border: none;
     }}
 
     /* ---------- Painel direito (resumo do salão + comandas ativas) ---------- */
@@ -347,6 +380,7 @@ def construir_qss_app(t: dict[str, str]) -> str:
 
     QFrame#painelMiniStat {{
       background: {t['superficie_2']};
+      border: 1px solid {t['borda']};
       border-radius: 10px;
     }}
     QLabel#painelMiniStatValor {{ color: {t['texto']}; font-size: 17px; font-weight: 800; background: transparent; }}
@@ -385,16 +419,21 @@ def construir_qss_app(t: dict[str, str]) -> str:
       border-bottom: 1px solid {t['borda']};
       text-transform: uppercase;
       font-size: 11px;
+      font-weight: 700;
     }}
     QTableWidget::item, QTableView::item {{
       padding: 8px 12px;
       border-bottom: 1px solid {t['borda']};
+      color: {t['texto']};
     }}
-    QTableWidget::item:selected, QTableView::item:selected {{ background: {t['superficie_2']}; }}
+    QTableWidget::item:selected, QTableView::item:selected {{
+      background: {t['tabela_selecao_bg']};
+      color: {t['texto']};
+    }}
 
     /* ---------- Labels auxiliares ---------- */
 
-    QLabel[variante="fraco"] {{ color: {t['texto_fraco']}; }}
+    QLabel[variante="fraco"] {{ color: {t['texto_fraco']}; background: transparent; }}
 
     /* ---------- Linha de erro/aviso das telas (§3.15) ----------
        Estas cores viviam em ~14 cópias de `setStyleSheet` inline, resolvidas
@@ -2013,14 +2052,14 @@ def construir_qss_app(t: dict[str, str]) -> str:
     /* ---------- Tela de Caixa: dashboard financeiro do turno ---------- */
 
     QLabel#caixaEyebrow {{
-      color: {t['texto_fraquissimo']};
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 2px;
+      color: {t['roxo_marca']};
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.8px;
       background: transparent;
     }}
     QLabel#caixaTitulo {{ color: {t['texto']}; font-size: 22px; font-weight: 800; background: transparent; }}
-    QLabel#caixaSubtitulo {{ color: {t['texto_fraco']}; font-size: 12px; background: transparent; }}
+    QLabel#caixaSubtitulo {{ color: {t['texto_fraco']}; font-size: 12px; font-weight: 500; background: transparent; }}
 
     QScrollArea#caixaRolagemResumo {{ background: transparent; border: none; }}
     QScrollArea#caixaRolagemResumo > QWidget > QWidget {{ background: transparent; }}
@@ -2031,9 +2070,9 @@ def construir_qss_app(t: dict[str, str]) -> str:
       border-radius: 16px;
     }}
     QLabel#caixaCardRotulo {{
-      color: {t['texto_fraquissimo']};
+      color: {t['roxo_marca']};
       font-size: 10px;
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: 1.5px;
       background: transparent;
     }}
@@ -2041,6 +2080,7 @@ def construir_qss_app(t: dict[str, str]) -> str:
 
     QFrame#caixaMiniStat {{
       background: {t['superficie_2']};
+      border: 1px solid {t['borda']};
       border-radius: 10px;
     }}
     QLabel#caixaMiniStatRotulo {{
@@ -2075,10 +2115,12 @@ def construir_qss_app(t: dict[str, str]) -> str:
     QLabel#caixaMovimentosTitulo {{ color: {t['texto']}; font-size: 15px; font-weight: 700; background: transparent; }}
     QLabel#caixaMovimentosSubtitulo {{ color: {t['texto_fraco']}; font-size: 11px; background: transparent; }}
 
+    QLabel#caixaCardTitulo {{ color: {t['texto']}; font-size: 15px; font-weight: 700; background: transparent; }}
+    QWidget#badgeMovimentoContainer {{ background: transparent; }}
     QLabel[variante="badgeMovimento"] {{
       border: 1px solid;
-      border-radius: 999px;
-      padding: 2px 6px;
+      border-radius: 8px;
+      padding: 1px 8px;
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.5px;
@@ -2103,16 +2145,23 @@ def construir_qss_app(t: dict[str, str]) -> str:
     QLabel#caixaMiniCardValorNeutro {{ color: {t['texto_fraco']}; font-size: 11px; font-weight: 700; background: transparent; }}
 
     QPushButton[variante="pilula-vazia"] {{
-      background: transparent;
+      background: {t['superficie']};
       color: {t['texto']};
-      border: 1px solid {t['borda']};
-      border-radius: 18px;
-      padding: 7px 18px;
+      border: 1.5px solid {t['input_borda']};
+      border-radius: 14px;
+      padding: 8px 18px;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 700;
     }}
-    QPushButton[variante="pilula-vazia"]:hover {{ background: {t['superficie_2']}; }}
-    QPushButton[variante="pilula-vazia"]:disabled {{ color: {t['texto_fraquissimo']}; }}
+    QPushButton[variante="pilula-vazia"]:hover {{
+      background: {t['acento_suave']};
+      border-color: {t['acento']};
+    }}
+    QPushButton[variante="pilula-vazia"]:disabled {{
+      background: {t['superficie_2']};
+      border: 1px solid {t['borda']};
+      color: {t['texto_fraquissimo']};
+    }}
 
     /* `SecaoCancelamentos` (Caixa e Histórico): sem isto, o QWidget e seus
        QLabel herdam o fundo opaco global e pintam um retângulo escuro por
@@ -2121,19 +2170,24 @@ def construir_qss_app(t: dict[str, str]) -> str:
 
     /* ---------- Central de Loja ---------- */
 
+    QWidget#centralLojaCabecalho {{ background: transparent; }}
+    QLabel#centralLojaLogo {{ background: transparent; }}
     QLabel#centralLojaBreadcrumb {{
-      color: {t['texto_fraquissimo']};
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 2px;
-      background: transparent;
+      background: {t['roxo_suave']};
+      color: {t['roxo_marca']};
+      border: 1px solid {t['roxo_borda']};
+      border-radius: 10px;
+      padding: 4px 12px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
     }}
     QLabel#centralLojaTitulo {{ color: {t['texto']}; font-size: 26px; font-weight: 800; background: transparent; }}
-    QLabel#centralLojaSubtitulo {{ color: {t['texto_fraco']}; font-size: 13px; background: transparent; }}
+    QLabel#centralLojaSubtitulo {{ color: {t['texto_fraco']}; font-size: 13px; font-weight: 500; background: transparent; }}
     QLabel#centralLojaSecaoTitulo {{
-      color: {t['texto_fraquissimo']};
+      color: {t['roxo_marca']};
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: 1.5px;
       background: transparent;
     }}
@@ -2144,11 +2198,12 @@ def construir_qss_app(t: dict[str, str]) -> str:
       border-radius: 14px;
     }}
     QFrame[variante="loja-hub-card"]:hover {{
-      background: {t['superficie_2']};
+      background: {t['acento_suave']};
       border: 1px solid {t['acento']};
     }}
     QLabel[variante="loja-hub-icone"] {{
-      background: {t['superficie_2']};
+      background: {t['acento_suave']};
+      border: 1px solid {t['cardapio_icone_borda']};
       color: {t['acento']};
       border-radius: 10px;
       font-size: 18px;
@@ -2162,7 +2217,8 @@ def construir_qss_app(t: dict[str, str]) -> str:
     }}
     QLabel[variante="loja-hub-card-subtitulo"] {{
       color: {t['texto_fraco']};
-      font-size: 11px;
+      font-size: 12px;
+      font-weight: 500;
       background: transparent;
     }}
     QPushButton[variante="voltar-pdv"] {{
@@ -2179,18 +2235,18 @@ def construir_qss_app(t: dict[str, str]) -> str:
     /* ---------- Configurações ---------- */
 
     QLabel#configEyebrow {{
-      color: {t['texto_fraquissimo']};
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 2px;
+      color: {t['roxo_marca']};
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.8px;
       background: transparent;
     }}
     QLabel#configTitulo {{ color: {t['texto']}; font-size: 26px; font-weight: 800; background: transparent; }}
     QLabel#configSubtitulo {{ color: {t['texto_fraco']}; font-size: 13px; background: transparent; }}
     QLabel#configSecaoTitulo {{
-      color: {t['texto_fraquissimo']};
+      color: {t['roxo_marca']};
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: 1.5px;
       background: transparent;
     }}
@@ -3137,10 +3193,10 @@ def construir_qss_app(t: dict[str, str]) -> str:
     /* ---------- Relatórios: Histórico Diário + Dashboard Mensal ---------- */
 
     QLabel#relatoriosBreadcrumb {{
-      color: {t['texto_fraquissimo']};
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 2px;
+      color: {t['roxo_marca']};
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.8px;
       background: transparent;
     }}
     QLabel#relatoriosTitulo {{ color: {t['texto']}; font-size: 24px; font-weight: 800; background: transparent; }}

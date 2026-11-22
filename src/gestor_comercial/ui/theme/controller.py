@@ -46,8 +46,8 @@ class ThemeController(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self._claro = False
-        self._tokens = tokens.TEMA_ESCURO
+        self._claro = True
+        self._tokens = tokens.TEMA_CLARO
         self._armazem: ArmazemDeTema | None = None
 
     @classmethod

@@ -53,11 +53,11 @@ def controlador(qapp):
 def test_o_boot_aplica_o_tema_gravado(qapp, controlador):
     controlador.aplicar_inicial()
 
-    controlador.restaurar(_Armazem(gravado=True))
+    controlador.restaurar(_Armazem(gravado=False))
 
-    assert controlador.claro
-    assert controlador.tokens_atuais is tokens.TEMA_CLARO
-    assert qapp.styleSheet() == construir_qss_app(tokens.TEMA_CLARO)
+    assert not controlador.claro
+    assert controlador.tokens_atuais is tokens.TEMA_ESCURO
+    assert qapp.styleSheet() == construir_qss_app(tokens.TEMA_ESCURO)
 
 
 def test_o_boot_sem_escolha_gravada_fica_no_padrao(qapp, controlador):
@@ -65,14 +65,14 @@ def test_o_boot_sem_escolha_gravada_fica_no_padrao(qapp, controlador):
 
     controlador.restaurar(_Armazem(gravado=None))
 
-    assert not controlador.claro
-    assert qapp.styleSheet() == construir_qss_app(tokens.TEMA_ESCURO)
+    assert controlador.claro
+    assert qapp.styleSheet() == construir_qss_app(tokens.TEMA_CLARO)
 
 
 def test_restaurar_nao_grava_de_volta_nem_avisa_ninguem(controlador):
     """No boot nenhuma tela existe ainda: não há quem avisar, e regravar o que
     acabou de ser lido seria uma escrita em disco a cada abertura do programa."""
-    armazem = _Armazem(gravado=True)
+    armazem = _Armazem(gravado=False)
     avisos: list[dict] = []
     controlador.mudou.connect(avisos.append)
 
@@ -86,17 +86,17 @@ def test_cada_troca_de_tema_grava_na_hora(controlador):
     armazem = _Armazem(gravado=None)
     controlador.restaurar(armazem)
 
-    controlador.alternar_para(True)
     controlador.alternar_para(False)
+    controlador.alternar_para(True)
 
-    assert armazem.gravacoes == [True, False]
+    assert armazem.gravacoes == [False, True]
 
 
 def test_escolher_o_tema_que_ja_esta_valendo_nao_grava(controlador):
     armazem = _Armazem(gravado=None)
     controlador.restaurar(armazem)
 
-    controlador.alternar_para(False)
+    controlador.alternar_para(True)
 
     assert armazem.gravacoes == []
 
@@ -112,21 +112,22 @@ def test_a_gravacao_vem_antes_do_aviso_as_telas(controlador):
     controlador.restaurar(_Anotador(gravado=None))
     controlador.mudou.connect(lambda _tokens: ordem.append("avisou"))
 
-    controlador.alternar_para(True)
+    controlador.alternar_para(False)
 
     assert ordem == ["gravou", "avisou"]
 
 
 def test_fechar_e_reabrir_o_app_volta_no_tema_escolhido(qapp, controlador, tmp_path):
     """O fluxo inteiro do defeito, com banco em arquivo e dois "boots": no
-    primeiro o operador escolhe o claro; o segundo nasce com controlador e
-    conexão novos — nada em memória atravessa de um para o outro."""
+    primeiro o operador escolhe o escuro (diferente do claro padrão); o segundo
+    nasce com controlador e conexão novos — nada em memória atravessa de um
+    para o outro."""
     url = f"sqlite:///{tmp_path / 'gestor.db'}"
     motor = create_engine(url)
     Base.metadata.create_all(motor)
     with sessionmaker(bind=motor)() as sessao:
         controlador.restaurar(PreferenciaService(UnitOfWork(session=sessao)))
-        controlador.alternar_para(True)
+        controlador.alternar_para(False)
     motor.dispose()
 
     segundo_boot = ThemeController()
@@ -136,21 +137,22 @@ def test_fechar_e_reabrir_o_app_volta_no_tema_escolhido(qapp, controlador, tmp_p
         segundo_boot.restaurar(PreferenciaService(UnitOfWork(session=sessao)))
     motor_reaberto.dispose()
 
-    assert segundo_boot.claro
-    assert qapp.styleSheet() == construir_qss_app(tokens.TEMA_CLARO)
+    assert not segundo_boot.claro
+    assert qapp.styleSheet() == construir_qss_app(tokens.TEMA_ESCURO)
 
 
 @pytest.fixture
 def tema_gravando(qapp, uow):
-    """O singleton com o armazém de verdade ligado, como `main.py` deixa —
-    desligado de novo no fim, junto com o tema de volta ao escuro."""
+    """O singleton com o armazém de verdade ligado, começando no escuro para o
+    clique no botão 'MODO CLARO' efetivamente trocar e gravar."""
     singleton = ThemeController.instancia()
+    singleton.alternar_para(False)
     singleton.restaurar(PreferenciaService(uow))
     try:
         yield singleton
     finally:
         singleton._armazem = None
-        singleton.alternar_para(False)
+        singleton.alternar_para(True)
 
 
 def test_o_botao_de_configuracoes_troca_e_grava(qapp, tema_gravando, auth, uow):

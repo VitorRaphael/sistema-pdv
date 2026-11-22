@@ -42,6 +42,7 @@ from gestor_comercial.services.exceptions import (
     RecursoNaoEncontradoError,
 )
 from gestor_comercial.ui.theme.controller import ThemeController
+from gestor_comercial.ui.theme.logo import carregar_logo_scooby
 from gestor_comercial.ui.theme.tokens import TEMA_CLARO_LOGIN as _TEMA_CLARO
 from gestor_comercial.ui.theme.tokens import TEMA_ESCURO_LOGIN as _TEMA_ESCURO
 from gestor_comercial.ui.widgets.painel_pontilhado import PainelPontilhado
@@ -159,7 +160,13 @@ class _LogoIsometrico(QWidget):
 
 def _construir_qss(t: dict[str, str]) -> str:
     return f"""
-    QWidget#loginRoot {{ background: {t['bg_marca']}; }}
+    QWidget#loginRoot {{
+        background: {t['bg_marca']};
+        font-family: "Inter", "Segoe UI", "Ubuntu", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+    }}
+    QWidget#loginRoot * {{
+        font-family: "Inter", "Segoe UI", "Ubuntu", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+    }}
 
     /* Reset: base.qss define `QWidget {{ background: ... }}` globalmente, o
     que vaza como um retângulo escuro atrás de cada QLabel se não for
@@ -174,21 +181,30 @@ def _construir_qss(t: dict[str, str]) -> str:
     cima do fundo fosco do painel do terminal. */
     QWidget#loginBarraTema {{ background: transparent; }}
 
-    /* Canto superior-esquerdo com leve mancha azulada + linha vertical
-    separando os dois painéis (fiel à referência: lado direito um tom mais
-    claro que o esquerdo). */
+    /* Halo radial laranja quente atrás da logo diluindo suavemente até o bege
+    claro + linha vertical separando os dois painéis. */
     QFrame#loginPainelMarca {{
-        background: qradialgradient(cx:0.05, cy:0.05, radius:1.7, fx:0.05, fy:0.05,
-            stop:0 {t['canto_azul']}, stop:0.4 {t['bg_marca']}, stop:1 {t['bg_marca']});
+        background: qradialgradient(cx:0.26, cy:0.42, radius:0.88, fx:0.24, fy:0.38,
+            stop:0 {t['halo_centro']}, stop:0.42 {t['halo_meio']}, stop:1 {t['bg_marca']});
         border-right: 1px solid {t['divisor_vertical']};
     }}
-    QLabel#loginMarcaSelo {{ color: {t['texto_fraquissimo']}; font-size: 11px; letter-spacing: 2px; }}
-    QLabel#loginTitulo {{ color: {t['texto']}; font-size: 30px; font-weight: 700; }}
-    QLabel#loginTituloAcento {{ color: {t['acento']}; font-size: 30px; font-weight: 700; }}
-    QLabel#loginSubtitulo {{ color: {t['texto_fraco']}; font-size: 13px; }}
+    QLabel#loginMarcaSelo {{
+        color: {t['roxo_marca']};
+        background: {t['roxo_suave']};
+        border: 1.5px solid {t['roxo_borda']};
+        border-radius: 14px;
+        padding: 6px 16px;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 1.4px;
+    }}
+    QLabel#loginLogoImagem {{ background: transparent; }}
+    QLabel#loginTitulo {{ color: {t['texto']}; font-size: 34px; font-weight: 800; }}
+    QLabel#loginTituloAcento {{ color: {t['acento']}; font-size: 28px; font-weight: 800; }}
+    QLabel#loginSubtitulo {{ color: {t['texto_fraco']}; font-size: 13px; font-weight: 500; }}
     QFrame#loginDivisor {{ background: {t['borda']}; max-height: 1px; min-height: 1px; }}
-    QLabel#loginRodapeMarca {{ color: {t['texto']}; font-size: 14px; font-weight: 700; }}
-    QLabel#loginRodapeTags {{ color: {t['texto_fraquissimo']}; font-size: 10px; letter-spacing: 1px; }}
+    QLabel#loginRodapeMarca {{ color: {t['texto']}; font-size: 13px; font-weight: 700; }}
+    QLabel#loginRodapeTags {{ color: {t['texto_fraquissimo']}; font-size: 10px; font-weight: 600; letter-spacing: 1px; }}
 
     QFrame#loginPainelTerminal {{ background: {t['bg_terminal']}; }}
     QFrame#loginCartao {{
@@ -228,12 +244,12 @@ def _construir_qss(t: dict[str, str]) -> str:
         color: {t['texto']};
         font-size: 14px;
     }}
-    QComboBox#loginOperador:focus, QLineEdit#loginPin:focus {{ border: 1px solid {t['acento']}; }}
+    QComboBox#loginOperador:focus, QLineEdit#loginPin:focus {{ border: 1.5px solid {t['acento']}; }}
     QLineEdit#loginPin {{ font-size: 22px; letter-spacing: 6px; }}
     QComboBox#loginOperador::drop-down {{ border: none; width: 20px; }}
     QComboBox#loginOperador::down-arrow {{ image: none; width: 0px; height: 0px; }}
     QComboBox#loginOperador QAbstractItemView {{
-        background: {t['superficie_2']};
+        background: {t['superficie']};
         border: 1px solid {t['borda']};
         border-radius: 8px;
         padding: 4px;
@@ -247,7 +263,7 @@ def _construir_qss(t: dict[str, str]) -> str:
         min-height: 22px;
         border: none;
         color: {t['texto']};
-        background: {t['superficie_2']};
+        background: {t['superficie']};
     }}
     QComboBox#loginOperador QAbstractItemView::item:hover,
     QComboBox#loginOperador QAbstractItemView::item:selected {{
@@ -278,7 +294,7 @@ def _construir_qss(t: dict[str, str]) -> str:
         font-weight: 700;
         letter-spacing: 1px;
     }}
-    QPushButton#loginConfirmar:hover {{ background: {t['acento']}; }}
+    QPushButton#loginConfirmar:hover {{ background: {t['acento_hover']}; }}
     QPushButton#loginConfirmar:disabled {{ background: {t['borda']}; color: {t['texto_fraquissimo']}; }}
 
     QLabel#loginErro {{ color: {t['perigo']}; font-size: 12px; }}
@@ -353,39 +369,49 @@ class LoginView(QWidget):
         painel = PainelPontilhado()
         painel.setObjectName("loginPainelMarca")
         layout = QVBoxLayout(painel)
-        layout.setContentsMargins(56, 56, 56, 40)
+        layout.setContentsMargins(48, 32, 48, 28)
         layout.setSpacing(0)
 
-        selo = QLabel("●  GESTOR COMERCIAL  ·  PDV FOOD TRUCK")
+        selo = QLabel("●  SCOOBY LANCHES  ·  PDV FOOD TRUCK")
         selo.setObjectName("loginMarcaSelo")
-        layout.addWidget(selo)
-        layout.addStretch(2)
+        layout.addWidget(selo, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addStretch(1)
 
-        self._logo = _LogoIsometrico()
-        self._logo.setFixedSize(300, 300)
-        layout.addWidget(self._logo)
-        layout.addSpacing(28)
+        pixmap_logo = carregar_logo_scooby(320)
+        if pixmap_logo is not None:
+            self._logo: _LogoIsometrico | None = None
+            logo_imagem = QLabel()
+            logo_imagem.setObjectName("loginLogoImagem")
+            logo_imagem.setPixmap(pixmap_logo)
+            logo_imagem.setFixedSize(320, 320)
+            logo_imagem.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(logo_imagem)
+        else:
+            self._logo = _LogoIsometrico()
+            self._logo.setFixedSize(300, 300)
+            layout.addWidget(self._logo)
+        layout.addSpacing(16)
 
-        titulo1 = QLabel("Gestor Comercial")
+        titulo1 = QLabel("Scooby Lanches")
         titulo1.setObjectName("loginTitulo")
         layout.addWidget(titulo1)
         titulo2 = QLabel("Ponto de Venda")
         titulo2.setObjectName("loginTituloAcento")
         layout.addWidget(titulo2)
-        layout.addSpacing(14)
+        layout.addSpacing(10)
 
         subtitulo = QLabel("Comandas, caixa e cardápio operando 100% offline,\ndireto na máquina do food truck.")
         subtitulo.setObjectName("loginSubtitulo")
         layout.addWidget(subtitulo)
-        layout.addStretch(3)
+        layout.addStretch(2)
 
         divisor = QFrame()
         divisor.setObjectName("loginDivisor")
         divisor.setFixedWidth(48)
         layout.addWidget(divisor)
-        layout.addSpacing(14)
+        layout.addSpacing(10)
 
-        rodape_marca = QLabel("Gestor Comercial Python")
+        rodape_marca = QLabel("Gestor Comercial · Scooby Lanches")
         rodape_marca.setObjectName("loginRodapeMarca")
         layout.addWidget(rodape_marca)
         rodape_tags = QLabel("OFFLINE FIRST  ·  BAIXO CONSUMO DE RAM  ·  SQLITE LOCAL")
@@ -521,7 +547,8 @@ class LoginView(QWidget):
     def _aplicar_tema(self, tokens: dict[str, str]) -> None:
         """Reaplica só a folha de estilo — nenhum widget é recriado."""
         self.setStyleSheet(_construir_qss(tokens))
-        self._logo.definir_paleta(tokens["logo_clara"], tokens["logo_media"], tokens["logo_escura"])
+        if self._logo is not None:
+            self._logo.definir_paleta(tokens["logo_clara"], tokens["logo_media"], tokens["logo_escura"])
 
     # ------------------------------------------------------------------
     # PIN / numpad

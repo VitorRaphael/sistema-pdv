@@ -32,13 +32,15 @@ RAIZ_UI = Path(pacote_ui.__file__).parent
 
 @pytest.fixture
 def tema(qapp):
-    """Controlador com o QSS global aplicado, e o tema escuro de volta no fim."""
+    """Controlador com o QSS global aplicado a partir do escuro, voltando ao
+    claro padrão no fim."""
     controlador = ThemeController.instancia()
     controlador.aplicar_inicial()
+    controlador.alternar_para(False)
     try:
         yield controlador
     finally:
-        controlador.alternar_para(False)
+        controlador.alternar_para(True)
 
 
 def _cor(widget: QWidget) -> str:

@@ -42,6 +42,7 @@ from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.pagamento_service import PagamentoService
 from gestor_comercial.ui.ponte_do_servidor import PonteDoServidor
 from gestor_comercial.ui.rotulo_identidade import IdentidadeDoTurno
+from gestor_comercial.ui.theme.logo import carregar_logo_scooby
 from gestor_comercial.ui.views.caixa_view import CaixaView
 from gestor_comercial.ui.views.cardapio_view import CardapioView
 from gestor_comercial.ui.views.mesa_detalhe_view import MesaDetalheView
@@ -218,16 +219,37 @@ class MainWindow(QMainWindow):
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(212)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(12, 24, 12, 20)
+        layout.setContentsMargins(12, 20, 12, 20)
         layout.setSpacing(4)
 
-        selo = QLabel("●  GESTOR COMERCIAL")
+        cabecalho_marca = QWidget()
+        cabecalho_marca.setObjectName("sidebarCabecalho")
+        layout_marca = QHBoxLayout(cabecalho_marca)
+        layout_marca.setContentsMargins(4, 0, 4, 0)
+        layout_marca.setSpacing(10)
+
+        pixmap_logo = carregar_logo_scooby(44)
+        if pixmap_logo is not None:
+            logo_label = QLabel()
+            logo_label.setObjectName("sidebarLogo")
+            logo_label.setPixmap(pixmap_logo)
+            logo_label.setFixedSize(44, 44)
+            logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout_marca.addWidget(logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        textos_marca = QVBoxLayout()
+        textos_marca.setContentsMargins(0, 0, 0, 0)
+        textos_marca.setSpacing(1)
+        selo = QLabel("SCOOBY LANCHES")
         selo.setObjectName("sidebarSelo")
-        layout.addWidget(selo)
+        textos_marca.addWidget(selo)
         marca = QLabel("Ponto de Venda")
         marca.setObjectName("sidebarMarca")
-        layout.addWidget(marca)
-        layout.addSpacing(24)
+        textos_marca.addWidget(marca)
+        layout_marca.addLayout(textos_marca, 1)
+
+        layout.addWidget(cabecalho_marca)
+        layout.addSpacing(20)
 
         # Cada destino recarrega a própria página antes de mostrá-la, para
         # nunca exibir dado velho de quando o app ainda estava no login.

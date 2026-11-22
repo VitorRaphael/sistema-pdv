@@ -342,12 +342,13 @@ class CaixaView(QWidget):
 
         # A ordem e o conjunto dos botões saem de `OPERACOES`, e não de uma
         # tupla escrita aqui: movimentação manual nova entra num lugar só e
-        # ganha botão, modal e badge de uma vez.
+        # ganha botão, modal e badge de uma vez. Todos os três compartilham a
+        # mesma variante laranja da marca para harmonizar o cabeçalho.
         self._botoes_movimento_por_tipo: dict[TipoMovimento, QPushButton] = {}
-        _VARIANTE_BOTAO_MOVIMENTO = {TipoMovimento.SANGRIA: "enviar-pedido"}
         for tipo, operacao in OPERACOES.items():
             botao = QPushButton(f"+ {operacao.titulo}")
-            botao.setProperty("variante", _VARIANTE_BOTAO_MOVIMENTO.get(tipo, "pilula-vazia"))
+            botao.setProperty("variante", "pilula-movimento")
+            botao.setCursor(Qt.CursorShape.PointingHandCursor)
             botao.clicked.connect(lambda _checked=False, t=tipo: self._abrir_modal_movimento(t))
             self._botoes_movimento_por_tipo[tipo] = botao
             topo.addWidget(botao)
@@ -356,6 +357,7 @@ class CaixaView(QWidget):
         self._tabela = QTableWidget(0, len(_COLUNAS_MOVIMENTOS))
         self._tabela.setHorizontalHeaderLabels(_COLUNAS_MOVIMENTOS)
         self._tabela.verticalHeader().setVisible(False)
+        self._tabela.verticalHeader().setDefaultSectionSize(40)
         self._tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._tabela.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         # Só a descrição estica: data, badge e valor têm largura conhecida, e
@@ -382,7 +384,7 @@ class CaixaView(QWidget):
     def _montar_card_fechamentos(self) -> QFrame:
         card, layout = _criar_card()
         titulo = QLabel("Últimos fechamentos")
-        titulo.setStyleSheet("font-weight: 600; font-size: 15px;")
+        titulo.setObjectName("caixaCardTitulo")
         layout.addWidget(titulo)
 
         self._layout_fechamentos = QVBoxLayout()
@@ -751,6 +753,7 @@ def _criar_mini_stat(rotulo_texto: str) -> tuple[QFrame, QLabel]:
 
 def _criar_badge_movimento(tipo: TipoMovimento, texto: str) -> QWidget:
     container = QWidget()
+    container.setObjectName("badgeMovimentoContainer")
     layout = QHBoxLayout(container)
     layout.setContentsMargins(4, 0, 4, 0)
 
@@ -758,6 +761,6 @@ def _criar_badge_movimento(tipo: TipoMovimento, texto: str) -> QWidget:
     badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
     badge.setProperty("variante", "badgeMovimento")
     badge.setProperty("tipo", papel_do_movimento(tipo))
-    layout.addWidget(badge)
+    layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
     layout.addStretch()
     return container
