@@ -1,28 +1,62 @@
+import atexit
 import contextlib
 from datetime import datetime
 from decimal import Decimal
+import os
+from pathlib import Path
+import shutil
+import tempfile
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-import gestor_comercial.domain  # noqa: F401 - importar o pacote já registra os mappers
-from gestor_comercial.domain.caixa import Caixa
-from gestor_comercial.domain.categoria import Categoria
-from gestor_comercial.domain.enums import PerfilUsuario
-from gestor_comercial.domain.impressora import Impressora
-from gestor_comercial.domain.mesa import Mesa
-from gestor_comercial.domain.produto import Produto
-from gestor_comercial.hardware.impressora_escpos import BlocoTexto, ErroDeImpressao
-from gestor_comercial.repository.base import Base
-from gestor_comercial.repository.unit_of_work import UnitOfWork
-from gestor_comercial.services.auth_service import AuthService
-from gestor_comercial.services.funcionario_service import FuncionarioService
-from gestor_comercial.services.loja_config_service import (
+PASTA_TEMPORARIA_SESSAO = Path(tempfile.mkdtemp(prefix="gestor_comercial_pytest_"))
+BANCO_TEMPORARIO_SESSAO = PASTA_TEMPORARIA_SESSAO / "gestor_comercial_teste.db"
+os.environ["GESTOR_COMERCIAL_DB"] = str(BANCO_TEMPORARIO_SESSAO)
+atexit.register(shutil.rmtree, PASTA_TEMPORARIA_SESSAO, True)
+
+PASTAS_PROIBIDAS_NOS_TESTES = (
+    Path.home() / ".gestor_comercial",
+    Path.home() / ".gestor_comercial_teste",
+    Path.home() / ".gestor_comercial_apresentacao_teste",
+)
+
+
+def garantir_banco_de_teste_seguro(caminho: Path) -> None:
+    """Aborta a suíte se `DB_PATH` apontar para qualquer pasta real/teste da loja."""
+    resolvido = caminho.expanduser().resolve()
+    for proibida in PASTAS_PROIBIDAS_NOS_TESTES:
+        proibida_resolvida = proibida.expanduser().resolve()
+        if resolvido == proibida_resolvida or resolvido.is_relative_to(proibida_resolvida):
+            raise RuntimeError(
+                f"Trava de segurança: a suíte de testes apontou para pasta protegida ({resolvido})."
+            )
+
+
+import gestor_comercial.domain  # noqa: E402,F401 - importar o pacote já registra os mappers
+from gestor_comercial.domain.caixa import Caixa  # noqa: E402
+from gestor_comercial.domain.categoria import Categoria  # noqa: E402
+from gestor_comercial.domain.enums import PerfilUsuario  # noqa: E402
+from gestor_comercial.domain.impressora import Impressora  # noqa: E402
+from gestor_comercial.domain.mesa import Mesa  # noqa: E402
+from gestor_comercial.domain.produto import Produto  # noqa: E402
+from gestor_comercial.hardware.impressora_escpos import BlocoTexto, ErroDeImpressao  # noqa: E402
+from gestor_comercial.repository.base import DB_PATH, Base  # noqa: E402
+from gestor_comercial.repository.unit_of_work import UnitOfWork  # noqa: E402
+from gestor_comercial.services.auth_service import AuthService  # noqa: E402
+from gestor_comercial.services.funcionario_service import FuncionarioService  # noqa: E402
+from gestor_comercial.services.loja_config_service import (  # noqa: E402
     SENHA_LOGIN_PADRAO,
     SENHA_MASTER_PADRAO,
     SENHA_OPERACIONAL_PADRAO,
 )
+
+garantir_banco_de_teste_seguro(DB_PATH)
+
+
+def pytest_sessionstart(session):
+    garantir_banco_de_teste_seguro(DB_PATH)
 
 # Sem PIN pessoal por Usuario (§3.13, cascata unificada): não existe mais "o
 # PIN da Maria" — só os 3 segredos da loja. Estas constantes continuam

@@ -161,3 +161,44 @@ def test_nenhum_modulo_monta_a_pasta_de_dados_por_conta_propria():
         )
     ]
     assert reincidentes == []
+
+
+def test_unit_of_work_sem_fabrica_abre_o_banco_temporario_da_sessao_e_nao_o_real():
+    """Trava global da suíte (B1 / A4-S4): `UnitOfWork()` sem argumentos abre o
+    banco temporário criado pela sessão do pytest, nunca os bancos da loja."""
+    import tests.conftest as conftest_raiz
+    from gestor_comercial.repository import base
+    from gestor_comercial.repository.unit_of_work import UnitOfWork
+
+    pasta_sessao = getattr(conftest_raiz, "PASTA_TEMPORARIA_SESSAO", None)
+    assert pasta_sessao is not None, "conftest.py precisa isolar GESTOR_COMERCIAL_DB numa pasta temporária da sessão"
+
+    with UnitOfWork() as uow:
+        caminho_engine = Path(uow.session.get_bind().url.database).resolve()
+
+    assert caminho_engine == base.DB_PATH.resolve()
+    assert caminho_engine.is_relative_to(pasta_sessao.resolve())
+    for nome_proibido in (
+        ".gestor_comercial",
+        ".gestor_comercial_teste",
+        ".gestor_comercial_apresentacao_teste",
+    ):
+        pasta_proibida = (Path.home() / nome_proibido).resolve()
+        assert not caminho_engine.is_relative_to(pasta_proibida)
+
+
+@pytest.mark.parametrize(
+    "pasta_proibida",
+    [
+        ".gestor_comercial",
+        ".gestor_comercial_teste",
+        ".gestor_comercial_apresentacao_teste",
+    ],
+)
+def test_trava_da_suite_bloqueia_pastas_de_banco_da_loja(pasta_proibida):
+    import tests.conftest as conftest_raiz
+
+    caminho_proibido = Path.home() / pasta_proibida / "gestor_comercial.db"
+    with pytest.raises(RuntimeError, match="pasta protegida"):
+        conftest_raiz.garantir_banco_de_teste_seguro(caminho_proibido)
+
