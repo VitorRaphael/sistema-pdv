@@ -135,6 +135,50 @@ Gera `packaging\output\GestorComercial-Setup.exe` (atalho no Menu Iniciar e na
 
 ---
 
+## Liberar o celular e o totem no firewall do Windows (só rede privada)
+
+O PDV abre o servidor da rede local na porta **8000** (ou na primeira livre até
+**8010**), em todas as placas (`0.0.0.0`). O Firewall do Windows Defender
+bloqueia entrada por padrão: sem liberar, o PDV vende normalmente, mas o QR
+aparece e o celular do atendente e o tablet do totem dizem que não acham o
+caixa. Libere **só no perfil Privado**: no Público (Wi-Fi de rua, celular
+roteando) a API do caixa ficaria aberta para quem estiver na mesma rede.
+
+1. **A Wi-Fi do food truck tem que estar como rede Privada.** Configurações →
+   Rede e Internet → Wi-Fi → (nome da rede) → *Tipo de perfil de rede*:
+   **Privada**. Regra de rede privada não vale numa rede marcada como Pública.
+   No PowerShell: `Get-NetConnectionProfile` mostra `NetworkCategory`; para
+   trocar, como administrador,
+   `Set-NetConnectionProfile -InterfaceAlias "Wi-Fi" -NetworkCategory Private`.
+2. **Na primeira abertura do `.exe`** o Windows pergunta sobre o firewall
+   ("O Firewall do Windows Defender bloqueou alguns recursos deste
+   aplicativo"): marque **só Redes privadas** e clique em *Permitir acesso*.
+   Essa liberação é pelo caminho do `.exe`: mover a pasta (do pendrive para
+   `C:\GestorComercial\`, por exemplo) faz o Windows perguntar de novo.
+3. **Se a pergunta foi fechada sem permitir, ou para não depender do caminho do
+   `.exe`**, crie a regra pelas portas. PowerShell como administrador:
+
+   ```
+   New-NetFirewallRule -DisplayName "Projeto Turing - celular (8000-8010)" -Direction Inbound -Protocol TCP -LocalPort 8000-8010 -Action Allow -Profile Private
+   ```
+
+   O mesmo pelo Prompt de Comando (administrador):
+
+   ```
+   netsh advfirewall firewall add rule name="Projeto Turing - celular (8000-8010)" dir=in action=allow protocol=TCP localport=8000-8010 profile=private
+   ```
+
+   Para conferir: `Get-NetFirewallRule -DisplayName "Projeto Turing*" | Get-NetFirewallPortFilter`.
+   Para desfazer: `Remove-NetFirewallRule -DisplayName "Projeto Turing - celular (8000-8010)"`.
+4. **Prova, do próprio celular, na Wi-Fi da loja:** abra no navegador o
+   endereço que aparece embaixo do QR (Configurações → Atendimento pelo
+   Celular) seguido de `/api/v1/saude`, por exemplo
+   `http://192.168.0.12:8000/api/v1/saude`. Tem que aparecer um texto com
+   `versao_contrato` e o nome da loja. Se não carrega, é firewall ou rede; se o
+   endereço embaixo do QR é `127.0.0.1`, a máquina não está em rede nenhuma.
+
+---
+
 ## Refazer do zero na máquina do pai
 
 Feche o programa e apague (ou renomeie) `%APPDATA%\GestorComercial_V2\`. Na
