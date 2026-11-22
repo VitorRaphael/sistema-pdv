@@ -1,7 +1,6 @@
 from datetime import datetime
-from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from gestor_comercial.domain.enums import StatusComanda
@@ -20,12 +19,6 @@ class Comanda(Base):
     # Marca a transição ABERTA -> EM_CONFERENCIA (pré-conta emitida, itens
     # travados). `fechada_em` continua sendo só o instante da quitação final.
     em_conferencia_em: Mapped[datetime | None] = mapped_column(DateTime)
-    # A taxa de serviço (§9.23) e a comissão do garçom que saía dela (§9.25)
-    # foram REMOVIDAS do sistema em 2026-09-21 (§9.26): a conta da mesa é a soma
-    # dos itens, e nada mais. As colunas `taxa_servico_percentual`,
-    # `valor_taxa_servico`, `comissao_paga` e `comissao_paga_em` saíram do banco
-    # pela migração `c5d9e17a24b8`.
-    valor_desconto: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"), nullable=False)
     fechada_em: Mapped[datetime | None] = mapped_column(DateTime)
     cancelada_em: Mapped[datetime | None] = mapped_column(DateTime)
     motivo_cancelamento: Mapped[str | None] = mapped_column(String(500))

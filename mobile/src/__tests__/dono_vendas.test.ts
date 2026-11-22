@@ -89,6 +89,18 @@ describe('lerVenda', () => {
     expect(localDaVenda({ mesa: 12 })).toBe('Mesa 12');
     expect(localDaVenda({ mesa: null })).toBe('Balcão');
   });
+
+  it('funciona com documentos antigos (com valor_desconto) e novos (sem valor_desconto)', () => {
+    const antiga = lerVenda('venda-antiga', venda({ valor_desconto: '5.00', valor_total: '33.00' }));
+    expect(antiga?.valorDesconto).toBe('5.00');
+    expect(antiga?.valorTotal).toBe('33.00');
+
+    const semCampo = venda();
+    delete (semCampo as Record<string, unknown>).valor_desconto;
+    const nova = lerVenda('venda-nova', semCampo);
+    expect(nova?.valorDesconto).toBeNull();
+    expect(nova?.valorTotal).toBe('38.00');
+  });
 });
 
 describe('diaSeguinte', () => {

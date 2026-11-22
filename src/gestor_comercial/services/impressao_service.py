@@ -978,7 +978,7 @@ class ImpressaoService:
         pagamentos, o troco e o que ficou a receber.
         """
         largura, escala, corpo, destaque = _tamanhos_do_cupom(impressora)
-        total = self._comandas.calcular_total(comanda.id)
+        total = self._comandas.calcular_total_a_pagar(comanda.id)
         pagos_por_forma, troco, total_pago = self._pagamentos_da_comanda(comanda.id)
 
         documento = recibo.cabecalho(
@@ -1073,12 +1073,6 @@ class ImpressaoService:
         )
         documento.extend(recibo.tabela_de_itens(self._itens_do_recibo(itens), largura))
         documento.append(BlocoTexto(cupom.linha_de_valor("Subtotal", subtotal, largura)))
-        if comanda.valor_desconto:
-            documento.append(
-                BlocoTexto(
-                    cupom.linha_de_valor("Desconto", -dinheiro(comanda.valor_desconto), largura)
-                )
-            )
         documento.extend(
             recibo.total_em_destaque(
                 "TOTAL A PAGAR", total_a_pagar, largura, escala, preenchimento="."

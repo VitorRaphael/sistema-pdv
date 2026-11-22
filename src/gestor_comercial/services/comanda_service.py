@@ -421,27 +421,18 @@ class ComandaService:
         )
 
     def calcular_total(self, comanda_id: int) -> Decimal:
-        """Soma dos itens não cancelados, pelo preço congelado no lançamento.
-
-        Não inclui o desconto — isso é `calcular_total_a_pagar`.
-        """
+        """Soma dos itens não cancelados, pelo preço congelado no lançamento."""
         self.buscar(comanda_id)
         return self._calcular_subtotal(comanda_id)
 
     def calcular_total_a_pagar(self, comanda_id: int) -> Decimal:
-        """Subtotal dos itens, com o desconto subtraído.
+        """Subtotal dos itens não cancelados.
 
-        **Nenhum acréscimo entra aqui.** Até o §9.26 a taxa de serviço era
-        somada neste ponto; ela foi removida do sistema, e o que o cliente paga
-        é o que ele consumiu. Antes da conferência (`valor_desconto` ainda zero,
-        o padrão da comanda aberta) é igual a `calcular_total` — a conta só
-        passa a ter desconto a partir de `fechar_para_conferencia`.
+        **Nenhum acréscimo ou desconto entra aqui.** O que o cliente paga é o
+        que ele consumiu, igual a `calcular_total`.
         """
-        comanda = self.buscar(comanda_id)
-        subtotal = self._calcular_subtotal(comanda_id)
-        desconto = dinheiro(comanda.valor_desconto or ZERO)
-        # Nunca negativo: um desconto maior que a conta não pode virar crédito.
-        return dinheiro(max(subtotal - desconto, ZERO))
+        self.buscar(comanda_id)
+        return self._calcular_subtotal(comanda_id)
 
     def _calcular_subtotal(self, comanda_id: int) -> Decimal:
         total = ZERO
@@ -768,9 +759,8 @@ class ComandaService:
     def fechar_para_conferencia(
         self,
         comanda_id: int,
-        desconto: Decimal | None = None,
     ) -> Comanda:
-        """ABERTA -> EM_CONFERENCIA: trava novos itens e congela o desconto.
+        """ABERTA -> EM_CONFERENCIA: trava novos itens.
 
         A partir daqui `lancar_item`/`remover_item`/`cancelar_item` recusam a
         comanda (mesmo caminho de `_exigir_aberta` que já barra FECHADA e
@@ -789,7 +779,6 @@ class ComandaService:
                 f"A comanda {comanda_id} {situacao} e não pode ser enviada para conferência."
             )
 
-        comanda.valor_desconto = self._validar_desconto(desconto, comanda_id)
         comanda.status = StatusComanda.EM_CONFERENCIA
         comanda.em_conferencia_em = datetime.now()
         self.uow.comandas.salvar(comanda)
@@ -801,8 +790,7 @@ class ComandaService:
 
         Exige gerente pelo mesmo motivo de `cancelar_item`: destravar uma
         comanda que já teve a pré-conta emitida ao cliente é uma decisão que
-        não pode ficar na mão de qualquer atendente. O desconto volta a zero —
-        se a conta for fechada de novo, ele é decidido outra vez.
+        não pode ficar na mão de qualquer atendente.
         """
         comanda = self.buscar(comanda_id)
         if comanda.status is not StatusComanda.EM_CONFERENCIA:
@@ -814,7 +802,6 @@ class ComandaService:
 
         comanda.status = StatusComanda.ABERTA
         comanda.em_conferencia_em = None
-        comanda.valor_desconto = ZERO
         self.uow.comandas.salvar(comanda)
         self.uow.commit()
         return comanda
@@ -875,16 +862,6 @@ class ComandaService:
         for pagamento in self.uow.pagamentos.listar_por_comanda(comanda_id):
             pago += dinheiro(pagamento.valor)
         return dinheiro(max(total - dinheiro(pago), ZERO))
-
-    def _validar_desconto(self, desconto: Decimal | None, comanda_id: int) -> Decimal:
-        if desconto is None:
-            return ZERO
-        valor = dinheiro(desconto)
-        if valor < ZERO:
-            raise RegraDeNegocioError("O desconto não pode ser negativo.")
-        if valor > self._calcular_subtotal(comanda_id):
-            raise RegraDeNegocioError("O desconto não pode ser maior que o total da conta.")
-        return valor
 
     def cancelar(self, comanda_id: int, motivo: str, pin_gerente: str) -> Comanda:
         return self._cancelar(

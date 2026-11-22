@@ -43,7 +43,7 @@ def _venda(total, fechada_em, itens, status="FECHADA", atendente="Ana", pagament
     return {
         "status": status, "fechada_em": fechada_em,
         "cancelada_em": fechada_em if status == "CANCELADA" else None,
-        "valor_bruto": total, "valor_desconto": "0.00", "valor_total": total,
+        "valor_bruto": total, "valor_total": total,
         "atendente": atendente, "operador": "Caixa", "itens": itens,
         "pagamentos": pagamentos or [{"forma": "PIX", "valor": total}],
     }
@@ -135,7 +135,8 @@ def test_hora_atendente_e_ranking_de_produto():
 
 def test_todo_dinheiro_sai_como_texto():
     m = montar_metricas_do_dia(DIA, [_venda("1.00", "2026-10-30T10:00:00", [_item("A", 1, "1.00", "0.5")])], [], GERADO)
-    for chave in ("faturamento", "valor_bruto", "valor_desconto", "ticket_medio", "lucro_itens"):
+    assert "valor_desconto" not in m
+    for chave in ("faturamento", "valor_bruto", "ticket_medio", "lucro_itens"):
         assert isinstance(m[chave], str)
 
 

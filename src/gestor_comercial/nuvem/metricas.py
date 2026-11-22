@@ -204,7 +204,6 @@ def montar_metricas_do_periodo(
     ]
 
     bruto = sum((_dec(v["valor_bruto"]) for v in fechadas), ZERO)
-    desconto = sum((_dec(v["valor_desconto"]) for v in fechadas), ZERO)
     faturamento = sum((_dec(v["valor_total"]) for v in fechadas), ZERO)
     valor_cancelado = sum((_dec(v["valor_total"]) for v in canceladas), ZERO)
 
@@ -274,7 +273,6 @@ def montar_metricas_do_periodo(
         "mesas_atendidas": mesas,
         "faturamento": reais(faturamento),
         "valor_bruto": reais(bruto),
-        "valor_desconto": reais(desconto),
         # Sem venda não há ticket: None é "não se aplica", e 0,00 seria um ticket
         # que nunca existiu.
         "ticket_medio": reais(faturamento / n) if n else None,

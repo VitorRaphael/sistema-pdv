@@ -117,7 +117,6 @@ def _turno(uow, gerente, produto, dia: int, comandas_no_turno: int, mesa=None) -
                 usuario_id=gerente.id,
                 atendente_id=None,
                 caixa_id=caixa.id,
-                valor_desconto=Decimal("0"),
             )
         )
         uow.itens.salvar(
@@ -275,7 +274,6 @@ def test_grade_de_mesas_nao_cresce_com_o_historico_da_mesa(uow, comandas, gerent
             mesa_id=mesa.id,
             usuario_id=gerente.id,
             caixa_id=caixa.id,
-            valor_desconto=Decimal("0"),
         )
     )
     uow.commit()
@@ -308,7 +306,6 @@ def test_grade_de_mesas_acha_a_comanda_em_uso_de_cada_mesa(uow, comandas, gerent
                 mesa_id=mesa.id,
                 usuario_id=gerente.id,
                 caixa_id=caixa_aberto.id,
-                valor_desconto=Decimal("0"),
             )
         )
     # Comanda de balcão (sem mesa) e comanda já fechada não entram na grade.
@@ -319,7 +316,6 @@ def test_grade_de_mesas_acha_a_comanda_em_uso_de_cada_mesa(uow, comandas, gerent
             mesa_id=None,
             usuario_id=gerente.id,
             caixa_id=caixa_aberto.id,
-            valor_desconto=Decimal("0"),
         )
     )
     uow.commit()

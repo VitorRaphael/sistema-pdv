@@ -465,19 +465,22 @@ def test_fechar_para_conferencia_nao_acrescenta_nada_ao_subtotal(comandas, coman
     assert comandas.calcular_total_a_pagar(comanda.id) == Decimal("30.00")
 
 
-def test_fechar_para_conferencia_aplica_desconto(comandas, comanda, produto):
+def test_fechar_para_conferencia_nao_aceita_desconto_e_comanda_nao_tem_valor_desconto(
+    comandas, comanda, produto
+):
+    """B3: o desconto da comanda foi removido do service e do modelo."""
+    import inspect
+    from gestor_comercial.repository.base import Base
+
+    assert "desconto" not in inspect.signature(comandas.fechar_para_conferencia).parameters
+    assert not hasattr(comandas, "_validar_desconto")
+    assert "valor_desconto" not in Base.metadata.tables["comandas"].columns
+
     comandas.lancar_item(comanda.id, produto.id, 1)  # R$ 10,00
+    comandas.fechar_para_conferencia(comanda.id)
 
-    comandas.fechar_para_conferencia(comanda.id, desconto=Decimal("3.00"))
-
-    assert comandas.calcular_total_a_pagar(comanda.id) == Decimal("7.00")
-
-
-def test_fechar_para_conferencia_desconto_maior_que_a_conta_e_bloqueado(comandas, comanda, produto):
-    comandas.lancar_item(comanda.id, produto.id, 1)  # R$ 10,00
-
-    with pytest.raises(RegraDeNegocioError):
-        comandas.fechar_para_conferencia(comanda.id, desconto=Decimal("50.00"))
+    assert comandas.calcular_total(comanda.id) == Decimal("10.00")
+    assert comandas.calcular_total_a_pagar(comanda.id) == Decimal("10.00")
 
 
 def test_fechar_para_conferencia_de_comanda_ja_em_conferencia(comandas, comanda, produto):
@@ -512,13 +515,12 @@ def test_fechar_para_conferencia_de_comanda_inexistente(comandas, gerente):
 
 def test_reabrir_devolve_para_aberta_e_libera_itens(comandas, comanda, produto):
     comandas.lancar_item(comanda.id, produto.id, 1)
-    comandas.fechar_para_conferencia(comanda.id, desconto=Decimal("2.00"))
+    comandas.fechar_para_conferencia(comanda.id)
 
     reaberta = comandas.reabrir(comanda.id, PIN_GERENTE)
 
     assert reaberta.status is StatusComanda.ABERTA
     assert reaberta.em_conferencia_em is None
-    assert reaberta.valor_desconto == Decimal("0.00")
     # Item continua liberado de novo.
     comandas.lancar_item(comanda.id, produto.id, 1)
 

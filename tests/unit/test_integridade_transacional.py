@@ -133,8 +133,8 @@ def test_chave_estrangeira_e_aplicada_pelo_banco(uow):
     with pytest.raises(IntegrityError) as capturado:
         uow.session.execute(
             text(
-                "INSERT INTO comandas (status, aberta_em, valor_desconto, usuario_id, caixa_id) "
-                "VALUES ('ABERTA', '2026-09-06 10:00:00', 0, 9999, 9999)"
+                "INSERT INTO comandas (status, aberta_em, usuario_id, caixa_id) "
+                "VALUES ('ABERTA', '2026-09-06 10:00:00', 9999, 9999)"
             )
         )
         uow.session.flush()

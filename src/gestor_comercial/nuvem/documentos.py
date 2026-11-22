@@ -74,16 +74,15 @@ def id_do_documento(tipo: str, entidade_id: int) -> str:
 def documento_da_venda(comanda: Comanda) -> dict:
     """A venda fechada, inteira, do jeito que o dashboard vai ler.
 
-    Os totais são recalculados aqui a partir dos itens não cancelados e do
-    desconto, e não lidos de um campo: a `Comanda` não guarda total gravado —
-    a conta da mesa é a soma dos itens, e nada mais (§9.26 da V1).
+    Os totais são recalculados aqui a partir dos itens não cancelados, e não
+    lidos de um campo: a `Comanda` não guarda total gravado — a conta da mesa é
+    a soma dos itens, e nada mais (§9.26 da V1).
     """
     itens = [_linha_do_item(item) for item in comanda.itens]
     bruto = sum(
         (dinheiro(item.preco_unit_congelado) * item.quantidade for item in comanda.itens if not item.cancelado),
         Decimal("0"),
     )
-    desconto = dinheiro(comanda.valor_desconto or 0)
 
     return {
         "tipo": TipoDeEnvio.VENDA,
@@ -98,8 +97,7 @@ def documento_da_venda(comanda: Comanda) -> dict:
         "cancelada_em": instante(comanda.cancelada_em),
         "motivo_cancelamento": comanda.motivo_cancelamento,
         "valor_bruto": reais(bruto),
-        "valor_desconto": reais(desconto),
-        "valor_total": reais(bruto - desconto),
+        "valor_total": reais(bruto),
         "itens": itens,
         "pagamentos": [_linha_do_pagamento(p) for p in comanda.pagamentos],
     }

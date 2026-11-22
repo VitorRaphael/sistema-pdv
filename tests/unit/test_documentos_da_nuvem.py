@@ -94,17 +94,18 @@ def test_o_item_cancelado_entra_marcado_e_fora_do_total(
     assert documento["valor_total"] == "10.00"
 
 
-def test_o_desconto_sai_do_total(uow, comandas, mesa, produto, gerente, caixa_aberto):
+def test_documento_da_venda_nao_publica_valor_desconto(
+    uow, comandas, mesa, produto, gerente, caixa_aberto
+):
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, produto.id, quantidade=5)
-    comanda.valor_desconto = Decimal("7.50")
     uow.commit()
 
     documento = documento_da_venda(comanda)
 
     assert documento["valor_bruto"] == "50.00"
-    assert documento["valor_desconto"] == "7.50"
-    assert documento["valor_total"] == "42.50"
+    assert "valor_desconto" not in documento
+    assert documento["valor_total"] == "50.00"
 
 
 def test_o_pagamento_sobe_com_a_forma_e_o_troco(
