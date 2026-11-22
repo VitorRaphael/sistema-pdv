@@ -132,6 +132,22 @@ class _CartaoMesa(QFrame):
         super().mousePressEvent(event)
 
 
+class _LinhaClicavel(QWidget):
+    """Linha da lista "COMANDAS ATIVAS" que abre a comanda com um clique."""
+
+    clicado = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    @nao_deixa_escapar()
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (override Qt)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicado.emit()
+        super().mousePressEvent(event)
+
+
 class _BarraProgresso(QWidget):
     """Barra de ocupação fina: trilho + preenchimento proporcional, ambos
     `QFrame` coloridos via QSS -- mais simples que estilizar um `QProgressBar`
@@ -495,8 +511,9 @@ class MesasView(QWidget):
         return linha
 
     def _montar_linha_comanda(self, resumo: _ResumoMesa) -> QWidget:
-        linha = QWidget()
+        linha = _LinhaClicavel()
         linha.setObjectName("comandaAtivaLinha")
+        linha.clicado.connect(lambda m=resumo.mesa: self._abrir_mesa(m))
         layout = QHBoxLayout(linha)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
