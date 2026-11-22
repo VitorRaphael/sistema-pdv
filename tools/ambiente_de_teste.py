@@ -303,12 +303,7 @@ def _popular(dias: int, semente: int, a_frente: int = 0) -> None:
                 return
             if consumidor is None and len(itens) > 1 and rng.random() < 0.05:  # item cancelado
                 comandas.cancelar_item(itens[-1].id, "Pedido errado", PIN)
-            desconto = (
-                Decimal("2.00")
-                if consumidor is None and rng.random() < 0.05 and comandas.calcular_total(comanda.id) >= Decimal("10")
-                else None
-            )  # conta pequena não leva desconto: o cardápio real tem item de R$ 1
-            comandas.fechar_para_conferencia(comanda.id, desconto)
+            comandas.fechar_para_conferencia(comanda.id)
             pagar(comanda, consumidor)
             datar(comanda, abertura, fechamento)
 

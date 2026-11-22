@@ -21,8 +21,8 @@ novo, sem estado para reparar.
 
 * `faturamento` — soma de `valor_total` das vendas FECHADAS no dia (a data é a
   de `fechada_em`). Cancelada não entra; só é contada em `vendas_canceladas`.
-* `lucro_itens` — soma do `lucro_total` das linhas que TÊM custo conhecido,
-  antes do desconto da comanda. `itens_sem_custo` diz quantas unidades ficaram
+* `lucro_itens` — soma do `lucro_total` das linhas que TÊM custo conhecido.
+  `itens_sem_custo` diz quantas unidades ficaram
   de fora: lucro sobre um subconjunto precisa dizer qual, senão parece o todo.
 * `pagamentos` — soma de `valor` por forma. O `valor` gravado já é o que entrou
   na conta (o troco fica de fora), então dinheiro aqui não infla.

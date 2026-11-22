@@ -1,4 +1,4 @@
-from sqlalchemy import exists, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from gestor_comercial.domain.categoria import Categoria
@@ -57,9 +57,6 @@ class ProdutoRepository(Repository[Produto]):
         stmt = select(Produto).where(Produto.ativo.is_(True)).order_by(Produto.nome)
         return list(self.session.scalars(stmt))
 
-    def existe_com_categoria(self, categoria_id: int) -> bool:
-        return bool(self.session.scalar(select(exists().where(Produto.categoria_id == categoria_id))))
-
     def listar_ativos_de_categoria_ativa(self) -> list[Produto]:
         """Produtos que o atendente pode vender (ver `_vendavel`).
 
@@ -103,13 +100,6 @@ class ProdutoRepository(Repository[Produto]):
             .order_by(Produto.nome)
         )
         return list(self.session.scalars(stmt))
-
-    def existe_com_subcategoria(self, subcategoria_id: int) -> bool:
-        return bool(
-            self.session.scalar(
-                select(exists().where(Produto.subcategoria_id == subcategoria_id))
-            )
-        )
 
     def listar_da_categoria(self, categoria_id: int) -> list[Produto]:
         """Os produtos de uma categoria — quem a exclusão em cascata vai pegar.

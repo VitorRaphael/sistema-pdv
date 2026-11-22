@@ -122,7 +122,7 @@ ATENDENTE_PADRAO = "Caixa"
 
 # O título do cupom do cliente (§9.32), centralizado abaixo do tipo. Vale para
 # o recibo e para a pré-conta: os dois relatam o MESMO consumo, e o que os
-# separa (pagamentos x subtotal/desconto) já está no miolo e no rodapé.
+# separa (pagamentos x subtotal) já está no miolo e no rodapé.
 TITULO_RELATORIO_DE_CONSUMO = "RELATÓRIO DE CONSUMO"
 
 ROTULO_FORMA_PAGAMENTO = {
@@ -1052,7 +1052,7 @@ class ImpressaoService:
         impressora: Impressora,
         agora: datetime,
     ) -> Documento:
-        """Extrato de conferência: itens, subtotal, desconto e total a pagar.
+        """Extrato de conferência: itens, subtotal e total a pagar.
 
         Sem seção de pagamento — a conta ainda não foi quitada. O rodapé
         avisa explicitamente que isto não substitui o recibo/pagamento, para
