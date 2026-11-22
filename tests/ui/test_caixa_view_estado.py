@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from PySide6.QtWidgets import QHeaderView
+from PySide6.QtWidgets import QHeaderView, QProgressBar
 
 from gestor_comercial.domain.enums import TipoMovimento
 from gestor_comercial.ui.views.caixa_view import CaixaView
@@ -18,7 +18,7 @@ from gestor_comercial.ui.views.caixa_view import CaixaView
 def _textos_do_resumo(tela: CaixaView) -> list[str]:
     return (
         [tela._label_saldo.text(), tela._label_recebido.text()]
-        + [valor.text() for valor, _barra in tela._barras_forma.values()]
+        + [valor.text() for valor in tela._valores_forma.values()]
         + [label.text() for label in tela._labels_ajuste.values()]
     )
 
@@ -38,7 +38,6 @@ def test_fechar_o_caixa_zera_metricas_e_esvazia_tabelas(
 
     assert set(_textos_do_resumo(tela)) == {"R$ 0,00"}
     assert tela._label_comandas.text() == "0"
-    assert all(barra.value() == 0 for _valor, barra in tela._barras_forma.values())
     assert tela._tabela.rowCount() == 0
     assert tela._secao_cancelamentos._tabela_detalhado.rowCount() == 0
     assert not tela._botao_abrir.isHidden()
@@ -83,8 +82,14 @@ def test_turno_aberto_mostra_so_o_fundo_de_troco_e_mascara_recebimentos(
 
     assert tela._label_saldo.text() == "R$ 100,00"
     assert tela._label_recebido.text() == "R$ ***"
-    assert {valor.text() for valor, _barra in tela._barras_forma.values()} == {"R$ ***"}
-    assert all(barra.isHidden() for _valor, barra in tela._barras_forma.values())
+    assert {valor.text() for valor in tela._valores_forma.values()} == {"R$ ***"}
+
+
+def test_card_de_recebimentos_nao_tem_barras_de_progresso(qapp, caixas_service, impressao):
+    """A1-02: as barras eram criadas ocultas e nunca mostradas."""
+    tela = CaixaView(caixas_service, impressao)
+
+    assert tela.findChildren(QProgressBar) == []
 
 
 def test_imprimir_fechamento_fica_desabilitado_com_o_caixa_aberto(
