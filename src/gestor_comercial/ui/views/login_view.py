@@ -7,6 +7,8 @@ funcionam junto com o clique nos botões do numpad.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
@@ -34,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gestor_comercial.core.caminhos import pasta_de_dados
 from gestor_comercial.core.resilience import nao_deixa_escapar
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.services.auth_service import AuthService, PIN_MAX_DIGITOS
@@ -57,6 +60,22 @@ from gestor_comercial.ui.widgets.painel_pontilhado import PainelPontilhado
 # QSS genérico do app -- mas troca de tema aqui também empurra pro
 # `ThemeController`, pra sidebar/shell entrarem já no tema certo depois do
 # login.
+
+SELO_DA_MARCA = "●  SCOOBY LANCHES  ·  PDV FOOD TRUCK"
+MARCA_DE_TESTE = "   -TESTE-"
+
+
+def texto_do_selo(pasta: Path | None = None) -> str:
+    """O selo do topo do login, com `-TESTE-` quando o PDV roda num banco de teste.
+
+    Existe para o Vitor saber, olhando a tela, qual PDV abriu. A regra é a mesma
+    trava de `tools/ambiente_de_teste.py`: pasta de dados terminada em `_teste`
+    (`~/.gestor_comercial_apresentacao_teste` é o "PVD teste"). A máquina do pai
+    (`%APPDATA%\\GestorComercial_V2`, ou a pasta do `.exe` no portátil) e a pasta de
+    desenvolvimento nunca terminam assim, então lá o selo segue sem a marca.
+    """
+    pasta = pasta if pasta is not None else pasta_de_dados()
+    return SELO_DA_MARCA + (MARCA_DE_TESTE if pasta.name.endswith("_teste") else "")
 
 
 def _interpolar_cor(a: QColor, b: QColor, fator: float) -> QColor:
@@ -372,7 +391,7 @@ class LoginView(QWidget):
         layout.setContentsMargins(48, 32, 48, 28)
         layout.setSpacing(0)
 
-        selo = QLabel("●  SCOOBY LANCHES  ·  PDV FOOD TRUCK")
+        selo = QLabel(texto_do_selo())
         selo.setObjectName("loginMarcaSelo")
         layout.addWidget(selo, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addStretch(1)
