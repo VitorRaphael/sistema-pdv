@@ -191,6 +191,18 @@ que **cancela** algo (item ou pedido) — rota que ainda não existe aqui e entr
 neste documento antes de entrar no código. Quem lançou vem do `funcionario_id`,
 que o app escolhe numa lista e o Núcleo grava por `definir_atendente`.
 
+**Atendente que saiu da equipe (2026-11-22, B2.2).** `funcionario_id` de
+funcionário **desativado** ou **excluído** no PDV → **409**
+`AtendenteIndisponivelError`, com a mensagem do Núcleo ("O funcionário Ana está
+desativado e não pode ser vinculado." ou "Funcionário não encontrado (código
+7)."), e **nada é gravado** — nem item, nem comanda nova na mesa, nem troca do
+atendente da conta que já estava aberta (o mesmo tudo ou nada dos itens). O
+código é próprio para o app separar esta recusa das outras 409 ("sem caixa
+aberto", "comanda fechada") sem ler português. Antes desta data o mesmo caso
+saía como `RegraDeNegocioError` (desativado) ou **404**
+`RecursoNaoEncontradoError` (excluído); nenhum app mandava `funcionario_id`,
+então ninguém dependia disso.
+
 Resposta **201**:
 
 ```json
@@ -405,7 +417,7 @@ exceção — para o app decidir comportamento sem ler português.
 | 401 | token ausente/inválido (e, nas rotas de cancelamento, senha inválida) |
 | 403 | acesso negado (token válido, mas papel sem permissão para a rota) |
 | 404 | mesa, comanda ou produto inexistente |
-| 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada) |
+| 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada; atendente desativado ou excluído no pedido = `AtendenteIndisponivelError`) |
 | 422 | corpo malformado |
 | 429 | muitas tentativas de senha errada seguidas (`MUITAS_TENTATIVAS`, bloqueio de 5 minutos) |
 | 500 | erro inesperado (o detalhe fica no `gestor.log`, nunca no corpo) |

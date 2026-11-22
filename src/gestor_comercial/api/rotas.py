@@ -34,6 +34,7 @@ from gestor_comercial.services.comanda_service import ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
 from gestor_comercial.services.exceptions import (
     AcessoNegadoError,
+    AtendenteIndisponivelError,
     NaoAutorizadoError,
     RecursoNaoEncontradoError,
     RegraDeNegocioError,
@@ -213,7 +214,16 @@ def lancar_pedido(
     try:
         comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
         if pedido.funcionario_id is not None:
-            contexto.comandas.definir_atendente(comanda.id, pedido.funcionario_id, confirmar=False)
+            try:
+                contexto.comandas.definir_atendente(
+                    comanda.id, pedido.funcionario_id, confirmar=False
+                )
+            except (RecursoNaoEncontradoError, RegraDeNegocioError) as recusa:
+                # A regra (existe e está ativo) continua no service, com a
+                # frase dele; aqui só ganha o código do contrato, para o app
+                # voltar à escolha de quem atende. A comanda acabou de sair de
+                # `_comanda_do_pedido`, então a recusa só pode ser do funcionário.
+                raise AtendenteIndisponivelError(str(recusa)) from recusa
 
         contexto.comandas.lancar_itens(
             comanda.id,

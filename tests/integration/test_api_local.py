@@ -319,6 +319,80 @@ def test_pedido_vincula_o_atendente_escolhido_no_app(
     assert comanda.atendente_id == funcionario.id
 
 
+@pytest.mark.parametrize("situacao", ["desativado", "excluido"])
+def test_pedido_com_atendente_desativado_ou_excluido_recusa_sem_gravar_nada(
+    api, cabecalho, mesa, produto, caixa_do_gerente, funcionarios, situacao
+):
+    """B2.2: o celular guarda quem está atendendo, e o PDV pode desativar ou
+    excluir essa pessoa no meio do turno. O pedido seguinte é recusado com um
+    `codigo` próprio — o app volta à escolha por ele, sem ler português e sem
+    confundir com "sem caixa aberto" ou "produto arquivado" — e nada fica
+    gravado: nem item, nem comanda aberta na mesa.
+    """
+    ana_id = funcionarios.criar("Ana", "Garçom").id
+    if situacao == "desativado":
+        funcionarios.desativar(ana_id)
+    else:
+        funcionarios.excluir(ana_id)
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            mesa_id=mesa.id,
+            funcionario_id=ana_id,
+            itens=[{"produto_id": produto.id, "quantidade": 1}],
+        ),
+    )
+
+    assert (resposta.status_code, resposta.json()["codigo"]) == (409, "AtendenteIndisponivelError")
+    mensagem = resposta.json()["mensagem"]
+    if situacao == "desativado":
+        assert mensagem == "O funcionário Ana está desativado e não pode ser vinculado."
+    else:
+        assert mensagem == f"Funcionário não encontrado (código {ana_id})."
+    mesa_no_salao = next(
+        m for m in api.get("/api/v1/mesas", headers=cabecalho).json()["mesas"] if m["id"] == mesa.id
+    )
+    assert (mesa_no_salao["status"], mesa_no_salao["comanda_id"]) == ("LIVRE", None)
+
+
+def test_acrescentar_com_atendente_desativado_nao_lanca_nem_troca_o_atendente(
+    api, cabecalho, mesa, produto, caixa_do_gerente, funcionarios, uow
+):
+    """Na conta que já está aberta, a recusa também é tudo ou nada: o item não
+    entra e a conta continua com quem a abriu."""
+    ana_id = funcionarios.criar("Ana", "Garçom").id
+    bia_id = funcionarios.criar("Bia", "Garçom").id
+    aberta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            mesa_id=mesa.id,
+            funcionario_id=ana_id,
+            itens=[{"produto_id": produto.id, "quantidade": 1}],
+        ),
+    )
+    comanda_id = aberta.json()["comanda_id"]
+    funcionarios.desativar(bia_id)
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            comanda_id=comanda_id,
+            funcionario_id=bia_id,
+            itens=[{"produto_id": produto.id, "quantidade": 3}],
+        ),
+    )
+
+    assert (resposta.status_code, resposta.json()["codigo"]) == (409, "AtendenteIndisponivelError")
+    conta = api.get(f"/api/v1/comandas/{comanda_id}", headers=cabecalho).json()
+    assert [item["quantidade"] for item in conta["itens"]] == [1]
+    uow.session.expire_all()
+    assert uow.comandas.buscar_por_id(comanda_id).atendente_id == ana_id
+
+
 def test_segundo_pedido_na_mesma_mesa_acrescenta_na_mesma_comanda(
     api, cabecalho, mesa, produto, caixa_do_gerente
 ):
