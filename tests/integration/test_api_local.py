@@ -668,6 +668,76 @@ def test_cancelar_pedido_com_senha_errada_devolve_401(
     assert uow.comandas.buscar_por_id(comanda_id).status.value == "ABERTA"
 
 
+def test_cancelamento_bloqueia_apos_5_senhas_erradas_zera_no_acerto_e_nao_afeta_totem(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """B4 (A4-S1): 5 erradas → 429 MUITAS_TENTATIVAS por 5 min mesmo com senha certa;
+    passa o tempo → volta a aceitar; acerto zera o contador; contador próprio."""
+    from gestor_comercial.services.pareamento_service import Papel
+
+    token_totem = PareamentoService(uow).gerar(Papel.TOTEM)
+    cabecalho_totem = {HEADER_DO_TOKEN: token_totem}
+
+    agora = [2000.0]
+    api.app.state.relogio_cancelamento = lambda: agora[0]
+
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=3)
+    (item,) = uow.itens.listar_por_comanda(comanda_id)
+
+    # 4 tentativas erradas + 1 acerto zera o contador
+    for _ in range(4):
+        r_err = _cancelar_item(api, cabecalho, comanda_id, item.id, senha=SENHA_ERRADA)
+        assert r_err.status_code == 401
+    r_acerto = _cancelar_item(api, cabecalho, comanda_id, item.id, senha=PIN_LOGIN)
+    assert r_acerto.status_code == 200
+
+    # Novo item na comanda para testar 5 erros seguidos -> 429
+    comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
+    (item2,) = [i for i in uow.itens.listar_por_comanda(comanda_id) if not i.cancelado]
+
+    for _ in range(3):
+        assert _cancelar_item(api, cabecalho, comanda_id, item2.id, senha=SENHA_ERRADA).status_code == 401
+    for _ in range(2):
+        r_err_conta = api.post(
+            f"/api/v1/comandas/{comanda_id}/cancelar",
+            headers=cabecalho,
+            json={"motivo": "Teste", "senha": SENHA_ERRADA},
+        )
+        assert r_err_conta.status_code == 401
+
+    # 6ª tentativa: 429 mesmo com a senha certa (tanto em item quanto na comanda)
+    r_bloq_item = _cancelar_item(api, cabecalho, comanda_id, item2.id, senha=PIN_OPERACIONAL)
+    assert r_bloq_item.status_code == 429
+    assert r_bloq_item.json()["codigo"] == "MUITAS_TENTATIVAS"
+    assert r_bloq_item.json()["mensagem"] == "Muitas tentativas. Aguarde 5 minutos."
+
+    r_bloq_conta = api.post(
+        f"/api/v1/comandas/{comanda_id}/cancelar",
+        headers=cabecalho,
+        json={"motivo": "Teste", "senha": PIN_OPERACIONAL},
+    )
+    assert r_bloq_conta.status_code == 429
+    assert r_bloq_conta.json()["codigo"] == "MUITAS_TENTATIVAS"
+
+    # Contador próprio: o bloqueio do cancelamento não bloqueia /totem/sair
+    r_totem = api.post(
+        "/api/v1/totem/sair",
+        headers=cabecalho_totem,
+        json={"senha": PIN_OPERACIONAL},
+    )
+    assert r_totem.status_code == 204
+
+    # Passam 5 minutos -> volta a aceitar
+    agora[0] += 300.0
+    r_liberado = api.post(
+        f"/api/v1/comandas/{comanda_id}/cancelar",
+        headers=cabecalho,
+        json={"motivo": "Agora liberado", "senha": PIN_OPERACIONAL},
+    )
+    assert r_liberado.status_code == 200
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "CANCELADA"
+
+
 def test_falha_de_impressao_no_cancelamento_nao_desfaz_o_cancelamento(
     api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver_que_falha, uow
 ):

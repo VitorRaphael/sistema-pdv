@@ -303,15 +303,18 @@ def cancelar_item(
     comanda_id: int,
     item_id: int,
     pedido: schemas.Cancelamento,
+    request: Request,
     contexto: ContextoDaRequisicao = Depends(exigir_atendente),
-) -> schemas.CancelamentoAceito:
+) -> schemas.CancelamentoAceito | JSONResponse:
     """Cancela UM item. Pede a senha: é a única ação do atendente que pede.
 
     Ordem deliberada, a mesma do pedido: senha, operador do turno, **gravar**,
     e só então avisar a cozinha — quando o papel é alcançado, o cancelamento já
     está commitado e a falha de impressão volta como campo, não como erro.
     """
-    autorizador = _autorizar_cancelamento(contexto, pedido.senha)
+    autorizador = _autorizar_cancelamento(contexto, pedido.senha, request)
+    if isinstance(autorizador, JSONResponse):
+        return autorizador
 
     item = contexto.uow.itens.buscar_por_id(item_id)
     if item is None or item.comanda_id != comanda_id:
@@ -336,10 +339,13 @@ def cancelar_item(
 def cancelar_pedido(
     comanda_id: int,
     pedido: schemas.Cancelamento,
+    request: Request,
     contexto: ContextoDaRequisicao = Depends(exigir_atendente),
-) -> schemas.CancelamentoAceito:
+) -> schemas.CancelamentoAceito | JSONResponse:
     """Cancela a conta inteira (todos os itens e a comanda). Pede a senha."""
-    autorizador = _autorizar_cancelamento(contexto, pedido.senha)
+    autorizador = _autorizar_cancelamento(contexto, pedido.senha, request)
+    if isinstance(autorizador, JSONResponse):
+        return autorizador
 
     # O que ainda estava de pé ANTES: é o que este cancelamento derruba, e é
     # para esses itens (e só eles) que a cozinha recebe o aviso.
@@ -620,15 +626,49 @@ def sair_totem(
     return Response(status_code=204)
 
 
-def _autorizar_cancelamento(contexto: ContextoDaRequisicao, senha: str):
+_CANCELAMENTO_MAX_TENTATIVAS = 5
+_CANCELAMENTO_BLOQUEIO_SEGUNDOS = 300.0
+
+
+def _autorizar_cancelamento(
+    contexto: ContextoDaRequisicao, senha: str, request: Request
+):
     """Confere a senha (Nível 1: Login, Operacional ou Master) e devolve quem responde.
 
-    Senha errada → 401 antes de qualquer outra coisa. O usuário que responde pelo
-    ato é o operador do turno, como no PDV (`validar_pin_gerente`): a senha não é
-    pessoal de ninguém. Sem caixa aberto, 409 com a frase do PDV.
+    Após 5 senhas erradas seguidas, bloqueia novas tentativas de cancelamento
+    por 5 minutos em memória (429 `MUITAS_TENTATIVAS`), com contador próprio
+    independente do `/totem/sair`. Senha errada → 401 antes de qualquer outra
+    coisa. O usuário que responde pelo ato é o operador do turno, como no PDV
+    (`validar_pin_gerente`): a senha não é pessoal de ninguém. Sem caixa aberto,
+    409 com a frase do PDV.
     """
+    relogio = getattr(request.app.state, "relogio_cancelamento", time.monotonic)
+    agora = float(relogio())
+    bloqueado_ate = getattr(request.app.state, "cancelamento_bloqueado_ate", None)
+    if bloqueado_ate is not None:
+        if agora < bloqueado_ate:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "erro": "MUITAS_TENTATIVAS",
+                    "codigo": "MUITAS_TENTATIVAS",
+                    "mensagem": "Muitas tentativas. Aguarde 5 minutos.",
+                },
+            )
+        request.app.state.cancelamento_bloqueado_ate = None
+        request.app.state.cancelamento_tentativas = 0
+
     if not contexto.auth.validar_pin_nivel(senha, nivel_minimo=1):
+        tentativas = int(getattr(request.app.state, "cancelamento_tentativas", 0)) + 1
+        request.app.state.cancelamento_tentativas = tentativas
+        if tentativas >= _CANCELAMENTO_MAX_TENTATIVAS:
+            request.app.state.cancelamento_bloqueado_ate = (
+                agora + _CANCELAMENTO_BLOQUEIO_SEGUNDOS
+            )
         raise NaoAutorizadoError("Senha inválida.")
+
+    request.app.state.cancelamento_tentativas = 0
+    request.app.state.cancelamento_bloqueado_ate = None
     _assumir_operador_do_turno(contexto)
     return contexto.auth.usuario_atual()
 

@@ -229,7 +229,11 @@ Só vêm os itens **não cancelados**. `enviado` diz se a cozinha já recebeu o 
 A `senha` vale se for a **Senha de Login** ou a **Operacional** da loja (a Master
 também vale: nível mais alto autentica onde um mais baixo é exigido). Senha
 errada → **401** `NaoAutorizadoError`, antes de qualquer outra coisa, sem tocar
-na conta. `motivo` vazio → 409. Item de outra conta → 404. Sem caixa aberto →
+na conta. Após **5 senhas erradas seguidas** nas rotas de cancelamento, novas
+tentativas ficam bloqueadas por **5 minutos** em memória com **429**
+(`codigo: "MUITAS_TENTATIVAS"`, `mensagem: "Muitas tentativas. Aguarde 5 minutos."`),
+mesmo com a senha correta; acertar a senha antes do bloqueio zera o contador, e
+o contador é independente do de `/totem/sair`. `motivo` vazio → 409. Item de outra conta → 404. Sem caixa aberto →
 409 com a mesma frase do PDV. Quem fica gravado como autorizador é o operador
 que abriu o caixa, como nas vendas do celular.
 
@@ -323,6 +327,7 @@ exceção — para o app decidir comportamento sem ler português.
 | 404 | mesa, comanda ou produto inexistente |
 | 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada) |
 | 422 | corpo malformado |
+| 429 | muitas tentativas de senha errada seguidas (`MUITAS_TENTATIVAS`, bloqueio de 5 minutos) |
 | 500 | erro inesperado (o detalhe fica no `gestor.log`, nunca no corpo) |
 
 ## Fora do contrato v1, de propósito
