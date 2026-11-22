@@ -191,6 +191,14 @@ que **cancela** algo (item ou pedido) — rota que ainda não existe aqui e entr
 neste documento antes de entrar no código. Quem lançou vem do `funcionario_id`,
 que o app escolhe numa lista e o Núcleo grava por `definir_atendente`.
 
+**A conta fica com quem a abriu (decisão do Vitor, 2026-11-22).** O
+`funcionario_id` só vira o atendente da comanda quando ela ainda **não tem**
+atendente (comanda nova, ou aberta sem garçom). Outro garçom pode acrescentar
+itens na conta, e o atendente dela — o do recibo e do "quem vendeu quanto" do
+app do dono — continua sendo quem abriu. O funcionário mandado é conferido do
+mesmo jeito em todo pedido (desativado ou excluído recusa, abaixo). Trocar o
+garçom de uma conta continua sendo possível só no PDV.
+
 **Atendente que saiu da equipe (2026-11-22, B2.2).** `funcionario_id` de
 funcionário **desativado** ou **excluído** no PDV → **409**
 `AtendenteIndisponivelError`, com a mensagem do Núcleo ("O funcionário Ana está

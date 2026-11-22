@@ -274,13 +274,23 @@ class ComandaService:
         return comanda
 
     def definir_atendente(
-        self, comanda_id: int, funcionario_id: int | None, *, confirmar: bool = True
+        self,
+        comanda_id: int,
+        funcionario_id: int | None,
+        *,
+        confirmar: bool = True,
+        somente_se_vazio: bool = False,
     ) -> Comanda:
         """Define/troca qual `Funcionario` (garçom/atendente) atendeu a comanda.
 
         Independente de quem está logado (`usuario_id`, obrigatório e
         automático) — este é só o vínculo operacional de "quem atendeu",
         opcional e editável a qualquer momento enquanto a comanda existir.
+
+        `somente_se_vazio` é o caminho do celular (decisão do Vitor,
+        2026-11-22): a conta fica com o garçom que a abriu, e quem acrescenta
+        depois não vira o atendente dela. O funcionário é conferido do mesmo
+        jeito (inexistente ou desativado recusa), só não sobrescreve.
         """
         comanda = self.buscar(comanda_id)
         if funcionario_id is not None:
@@ -291,6 +301,8 @@ class ComandaService:
                 raise RegraDeNegocioError(
                     f"O funcionário {funcionario.nome} está desativado e não pode ser vinculado."
                 )
+        if somente_se_vazio and comanda.atendente_id is not None:
+            return comanda
         comanda.atendente_id = funcionario_id
         self.uow.comandas.salvar(comanda)
         if confirmar:

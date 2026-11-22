@@ -393,6 +393,73 @@ def test_acrescentar_com_atendente_desativado_nao_lanca_nem_troca_o_atendente(
     assert uow.comandas.buscar_por_id(comanda_id).atendente_id == ana_id
 
 
+def test_acrescentar_por_outro_garcom_mantem_a_conta_com_quem_abriu(
+    api, cabecalho, mesa, produto, caixa_do_gerente, funcionarios, uow
+):
+    """Decisão do Vitor (2026-11-22): a conta fica com o garçom que a abriu.
+    Outro garçom pode acrescentar itens, mas o atendente da conta (recibo e
+    "quem vendeu quanto" do app do dono) não muda no meio da noite."""
+    ana_id = funcionarios.criar("Ana", "Garçom").id
+    bia_id = funcionarios.criar("Bia", "Garçom").id
+    aberta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            mesa_id=mesa.id,
+            funcionario_id=ana_id,
+            itens=[{"produto_id": produto.id, "quantidade": 1}],
+        ),
+    )
+    comanda_id = aberta.json()["comanda_id"]
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(
+            comanda_id=comanda_id,
+            funcionario_id=bia_id,
+            itens=[{"produto_id": produto.id, "quantidade": 2}],
+        ),
+    )
+
+    assert resposta.status_code == 201
+    conta = api.get(f"/api/v1/comandas/{comanda_id}", headers=cabecalho).json()
+    assert [item["quantidade"] for item in conta["itens"]] == [1, 2]
+    uow.session.expire_all()
+    assert uow.comandas.buscar_por_id(comanda_id).atendente_id == ana_id
+
+
+def test_conta_sem_atendente_fica_com_o_primeiro_garcom_que_pede_por_ela(
+    api, cabecalho, mesa, produto, caixa_do_gerente, funcionarios, uow
+):
+    """Conta aberta sem atendente (ex.: app antigo, ou aberta no PDV sem garçom)
+    ganha o primeiro garçom que mandar pedido por ela — e daí em diante fica com ele."""
+    ana_id = funcionarios.criar("Ana", "Garçom").id
+    bia_id = funcionarios.criar("Bia", "Garçom").id
+    aberta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json=_pedido(mesa_id=mesa.id, itens=[{"produto_id": produto.id, "quantidade": 1}]),
+    )
+    comanda_id = aberta.json()["comanda_id"]
+    uow.session.expire_all()
+    assert uow.comandas.buscar_por_id(comanda_id).atendente_id is None
+
+    for quem in (ana_id, bia_id):
+        api.post(
+            "/api/v1/pedidos",
+            headers=cabecalho,
+            json=_pedido(
+                comanda_id=comanda_id,
+                funcionario_id=quem,
+                itens=[{"produto_id": produto.id, "quantidade": 1}],
+            ),
+        )
+
+    uow.session.expire_all()
+    assert uow.comandas.buscar_por_id(comanda_id).atendente_id == ana_id
+
+
 def test_segundo_pedido_na_mesma_mesa_acrescenta_na_mesma_comanda(
     api, cabecalho, mesa, produto, caixa_do_gerente
 ):

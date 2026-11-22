@@ -216,7 +216,7 @@ def lancar_pedido(
         if pedido.funcionario_id is not None:
             try:
                 contexto.comandas.definir_atendente(
-                    comanda.id, pedido.funcionario_id, confirmar=False
+                    comanda.id, pedido.funcionario_id, confirmar=False, somente_se_vazio=True
                 )
             except (RecursoNaoEncontradoError, RegraDeNegocioError) as recusa:
                 # A regra (existe e está ativo) continua no service, com a
