@@ -82,8 +82,6 @@ class ComprovanteFechamentoDialog(QDialog):
 
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)
-        botoes.accepted.connect(self.accept)
-        botoes.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
         layout.addWidget(botoes)
 
     def _copiar(self) -> None:

@@ -21,7 +21,7 @@ from collections.abc import Callable
 
 from decimal import Decimal
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog,
@@ -78,6 +78,9 @@ _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoE
 
 class HistoricoCaixaView(QWidget):
     """Fechamentos do mês selecionado: KPIs, tabela de turnos e comprovante."""
+
+    # Quem depende de `tem_selecao()` (os botões do topo de Relatórios) ouve isto.
+    selecao_mudou = Signal()
 
     def __init__(
         self,
@@ -154,6 +157,7 @@ class HistoricoCaixaView(QWidget):
         cabecalho_tabela.setSectionResizeMode(_COLUNA_ACOES, QHeaderView.ResizeMode.Fixed)
         self._tabela.setColumnWidth(_COLUNA_ACOES, 140)
         self._tabela.cellDoubleClicked.connect(self._ao_dar_duplo_clique)
+        self._tabela.itemSelectionChanged.connect(self.selecao_mudou)
         self._tabela.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         layout_conteudo.addWidget(self._tabela)
 
@@ -266,6 +270,7 @@ class HistoricoCaixaView(QWidget):
             self._preencher_linha(linha, caixa)
         self._tabela.clearSelection()
         self._ajustar_altura_tabela()
+        self.selecao_mudou.emit()
 
     def _ajustar_altura_tabela(self) -> None:
         # `QTableWidget` não recalcula seu `sizeHint` pelo conteúdo real das
@@ -390,8 +395,6 @@ class _CancelamentosDialog(QDialog):
 
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)
-        botoes.accepted.connect(self.accept)
-        botoes.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
         layout.addWidget(botoes)
 
 

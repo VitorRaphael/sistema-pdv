@@ -62,6 +62,7 @@ class RelatoriosView(QWidget):
 
         self._montar_layout()
         self._historico_view.conectar_mudanca_periodo(lambda: self._atualizar_subtitulo(_ABA_HISTORICO))
+        self._historico_view.selecao_mudou.connect(self._atualizar_botoes_de_acao)
         self._dashboard_view.conectar_mudanca_periodo(lambda: self._atualizar_subtitulo(_ABA_DASHBOARD))
 
     def _montar_layout(self) -> None:
@@ -149,9 +150,6 @@ class RelatoriosView(QWidget):
         aplicar_propriedade(self._botao_aba_dashboard, "ativo", indice == _ABA_DASHBOARD)
 
         self._label_titulo.setText(_TITULOS_ABA[indice])
-        no_historico = indice == _ABA_HISTORICO
-        self._botao_cancelamentos.setEnabled(no_historico)
-        self._botao_reimprimir.setEnabled(no_historico)
 
         if indice not in self._abas_carregadas:
             self._abas_carregadas.add(indice)
@@ -159,7 +157,16 @@ class RelatoriosView(QWidget):
                 self._historico_view.atualizar()
             elif indice == _ABA_DASHBOARD:
                 self._dashboard_view.atualizar()
+        self._atualizar_botoes_de_acao()
         self._atualizar_subtitulo(indice)
+
+    def _atualizar_botoes_de_acao(self) -> None:
+        """Os dois botões do topo agem sobre o turno selecionado no histórico."""
+        habilitado = (
+            self._pilha.currentIndex() == _ABA_HISTORICO and self._historico_view.tem_selecao()
+        )
+        self._botao_cancelamentos.setEnabled(habilitado)
+        self._botao_reimprimir.setEnabled(habilitado)
 
     def _atualizar_subtitulo(self, indice: int) -> None:
         periodo = (
