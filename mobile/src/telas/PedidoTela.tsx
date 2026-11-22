@@ -20,6 +20,13 @@
  * O botão de enviar desliga enquanto a promessa não resolve. É a trava
  * combinada no contrato v1, que não tem idempotência por chave: dois toques
  * seriam dois pedidos, e a comanda do cliente sairia duplicada.
+ *
+ * Todo envio leva `funcionario_id`: quem está atendendo neste celular,
+ * escolhido em "Quem está atendendo?" (B2.2). É por ele que o Núcleo grava o
+ * garçom da comanda (`definir_atendente`). Se o Núcleo recusa essa pessoa
+ * (desativada ou excluída no PDV), o carrinho volta ao App, que pergunta de
+ * novo quem atende e reabre a mesa com ele (`carrinhoInicial`): o pedido
+ * anotado não se perde.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -40,6 +47,7 @@ import {
 
 import { cores } from '../cores';
 import {
+  ATENDENTE_INDISPONIVEL,
   Cardapio,
   MesaDoSalao,
   OBSERVACAO_MAXIMA,
@@ -69,21 +77,37 @@ type Props = {
   aoFalhar: (falha: FalhaDoNucleo) => void;
   /** Abre a conta da mesa (ver itens, cancelar). Só existe quando a mesa tem conta. */
   aoVerConta: () => void;
+  /** Quem está atendendo neste celular (B2.2): vai em todo pedido. */
+  funcionarioId: number;
+  /** O Núcleo recusou quem atende: o pedido anotado volta ao App, que pergunta de novo. */
+  aoAtendenteRecusado: (mensagem: string, carrinho: LinhaDoCarrinho[]) => void;
+  /** O pedido que estava anotado quando o Núcleo recusou quem atendia. */
+  carrinhoInicial?: LinhaDoCarrinho[];
 };
 
 /** Uma linha do carrinho. `observacao` é por linha, como no PDV. */
-type LinhaDoCarrinho = {
+export type LinhaDoCarrinho = {
   produto: ProdutoDoCardapio;
   quantidade: number;
   observacao: string;
 };
 
-export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerConta }: Props) {
+export function PedidoTela({
+  conexao,
+  mesa,
+  aoVoltar,
+  aoEnviar,
+  aoFalhar,
+  aoVerConta,
+  funcionarioId,
+  aoAtendenteRecusado,
+  carrinhoInicial,
+}: Props) {
   const [menu, setMenu] = useState<Cardapio | null>(null);
   /** id do produto → JPEG em base64. Chega depois do cardápio e, se falhar, ficam as iniciais. */
   const [fotos, setFotos] = useState<Record<string, string>>({});
   const [categoriaAberta, setCategoriaAberta] = useState<number | null>(null);
-  const [carrinho, setCarrinho] = useState<LinhaDoCarrinho[]>([]);
+  const [carrinho, setCarrinho] = useState<LinhaDoCarrinho[]>(carrinhoInicial ?? []);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -225,6 +249,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
         ...(mesa.comanda_id !== null
           ? { comanda_id: mesa.comanda_id }
           : { mesa_id: mesa.id }),
+        funcionario_id: funcionarioId,
         chave,
         itens: carrinho.map((linha) => ({
           produto_id: linha.produto.id,
@@ -237,6 +262,11 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
     } catch (falha) {
       if (falha instanceof FalhaDoNucleo && (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO')) {
         aoFalhar(falha);
+        return;
+      }
+      if (falha instanceof FalhaDoNucleo && falha.codigoDoNucleo === ATENDENTE_INDISPONIVEL) {
+        // Nada foi gravado (o Núcleo recusa tudo ou nada): o pedido segue anotado.
+        aoAtendenteRecusado(falha.message, carrinho);
         return;
       }
       setErro(falha instanceof FalhaDoNucleo ? falha.message : 'O pedido não foi enviado.');

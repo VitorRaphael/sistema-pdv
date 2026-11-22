@@ -1,6 +1,7 @@
 /**
  * Testes da tela de pareamento manual integrada ao App:
- * - Padrão ("Atendente") grava papel `'atendente'` e abre o salão do atendente.
+ * - Padrão ("Atendente") grava papel `'atendente'` e abre "Quem está atendendo?"
+ *   (B2.2), a porta do salão.
  * - Selecionar "Totem" grava papel `'totem'` e abre o fluxo do totem.
  */
 
@@ -50,6 +51,8 @@ const mockPareamento = {
   guardar: jest.fn(),
   recuperar: jest.fn(),
   esquecer: jest.fn(),
+  atendenteGuardado: jest.fn(),
+  guardarAtendente: jest.fn(),
 };
 
 jest.mock('../pareamento', () => ({
@@ -57,6 +60,8 @@ jest.mock('../pareamento', () => ({
   guardar: (...a: unknown[]) => mockPareamento.guardar(...a),
   recuperar: () => mockPareamento.recuperar(),
   esquecer: () => mockPareamento.esquecer(),
+  atendenteGuardado: () => mockPareamento.atendenteGuardado(),
+  guardarAtendente: (...a: unknown[]) => mockPareamento.guardarAtendente(...a),
 }));
 
 const mockNucleo = {
@@ -64,6 +69,7 @@ const mockNucleo = {
   mesas: jest.fn(),
   cardapio: jest.fn(),
   fotosDoCardapio: jest.fn(),
+  funcionariosDoConsumo: jest.fn(),
 };
 
 jest.mock('../nucleo', () => ({
@@ -72,6 +78,7 @@ jest.mock('../nucleo', () => ({
   mesas: (...a: unknown[]) => mockNucleo.mesas(...a),
   cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
   fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
+  funcionariosDoConsumo: (...a: unknown[]) => mockNucleo.funcionariosDoConsumo(...a),
 }));
 
 beforeEach(() => {
@@ -98,6 +105,13 @@ beforeEach(() => {
     produtos: [],
   });
   mockNucleo.fotosDoCardapio.mockResolvedValue({ versao_contrato: 1, fotos: {} });
+  // B2.2: depois de parear como atendente vem "Quem está atendendo?".
+  mockPareamento.atendenteGuardado.mockResolvedValue(null);
+  mockPareamento.guardarAtendente.mockResolvedValue(undefined);
+  mockNucleo.funcionariosDoConsumo.mockResolvedValue({
+    versao_contrato: 1,
+    funcionarios: [{ id: 7, nome: 'Zé', cargo: 'Garçom' }],
+  });
 });
 
 describe('PareamentoTela — Digitar à mão com seletor Atendente | Totem', () => {
@@ -109,14 +123,14 @@ describe('PareamentoTela — Digitar à mão com seletor Atendente | Totem', () 
     await fireEvent.changeText(screen.getByPlaceholderText('Código do pareamento'), 'tok-abc');
     await fireEvent.press(screen.getByLabelText('Continuar'));
 
-    expect(await screen.findByText('Salão')).toBeTruthy();
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
     expect(mockPapel.guardarPapel).toHaveBeenCalledWith('atendente');
     expect(mockPareamento.guardar).toHaveBeenCalledWith({
       conexao: { url: 'http://192.168.0.12:8000', token: 'tok-abc' },
       papel: 'atendente',
     });
-    // Duas vezes: uma para conferir o token no pareamento (B2.1), outra do salão.
-    expect(mockNucleo.mesas).toHaveBeenCalledTimes(2);
+    // Só a conferência do token no pareamento (B2.1): o salão vem depois da escolha (B2.2).
+    expect(mockNucleo.mesas).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Qual é o seu nome?')).toBeNull();
   });
 

@@ -177,7 +177,12 @@ export type ContaFechada = ContaParaPagamento & {
   impressao: ResultadoDaImpressao | null;
 };
 
-export type FuncionarioDoConsumo = { id: number; nome: string };
+/**
+ * Um funcionário ativo (`GET /funcionarios`): quem consome e quem atende.
+ * `cargo` é o texto do cadastro ("Garçom", "Caixa"…) ou `null`; opcional porque
+ * PDV anterior à B2.2 não o manda.
+ */
+export type FuncionarioDoConsumo = { id: number; nome: string; cargo?: string | null };
 
 export type FuncionariosDoConsumo = {
   versao_contrato: number;
@@ -240,6 +245,12 @@ export type ErroDoNucleo = {
   mensagem: string;
   codigo: string;
 };
+
+/**
+ * O `codigo` do 409 de `POST /pedidos` quando o `funcionario_id` é de alguém
+ * desativado ou excluído no PDV (B2.2): o app volta à escolha de quem atende.
+ */
+export const ATENDENTE_INDISPONIVEL = 'AtendenteIndisponivelError';
 
 export type LinhaDaPreviaTotem = {
   produto_id: number;

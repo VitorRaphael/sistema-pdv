@@ -34,6 +34,7 @@ from gestor_comercial.services.comanda_service import ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
 from gestor_comercial.services.exceptions import (
     AcessoNegadoError,
+    AtendenteIndisponivelError,
     NaoAutorizadoError,
     RecursoNaoEncontradoError,
     RegraDeNegocioError,
@@ -213,7 +214,16 @@ def lancar_pedido(
     try:
         comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
         if pedido.funcionario_id is not None:
-            contexto.comandas.definir_atendente(comanda.id, pedido.funcionario_id, confirmar=False)
+            try:
+                contexto.comandas.definir_atendente(
+                    comanda.id, pedido.funcionario_id, confirmar=False
+                )
+            except (RecursoNaoEncontradoError, RegraDeNegocioError) as recusa:
+                # A regra (existe e está ativo) continua no service, com a
+                # frase dele; aqui só ganha o código do contrato, para o app
+                # voltar à escolha de quem atende. A comanda acabou de sair de
+                # `_comanda_do_pedido`, então a recusa só pode ser do funcionário.
+                raise AtendenteIndisponivelError(str(recusa)) from recusa
 
         contexto.comandas.lancar_itens(
             comanda.id,
@@ -446,10 +456,14 @@ def fechar_conta(
 def funcionarios_do_consumo(
     contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.FuncionariosDoConsumo:
-    """Quem pode consumir na conta: os funcionários ativos, como no PDV."""
+    """Os funcionários ativos, como no PDV: quem consome na conta e quem atende.
+
+    O `cargo` vai junto para o app pôr os garçons primeiro na escolha de quem
+    está atendendo (B2.2); a ordem continua a do nome.
+    """
     return schemas.FuncionariosDoConsumo(
         funcionarios=[
-            schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome)
+            schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome, cargo=f.cargo)
             for f in contexto.funcionarios.listar_ativos()
         ]
     )

@@ -31,3 +31,9 @@ class AcessoNegadoError(GestorComercialError):
 class TurnoAnteriorPendenteError(RegraDeNegocioError):
     """Existe um caixa ABERTO de um turno anterior — abrir outro exige
     fechamento cego (Senha Master ou Operacional) antes (§3.1)."""
+
+
+class AtendenteIndisponivelError(RegraDeNegocioError):
+    """O `funcionario_id` de um pedido do celular é de alguém desativado ou
+    excluído no PDV (B2.2). Sai como 409 com código próprio para o app voltar
+    à escolha de quem está atendendo sem confundir com as outras recusas."""

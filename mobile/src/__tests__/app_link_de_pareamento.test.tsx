@@ -65,6 +65,8 @@ const mockPareamento = {
   guardar: jest.fn(),
   recuperar: jest.fn(),
   esquecer: jest.fn(),
+  atendenteGuardado: jest.fn(),
+  guardarAtendente: jest.fn(),
 };
 
 jest.mock('../pareamento', () => ({
@@ -72,6 +74,8 @@ jest.mock('../pareamento', () => ({
   guardar: (...a: unknown[]) => mockPareamento.guardar(...a),
   recuperar: () => mockPareamento.recuperar(),
   esquecer: () => mockPareamento.esquecer(),
+  atendenteGuardado: () => mockPareamento.atendenteGuardado(),
+  guardarAtendente: (...a: unknown[]) => mockPareamento.guardarAtendente(...a),
 }));
 
 const mockNucleo = {
@@ -79,6 +83,7 @@ const mockNucleo = {
   mesas: jest.fn(),
   cardapio: jest.fn(),
   fotosDoCardapio: jest.fn(),
+  funcionariosDoConsumo: jest.fn(),
 };
 
 jest.mock('../nucleo', () => ({
@@ -87,6 +92,7 @@ jest.mock('../nucleo', () => ({
   mesas: (...a: unknown[]) => mockNucleo.mesas(...a),
   cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
   fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
+  funcionariosDoConsumo: (...a: unknown[]) => mockNucleo.funcionariosDoConsumo(...a),
 }));
 
 const URL_DO_PDV = 'http://192.168.0.12:8000';
@@ -114,6 +120,8 @@ function jaPareadoComo(papel: 'atendente' | 'totem') {
   mockPareamento.recuperar.mockResolvedValue({
     conexao: { url: URL_DO_PDV, token: 'tok-antigo' },
   });
+  // B2.2: com quem atende já escolhido, senão a abertura pararia na escolha.
+  mockPareamento.atendenteGuardado.mockResolvedValue({ id: 7, nome: 'Zé' });
 }
 
 beforeEach(() => {
@@ -154,6 +162,13 @@ beforeEach(() => {
     produtos: [],
   });
   mockNucleo.fotosDoCardapio.mockResolvedValue({ versao_contrato: 1, fotos: {} });
+  // B2.2: depois de parear como atendente vem "Quem está atendendo?".
+  mockPareamento.atendenteGuardado.mockResolvedValue(null);
+  mockPareamento.guardarAtendente.mockResolvedValue(undefined);
+  mockNucleo.funcionariosDoConsumo.mockResolvedValue({
+    versao_contrato: 1,
+    funcionarios: [{ id: 7, nome: 'Zé', cargo: 'Garçom' }],
+  });
 });
 
 afterEach(() => {
@@ -183,7 +198,8 @@ describe('link de pareamento com o app fechado (getInitialURL)', () => {
     linkComOAppFechado(LINK_ATENDENTE);
     await render(<App />);
 
-    expect(await screen.findByText('Salão')).toBeTruthy();
+    // Pareado como atendente, a porta do salão é "Quem está atendendo?" (B2.2).
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
     expect(mockPareamento.guardar).toHaveBeenCalledWith({
       conexao: { url: URL_DO_PDV, token: 'tok-link' },
       papel: 'atendente',
@@ -375,7 +391,8 @@ describe('link de pareamento com o app aberto (evento url)', () => {
       mockLerNaCamera!({ data: LINK_OUTRO_CAIXA });
     });
 
-    expect(await screen.findByText('Salão')).toBeTruthy();
+    // Caixa novo, escolha esquecida: pergunta quem atende antes do salão (B2.2).
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
     expect(mockPareamento.guardar).toHaveBeenCalledWith({
       conexao: { url: 'http://192.168.0.40:8001', token: 'tok-novo' },
       papel: 'atendente',

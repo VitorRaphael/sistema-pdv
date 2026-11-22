@@ -45,6 +45,8 @@ async function montar() {
       aoEnviar={jest.fn()}
       aoFalhar={jest.fn()}
       aoVerConta={jest.fn()}
+      funcionarioId={7}
+      aoAtendenteRecusado={jest.fn()}
     />,
   );
   await screen.findByText('Água');

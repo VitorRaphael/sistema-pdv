@@ -97,6 +97,8 @@ async function montar() {
     aoEscolherMesa: jest.fn(),
     aoFalhar: jest.fn(),
     aoDesconectar: jest.fn(),
+    atendente: 'Zé',
+    aoTrocarAtendente: jest.fn(),
   };
   await render(<SalaoTela {...props} />);
   await screen.findByText('Salão');

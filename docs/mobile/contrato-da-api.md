@@ -90,7 +90,7 @@ As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-d
 | POST | `/api/v1/comandas/{id}/fechar-conta` | trava itens (`EM_CONFERENCIA`) e imprime pré-conta |
 | GET | `/api/v1/comandas/{id}/pagamento` | resumo da conta para pagamento (`restante`, `por_pessoa`) |
 | POST | `/api/v1/comandas/{id}/pagamentos` | registra pagamento (`chave` opcional) e imprime recibo ao quitar |
-| GET | `/api/v1/funcionarios` | lista funcionários ativos (para consumo interno) |
+| GET | `/api/v1/funcionarios` | lista funcionários ativos, com `cargo` (consumo interno e "quem está atendendo") |
 | POST | `/api/v1/totem/previa` | prévia de linhas e total do totem sem gravar (ver [[docs/app-totem/contrato-da-api-totem]]) |
 | POST | `/api/v1/totem/pedidos` | cria pedido do totem com `chave` obrigatória e via do cliente |
 | POST | `/api/v1/totem/sair` | valida senha Operacional/Master para sair do modo quiosque |
@@ -178,11 +178,11 @@ PDV (decisão de 2026-09-24): o pedido do celular cai no mesmo turno que o dono
 vê na tela, com o mesmo nome no relatório de fechamento. Sem caixa aberto, 409
 com a mesma frase que o PDV mostra.
 
-> **Buraco conhecido do v1 (2026-09-25):** não existe rota que liste
-> funcionários, então o app **não tem de onde tirar** o `funcionario_id` e não
-> manda o campo — a comanda vinda do celular fica sem garçom vinculado. É a
-> única coisa que este documento promete e o app não faz. Resolver é acrescentar
-> a rota aqui primeiro.
+> **O app manda `funcionario_id` em todo pedido desde 2026-11-22 (B2.2).** O
+> garçom escolhe quem está atendendo logo depois de parear, na lista de
+> `GET /api/v1/funcionarios`, e a comanda vinda do celular passa a ter o garçom
+> vinculado. De 2026-09-25 até essa data o app não mandava o campo (não havia
+> rota que listasse funcionários) e a comanda do celular ficava sem garçom.
 
 **Lançar pedido não pede senha** (decisão do Vitor, 2026-11-03): o aparelho
 pareado, com o token, já é a autorização. O corpo não tem mais `pin`; um app
@@ -190,6 +190,20 @@ antigo que ainda o mande é aceito e o campo é ignorado. Senha só existe para 
 que **cancela** algo (item ou pedido) — rota que ainda não existe aqui e entra
 neste documento antes de entrar no código. Quem lançou vem do `funcionario_id`,
 que o app escolhe numa lista e o Núcleo grava por `definir_atendente`.
+
+**Atendente que saiu da equipe (2026-11-22, B2.2).** `funcionario_id` de
+funcionário **desativado** ou **excluído** no PDV → **409**
+`AtendenteIndisponivelError`, com a mensagem do Núcleo ("O funcionário Ana está
+desativado e não pode ser vinculado." ou "Funcionário não encontrado (código
+7)."), e **nada é gravado** — nem item, nem comanda nova na mesa, nem troca do
+atendente da conta que já estava aberta (o mesmo tudo ou nada dos itens). O
+código é próprio para o app separar esta recusa das outras 409 ("sem caixa
+aberto", "comanda fechada") sem ler português. Antes desta data o mesmo caso
+saía como `RegraDeNegocioError` (desativado) ou **404**
+`RecursoNaoEncontradoError` (excluído); nenhum app mandava `funcionario_id`,
+então ninguém dependia disso. Diante dela o app esquece a escolha guardada,
+volta para "Quem está atendendo?" com a mensagem do Núcleo e mantém o pedido
+anotado, que reabre na mesa para reenviar com a nova escolha.
 
 Resposta **201**:
 
@@ -320,7 +334,20 @@ parcial = `impressao: null` (sem papel). Só dinheiro acima do restante gera
 
 ### `GET /api/v1/funcionarios`
 
-`{"funcionarios": [{"id", "nome"}]}` — os ativos, para escolher quem consome.
+```json
+{"versao_contrato": 1,
+ "funcionarios": [{"id": 5, "nome": "Ana", "cargo": null},
+                  {"id": 3, "nome": "Bia", "cargo": "Caixa"},
+                  {"id": 7, "nome": "Zé", "cargo": "Garçom"}]}
+```
+
+Os ativos, na ordem do nome. Serve duas telas do app: **quem consome** (consumo
+interno, no pagamento) e **quem está atendendo** (B2.2, logo depois de parear).
+`cargo` (aditivo, 2026-11-22; `versao_contrato` continua 1) é o texto do
+cadastro — `Gerente`, `Caixa`, `Garçom`, `Cozinha` ou `Entregador` — ou `null`
+no cadastro antigo sem cargo; não existe cargo "Atendente". É por ele que o app
+põe os garçons primeiro na escolha de quem atende; a ordem da resposta não muda,
+e app que não conhece o campo o ignora.
 
 ## Duas regras que o app precisa obedecer
 
@@ -392,7 +419,7 @@ exceção — para o app decidir comportamento sem ler português.
 | 401 | token ausente/inválido (e, nas rotas de cancelamento, senha inválida) |
 | 403 | acesso negado (token válido, mas papel sem permissão para a rota) |
 | 404 | mesa, comanda ou produto inexistente |
-| 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada) |
+| 409 | regra de negócio (sem caixa aberto, produto arquivado, comanda fechada; atendente desativado ou excluído no pedido = `AtendenteIndisponivelError`) |
 | 422 | corpo malformado |
 | 429 | muitas tentativas de senha errada seguidas (`MUITAS_TENTATIVAS`, bloqueio de 5 minutos) |
 | 500 | erro inesperado (o detalhe fica no `gestor.log`, nunca no corpo) |
