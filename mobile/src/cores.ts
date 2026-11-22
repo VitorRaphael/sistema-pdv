@@ -1,55 +1,49 @@
 /**
- * A paleta "Concreto", a mesma do PDV (`ui/theme/tokens.py::TEMA_ESCURO`).
+ * A paleta clara creme/bege do app do Projeto Turing (redesign 2026-11-22),
+ * alinhada ao tema claro do PDV e ao app do dono.
  *
- * Copiada e não importada — são dois runtimes, e não há como o app ler o
- * dicionário do Python. O que mantém as duas honestas é serem poucas cores e
- * cada uma estar anotada com o nome do token de lá.
- *
- * Só o tema escuro: o celular do garçom fica ligado o turno inteiro na mão,
- * muitas vezes num food truck à noite. Tema claro seria uma lanterna.
+ * Mantém EXATAMENTE as mesmas chaves de sempre porque `dono/tema.ts` valida
+ * sua paleta com `satisfies Paleta` a partir deste objeto e `ui.tsx` constrói
+ * o `ProvedorDeTema` sobre ele.
  */
 export const cores = {
-  /** `bg_marca` — o fundo de tudo. */
-  fundo: '#0F0F0E',
-  /** `superficie` — cartões. */
-  superficie: '#161615',
-  /** `superficie_2` — cartão dentro de cartão, campo de texto. */
-  superficie2: '#1C1C1A',
-  /** `borda` — no Qt é rgba branco 8%; aqui já resolvido sobre o fundo. */
-  borda: '#2A2A28',
+  /** Fundo creme quente de todo o aplicativo. */
+  fundo: '#FAF6EE',
+  /** Cartões principais elevados em branco limpo. */
+  superficie: '#FFFFFF',
+  /** Controles, pílulas inativas, campos e superfícies secundárias em pedra suave. */
+  superficie2: '#EFECE4',
+  /** Contorno e divisórias suaves em tom areia. */
+  borda: '#E5DFD3',
 
-  /** `texto` */
-  texto: '#FFFFFF',
-  /** `texto_fraco` */
-  textoFraco: '#A1A1AA',
-  /** `texto_fraquissimo` */
-  textoFraquissimo: '#71717A',
+  /** Tipografia principal em preto carvão. */
+  texto: '#151821',
+  /** Tipografia secundária. */
+  textoFraco: '#5C6270',
+  /** Rótulos auxiliares e placeholders. */
+  textoFraquissimo: '#8B91A0',
 
-  /** `acento` — o âmbar da marca. */
-  acento: '#E5A93C',
-  /** `acento_texto` — o que se escreve EM CIMA do âmbar. */
-  acentoTexto: '#0C0E12',
-  /** O acento quando é TEXTO sobre o fundo. No escuro é o próprio âmbar; no
-   * tema claro do dono (`dono/tema.ts`) é um dourado escuro, porque amarelo
-   * sobre branco não se lê. */
-  destaque: '#E5A93C',
-  /** O fundo da pílula escolhida e o que se escreve nela. */
-  acentoSuave: '#E5A93C',
-  textoSobreSuave: '#0C0E12',
+  /** Laranja da marca: botões primários, pílula ativa e foco. */
+  acento: '#EA7E1E',
+  /** Texto sobre o laranja primário. */
+  acentoTexto: '#FFFFFF',
+  /** Laranja queimado de alto contraste para links e textos sobre fundo claro. */
+  destaque: '#C25E0A',
+  /** Fundo suave para pílulas selecionadas e destaques claros. */
+  acentoSuave: '#FDF1E3',
+  textoSobreSuave: '#B45309',
 
-  /** `sucesso` */
-  sucesso: '#4ADE80',
-  /** `perigo` */
-  perigo: '#F87171',
-  /** `aviso` — o âmbar de "deu, mas olha isso": é a cor da falha de impressão. */
-  aviso: '#eab308',
+  /** Verde semântico: livre / positivo / tudo certo. */
+  sucesso: '#16A34A',
+  /** Vermelho semântico: ocupada / erro / em aberto. */
+  perigo: '#DC2626',
+  /** Âmbar de alto contraste para "deu, mas olha isso": falha de impressão (nunca vermelho). */
+  aviso: '#B45309',
 
-  /** `mesa_ocupada_bg` / `mesa_ocupada_borda` / `mesa_ocupada_tag` — Vermelho
-   * Ferrari, a decisão de 2026-09-08: mesa cheia é onde tem dinheiro em
-   * aberto, e tem que ser achada de longe. Vale no celular pelo mesmo motivo. */
-  mesaOcupadaFundo: '#2D1214',
-  mesaOcupadaBorda: '#DC2626',
-  mesaOcupadaTag: '#EF4444',
-  /** `mesa_bg` — mesa livre. */
-  mesaFundo: '#161615',
+  /** Mesa ocupada: fundo vermelho suave, borda vibrante e tag forte para achar de longe. */
+  mesaOcupadaFundo: '#FEF2F2',
+  mesaOcupadaBorda: '#EF4444',
+  mesaOcupadaTag: '#B91C1C',
+  /** Mesa livre: cartão branco limpo. */
+  mesaFundo: '#FFFFFF',
 } as const;

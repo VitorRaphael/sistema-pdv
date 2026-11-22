@@ -1,15 +1,10 @@
 /**
- * O visual novo das telas do atendente (Salão, Mesa, Confirmação), de 2026-11-05.
+ * O visual das telas do atendente (Salão, Mesa, Conta, Pagamento, Confirmação)
+ * no tema claro creme/bege (redesign 2026-11-22).
  *
  * Só estrutura e estilo: nada aqui conhece rede, dinheiro ou regra do contrato.
- * Os tokens ficam neste arquivo, e não em `cores.ts`, de propósito: `cores.ts`
- * é a cópia da paleta "Concreto" do PDV e alimenta as peças comuns (`ui.tsx`,
- * Conta, o resto do app). Este desenho é do celular do garçom e só das três
- * telas do fluxo de lançamento — mexer na paleta global trocaria a cor de telas
- * que ninguém pediu.
- *
- * Os ícones são SVG desenhados à mão (grade 24x24, traço 1,8), no mesmo espírito
- * de `Icone.tsx`: um pacote de ícones seria mais uma dependência.
+ * Os ícones são SVG desenhados à mão (grade 24x24, traço 1,8), sem dependências
+ * extras de biblioteca de ícones.
  */
 
 import { Image, StyleSheet, Text, View } from 'react-native';
@@ -18,21 +13,32 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { Toque } from '../ui';
 
 export const visual = {
-  fundo: '#09090B',
-  superficie: '#18181B',
-  cartao: '#141417',
-  cartaoNoPedido: '#191714',
-  controle: '#222226',
-  borda: '#27272A',
-  texto: '#FFFFFF',
-  textoFraco: '#A1A1AA',
-  acento: '#F59E0B',
-  acentoTexto: '#09090B',
-  acentoBordaSuave: 'rgba(245, 158, 11, 0.3)',
-  livre: '#10B981',
-  ocupada: '#EF4444',
-  ocupadaFundo: '#221012',
-  ocupadaBorda: 'rgba(239, 68, 68, 0.45)',
+  fundo: '#FAF6EE',
+  superficie: '#FFFFFF',
+  cartao: '#FFFFFF',
+  cartaoNoPedido: '#FDF1E3',
+  controle: '#EFECE4',
+  borda: '#E5DFD3',
+  texto: '#151821',
+  textoFraco: '#5C6270',
+  acento: '#EA7E1E',
+  acentoTexto: '#FFFFFF',
+  acentoDestaque: '#C25E0A',
+  acentoBordaSuave: 'rgba(234, 126, 30, 0.45)',
+  livre: '#16A34A',
+  livreFundo: '#DCFCE7',
+  livreTexto: '#15803D',
+  livreBorda: '#93D9B1',
+  ocupada: '#DC2626',
+  ocupadaFundo: '#FEF2F2',
+  ocupadaPilula: '#FDE8E8',
+  ocupadaBorda: '#EF4444',
+  ocupadaTexto: '#991B1B',
+  ocupadaTag: '#B91C1C',
+  aviso: '#B45309',
+  avisoFundo: '#FEF9E7',
+  roxo: '#7B3FA0',
+  azul: '#2563EB',
   raio: 16,
 } as const;
 
@@ -161,18 +167,23 @@ export function PilulaNova({
 }
 
 const estilos = StyleSheet.create({
-  miniatura: { backgroundColor: visual.controle, flexShrink: 0 },
+  miniatura: {
+    backgroundColor: visual.controle,
+    borderWidth: 1,
+    borderColor: visual.borda,
+    flexShrink: 0,
+  },
   pilula: {
     height: 36,
-    paddingHorizontal: 16,
+    paddingHorizontal: 15,
     justifyContent: 'center',
     borderRadius: 999,
     borderWidth: 1,
     borderColor: visual.borda,
-    backgroundColor: visual.superficie,
+    backgroundColor: visual.controle,
     flexShrink: 0,
   },
   pilulaAtiva: { backgroundColor: visual.acento, borderColor: visual.acento },
   pilulaTexto: { color: visual.textoFraco, fontSize: 14, fontWeight: '600' },
-  pilulaTextoAtiva: { color: visual.acentoTexto },
+  pilulaTextoAtiva: { color: visual.acentoTexto, fontWeight: '700' },
 });

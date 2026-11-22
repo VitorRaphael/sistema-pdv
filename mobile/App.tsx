@@ -132,8 +132,8 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      {/* O dono usa o tema claro (2026-11-01): a faixa da barra de status
-          acompanha o cabeçalho branco dele, e os ícones do sistema ficam escuros. */}
+      {/* Todos os papéis (atendente, dono e totem) agora usam tema claro:
+          os ícones da barra de status ficam escuros em todo o app. */}
       <SafeAreaView
         style={[
           estilos.raiz,
@@ -141,7 +141,7 @@ export default function App() {
           tela.nome === 'totem' && estilos.raizDoTotem,
         ]}
       >
-        <StatusBar style={tela.nome === 'totem' || tela.nome === 'dono' ? 'dark' : 'light'} hidden={tela.nome === 'totem'} />
+        <StatusBar style="dark" hidden={tela.nome === 'totem'} />
         {tela.nome === 'abrindo' ? (
           <View style={estilos.centro}>
             <ActivityIndicator color={cores.acento} size="large" />

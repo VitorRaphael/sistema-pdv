@@ -99,7 +99,7 @@ const estilos = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: visual.borda,
-    backgroundColor: visual.controle,
+    backgroundColor: visual.superficie,
     justifyContent: 'center',
     overflow: 'hidden',
   },
@@ -110,5 +110,5 @@ const estilos = StyleSheet.create({
     fontSize: 14,
   },
   limpar: { alignSelf: 'flex-end', paddingVertical: 8 },
-  limparTexto: { color: visual.acento, fontSize: 14, fontWeight: '600' },
+  limparTexto: { color: visual.acentoDestaque, fontSize: 14, fontWeight: '600' },
 });

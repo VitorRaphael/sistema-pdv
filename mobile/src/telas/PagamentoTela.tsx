@@ -261,7 +261,7 @@ export function PagamentoTela({
         scrollEnabled={!assinando}
       >
         {avisoDaPreConta ? (
-          <Cartao tom="aviso">
+          <Cartao tom="aviso" style={estilos.cartaoAviso}>
             <Text style={estilos.avisoTexto}>{avisoDaPreConta}</Text>
           </Cartao>
         ) : null}
@@ -444,7 +444,7 @@ function Concluido({
         </Cartao>
       ) : null}
       {reciboFalhou ? (
-        <Cartao tom="aviso" style={estilos.troco}>
+        <Cartao tom="aviso" style={[estilos.troco, estilos.cartaoAviso]}>
           <Text style={estilos.avisoTexto}>
             O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.
             {aceito.impressao?.mensagem ? `\n\n${aceito.impressao.mensagem}` : ''}
@@ -457,7 +457,7 @@ function Concluido({
         accessibilityRole="button"
         accessibilityLabel="Voltar ao salão"
         onPress={aoConcluir}
-        style={estilos.registrar}
+        style={[estilos.registrar, estilos.botaoConcluido]}
       >
         <Text style={estilos.registrarTexto}>Voltar ao salão</Text>
       </Toque>
@@ -469,17 +469,18 @@ const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: visual.fundo },
   cabecalho: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 2 },
   voltar: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 36, marginLeft: -2 },
-  voltarTexto: { color: visual.acento, fontSize: 17, fontWeight: '600' },
-  sobretitulo: { color: visual.acento, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, marginTop: 6 },
+  voltarTexto: { color: visual.acentoDestaque, fontSize: 17, fontWeight: '600' },
+  sobretitulo: { color: visual.acentoDestaque, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, marginTop: 6 },
   titulo: { color: visual.texto, fontSize: 26, fontWeight: '800' },
   comanda: { color: visual.textoFraco, fontSize: 13 },
   lista: { flex: 1, borderTopWidth: 1, borderTopColor: visual.borda },
   conteudo: { padding: 16, gap: 14 },
   carregando: { marginTop: 40 },
   cartaoErro: { margin: 16 },
-  erro: { color: '#F87171', fontSize: 15, lineHeight: 21, marginTop: 10 },
-  avisoTexto: { color: '#EAB308', fontSize: 14, lineHeight: 20 },
-  parcial: { color: visual.acento, fontSize: 14, fontWeight: '600', marginTop: 10 },
+  cartaoAviso: { backgroundColor: visual.avisoFundo },
+  erro: { color: visual.ocupada, fontSize: 15, lineHeight: 21, marginTop: 10 },
+  avisoTexto: { color: visual.aviso, fontSize: 14, lineHeight: 20 },
+  parcial: { color: visual.acentoDestaque, fontSize: 14, fontWeight: '600', marginTop: 10 },
 
   cartao: {
     padding: 16,
@@ -507,11 +508,11 @@ const estilos = StyleSheet.create({
     backgroundColor: visual.cartaoNoPedido,
   },
   totalRotulo: { color: visual.texto, fontSize: 17, fontWeight: '700' },
-  totalValor: { color: visual.acento, fontSize: 26, fontWeight: '900' },
+  totalValor: { color: visual.acentoDestaque, fontSize: 26, fontWeight: '900' },
   porPessoa: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
   porPessoaRotulo: { color: visual.textoFraco, fontSize: 15 },
   porPessoaValor: { color: visual.texto, fontSize: 15, fontWeight: '600' },
-  restante: { color: visual.acento, fontSize: 15, fontWeight: '800' },
+  restante: { color: visual.acentoDestaque, fontSize: 15, fontWeight: '800' },
   dividir: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   dividirRotulo: { color: visual.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 0.9, marginRight: 4 },
   bolinha: {
@@ -568,13 +569,13 @@ const estilos = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: visual.borda,
-    backgroundColor: visual.superficie,
+    backgroundColor: visual.controle,
   },
   quemPilulaAtiva: { backgroundColor: visual.acento, borderColor: visual.acento },
   quemTexto: { color: visual.textoFraco, fontSize: 14, fontWeight: '600' },
   quemTextoAtivo: { color: visual.acentoTexto },
 
-  rodape: { padding: 16, borderTopWidth: 1, borderTopColor: visual.borda },
+  rodape: { padding: 16, borderTopWidth: 1, borderTopColor: visual.borda, backgroundColor: visual.fundo },
   registrar: {
     height: 54,
     flexDirection: 'row',
@@ -584,6 +585,7 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: visual.acento,
   },
+  botaoConcluido: { alignSelf: 'stretch' },
   registrarDesligado: { opacity: 0.4 },
   registrarTexto: { color: visual.acentoTexto, fontSize: 17, fontWeight: '700' },
 
@@ -592,5 +594,5 @@ const estilos = StyleSheet.create({
   concluidoTexto: { color: visual.textoFraco, fontSize: 15, textAlign: 'center' },
   troco: { alignSelf: 'stretch', alignItems: 'center', gap: 4 },
   trocoRotulo: { color: visual.textoFraco, fontSize: 12, fontWeight: '700', letterSpacing: 0.9 },
-  trocoValor: { color: visual.acento, fontSize: 34, fontWeight: '900' },
+  trocoValor: { color: visual.acentoDestaque, fontSize: 34, fontWeight: '900' },
 });

@@ -51,6 +51,8 @@ type Props = {
   recarregarEm?: number;
 };
 
+const COLUNAS = 5;
+
 export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconectar, recarregarEm }: Props) {
   const [salao, setSalao] = useState<MesaDoSalao[] | null>(null);
   // Nasce `true`: a primeira leitura começa junto com a tela, e marcar isso
@@ -131,29 +133,32 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
   return (
     <View style={estilos.tela}>
       <View style={estilos.cabecalho}>
-        <Text style={estilos.marca}>{loja.toUpperCase()}</Text>
-        <View style={estilos.linhaTitulo}>
-          <View style={estilos.tituloEBadges}>
+        <View style={estilos.topoLinha}>
+          <View style={estilos.topoEsquerda}>
+            <Text style={estilos.marca} numberOfLines={1}>
+              {loja.toUpperCase()}
+            </Text>
             <Text accessibilityRole="header" style={estilos.titulo}>
               Salão
             </Text>
-            <View style={estilos.badge}>
-              <View style={[estilos.bolinha, { backgroundColor: visual.livre }]} />
-              <Text style={[estilos.badgeTexto, numerosTabulares]}>{livres} livres</Text>
-            </View>
-            <View style={estilos.badge}>
-              <View style={[estilos.bolinha, { backgroundColor: visual.ocupada }]} />
-              <Text style={[estilos.badgeTexto, numerosTabulares]}>{ocupadas} ocupadas</Text>
-            </View>
           </View>
-          <Toque
-            accessibilityRole="button"
-            accessibilityLabel="Desconectar deste caixa"
-            onPress={aoDesconectar}
-            style={estilos.sair}
-          >
-            <IconeSair cor={visual.textoFraco} />
-          </Toque>
+          <View style={estilos.topoDireita}>
+            <View style={[estilos.badge, estilos.badgeLivre]}>
+              <Text style={[estilos.badgeTextoLivre, numerosTabulares]}>{livres} livres</Text>
+            </View>
+            <View style={[estilos.badge, estilos.badgeOcupada]}>
+              <Text style={[estilos.badgeTextoOcupada, numerosTabulares]}>{ocupadas} ocupadas</Text>
+            </View>
+            <Toque
+              accessibilityRole="button"
+              accessibilityLabel="Desconectar deste caixa"
+              onPress={aoDesconectar}
+              hitSlop={8}
+              style={estilos.sair}
+            >
+              <IconeSair cor={visual.textoFraco} tamanho={20} />
+            </Toque>
+          </View>
         </View>
 
         <ScrollView
@@ -196,7 +201,7 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
       <FlatList
         data={comEnchimento(visiveis)}
         keyExtractor={(mesa) => String(mesa.id)}
-        numColumns={3}
+        numColumns={COLUNAS}
         columnWrapperStyle={estilos.linha}
         removeClippedSubviews
         contentContainerStyle={estilos.grade}
@@ -205,6 +210,7 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
             refreshing={recarregando}
             onRefresh={carregar}
             tintColor={cores.acento}
+            colors={[cores.acento]}
           />
         }
         ListEmptyComponent={
@@ -228,9 +234,9 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
   );
 }
 
-/** A última linha da grade de 3 colunas não pode esticar os cartões que sobram. */
+/** A última linha da grade de 5 colunas não pode esticar os cartões que sobram. */
 function comEnchimento(mesas: MesaDoSalao[]): MesaDoSalao[] {
-  const sobra = (3 - (mesas.length % 3)) % 3;
+  const sobra = (COLUNAS - (mesas.length % COLUNAS)) % COLUNAS;
   const vazias: MesaDoSalao[] = Array.from({ length: sobra }, (_, i) => ({
     id: -(i + 1),
     numero: 0,
@@ -258,17 +264,23 @@ function CartaoDeMesa({
       style={[estilos.cartao, ocupada && estilos.cartaoOcupado]}
       onPress={() => aoTocar(mesa)}
     >
-      <View style={estilos.topoDoCartao}>
-        <Text style={[estilos.numero, numerosTabulares]}>{mesa.numero}</Text>
-        <View
-          style={[estilos.indicador, { backgroundColor: ocupada ? visual.ocupada : visual.livre }]}
-        />
-      </View>
+      <Text style={[estilos.numero, ocupada && estilos.numeroOcupado, numerosTabulares]}>
+        {mesa.numero}
+      </Text>
       {/* Escrito como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
       {ocupada ? (
-        <Text style={[estilos.total, numerosTabulares]}>R$ {mesa.total}</Text>
+        <Text
+          style={[estilos.total, numerosTabulares]}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+          numberOfLines={1}
+        >
+          R$ {mesa.total}
+        </Text>
       ) : (
-        <Text style={estilos.situacao}>LIVRE</Text>
+        <Text style={estilos.situacao} numberOfLines={1}>
+          livre
+        </Text>
       )}
     </Toque>
   );
@@ -278,38 +290,40 @@ const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: visual.fundo },
   centro: { justifyContent: 'center', alignItems: 'center' },
   cabecalho: {
-    paddingTop: 12,
-    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(39, 39, 42, 0.8)',
+    borderBottomColor: visual.borda,
     backgroundColor: visual.fundo,
   },
-  marca: { color: visual.acento, fontSize: 11, fontWeight: '700', letterSpacing: 0.9 },
-  linhaTitulo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  tituloEBadges: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  titulo: { color: visual.texto, fontSize: 24, fontWeight: '700' },
-  badge: {
+  topoLinha: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: visual.superficie,
-    borderWidth: 1,
-    borderColor: visual.borda,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  bolinha: { width: 6, height: 6, borderRadius: 3 },
-  badgeTexto: { color: visual.texto, fontSize: 12 },
-  sair: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  filtros: { alignItems: 'center', gap: 8, paddingVertical: 8 },
+  topoEsquerda: { flexShrink: 1 },
+  topoDireita: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  marca: { color: visual.acento, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
+  titulo: { color: visual.texto, fontSize: 22, fontWeight: '800', lineHeight: 26 },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  badgeLivre: { backgroundColor: visual.livreFundo },
+  badgeOcupada: { backgroundColor: visual.ocupadaPilula },
+  badgeTextoLivre: { color: visual.livreTexto, fontSize: 12, fontWeight: '700' },
+  badgeTextoOcupada: { color: visual.ocupadaTag, fontSize: 12, fontWeight: '700' },
+  sair: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  filtros: { alignItems: 'center', gap: 8, paddingTop: 10, paddingBottom: 10 },
   busca: {
-    width: 96,
+    width: 82,
     height: 36,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
+    gap: 5,
+    paddingHorizontal: 11,
     borderRadius: 999,
     backgroundColor: visual.superficie,
     borderWidth: 1,
@@ -317,29 +331,31 @@ const estilos = StyleSheet.create({
   },
   buscaCampo: { flex: 1, color: visual.texto, fontSize: 14, padding: 0 },
   enchimento: { flex: 1 },
-  erroCartao: { marginHorizontal: 16, marginTop: 8 },
-  grade: { padding: 12, paddingTop: 12, paddingBottom: 32 },
-  linha: { gap: 10 },
+  erroCartao: { marginHorizontal: 14, marginTop: 8 },
+  grade: { paddingHorizontal: 10, paddingTop: 10, paddingBottom: 28 },
+  linha: { gap: 7 },
   cartao: {
     flex: 1,
-    marginBottom: 10,
-    minHeight: 92,
-    borderRadius: visual.raio,
-    padding: 12,
+    marginBottom: 7,
+    minHeight: 66,
+    borderRadius: 13,
+    paddingVertical: 7,
+    paddingHorizontal: 3,
     backgroundColor: visual.cartao,
-    borderWidth: 1,
-    borderColor: visual.borda,
-    justifyContent: 'space-between',
+    borderWidth: 1.5,
+    borderColor: visual.livreBorda,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
   },
   cartaoOcupado: {
     backgroundColor: visual.ocupadaFundo,
     borderColor: visual.ocupadaBorda,
   },
-  topoDoCartao: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  numero: { color: visual.texto, fontSize: 24, fontWeight: '800' },
-  indicador: { width: 10, height: 10, borderRadius: 5, marginTop: 4 },
-  situacao: { color: '#A1A1AA', fontSize: 11, fontWeight: '600', letterSpacing: 1.1 },
-  total: { color: visual.texto, fontSize: 14, fontWeight: '700' },
+  numero: { color: visual.texto, fontSize: 18, fontWeight: '800' },
+  numeroOcupado: { color: visual.ocupadaTexto },
+  situacao: { color: visual.textoFraco, fontSize: 11, fontWeight: '500' },
+  total: { color: visual.ocupada, fontSize: 10.5, fontWeight: '800' },
   vazio: { color: cores.textoFraco, padding: 24, textAlign: 'center', lineHeight: 21 },
   erro: { color: cores.perigo, lineHeight: 21 },
 });

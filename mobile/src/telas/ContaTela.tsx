@@ -213,7 +213,7 @@ export function ContaTela({
 
       <ScrollView style={estilos.lista} contentContainerStyle={estilos.conteudo}>
         {!aberta ? (
-          <Cartao tom="aviso">
+          <Cartao tom="aviso" style={estilos.cartaoAviso}>
             <Text style={estilos.avisoTexto}>
               Esta conta já foi fechada para conferência: não aceita item novo. Siga para o
               recebimento.
@@ -221,7 +221,7 @@ export function ContaTela({
           </Cartao>
         ) : null}
         {aviso ? (
-          <Cartao tom="aviso">
+          <Cartao tom="aviso" style={estilos.cartaoAviso}>
             <Text style={estilos.avisoTexto}>{aviso}</Text>
           </Cartao>
         ) : null}
@@ -277,7 +277,7 @@ export function ContaTela({
           style={[estilos.fechar, !temItens && estilos.fecharDesligado]}
         >
           {fechando ? (
-            <ActivityIndicator color={visual.texto} />
+            <ActivityIndicator color={visual.acentoTexto} />
           ) : (
             <Text style={estilos.fecharTexto}>{aberta ? 'Fechar conta' : 'Receber pagamento'}</Text>
           )}
@@ -438,8 +438,8 @@ const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: visual.fundo },
   cabecalho: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 2 },
   voltar: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 36, marginLeft: -2 },
-  voltarTexto: { color: visual.acento, fontSize: 17, fontWeight: '600' },
-  sobretitulo: { color: visual.acento, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, marginTop: 6 },
+  voltarTexto: { color: visual.acentoDestaque, fontSize: 17, fontWeight: '600' },
+  sobretitulo: { color: visual.acentoDestaque, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, marginTop: 6 },
   titulo: { color: visual.texto, fontSize: 28, fontWeight: '800' },
   adicionar: {
     flexDirection: 'row',
@@ -457,6 +457,7 @@ const estilos = StyleSheet.create({
   conteudo: { padding: 16, gap: 10 },
   carregando: { marginTop: 40 },
   cartaoErro: { margin: 16 },
+  cartaoAviso: { backgroundColor: visual.avisoFundo },
   erro: { color: cores.perigo, fontSize: 15, lineHeight: 21 },
   avisoTexto: { color: cores.aviso, fontSize: 14, lineHeight: 20 },
   vazio: { color: visual.textoFraco, fontSize: 15, textAlign: 'center', marginTop: 24 },
@@ -472,28 +473,28 @@ const estilos = StyleSheet.create({
   itemCorpo: { flex: 1, gap: 4, justifyContent: 'center' },
   itemTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
   itemNome: { color: visual.texto, fontSize: 17, fontWeight: '600', flexShrink: 1 },
-  itemValor: { color: visual.acento, fontSize: 17, fontWeight: '800' },
+  itemValor: { color: visual.acentoDestaque, fontSize: 17, fontWeight: '800' },
   itemObs: { color: visual.textoFraco, fontSize: 13 },
   itemRodape: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  naCozinha: { color: visual.acento, fontSize: 13, fontWeight: '600' },
+  naCozinha: { color: visual.livreTexto, fontSize: 13, fontWeight: '600' },
   naoEnviado: { color: visual.textoFraco, fontSize: 13 },
   cancelarItem: { minHeight: 32, paddingVertical: 0 },
-  rodape: { padding: 16, gap: 10, borderTopWidth: 1, borderTopColor: visual.borda },
+  rodape: { padding: 16, gap: 10, borderTopWidth: 1, borderTopColor: visual.borda, backgroundColor: visual.fundo },
   totalLinha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   totalRotulo: { color: visual.textoFraco, fontSize: 13, fontWeight: '600', letterSpacing: 0.8 },
-  total: { color: visual.acento, fontSize: 30, fontWeight: '900' },
+  total: { color: visual.acentoDestaque, fontSize: 30, fontWeight: '900' },
   fechar: {
     height: 54,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F0323C',
+    backgroundColor: visual.ocupada,
   },
   fecharDesligado: { opacity: 0.4 },
-  fecharTexto: { color: visual.texto, fontSize: 17, fontWeight: '700' },
+  fecharTexto: { color: visual.acentoTexto, fontSize: 17, fontWeight: '700' },
   escurecedor: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(21, 24, 33, 0.45)',
     justifyContent: 'center',
     padding: 20,
   },

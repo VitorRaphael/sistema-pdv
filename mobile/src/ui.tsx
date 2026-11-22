@@ -10,11 +10,11 @@
  *
  * Nada aqui conhece dinheiro, rede ou regra do contrato.
  *
- * **Tema.** Desde 2026-11-01 as peças seguem a paleta do `ProvedorDeTema` mais
- * próximo. Sem provedor é o escuro de `cores.ts` — o atendente não muda nada;
- * o fluxo do dono embrulha tudo no tema claro de `dono/tema.ts`. Os estilos de
- * cada paleta são criados uma vez só e guardados (`estilosDa`), então trocar de
- * tema não recria StyleSheet a cada renderização.
+ * **Tema.** As peças seguem a paleta do `ProvedorDeTema` mais próximo. Sem
+ * provedor usa a paleta clara creme/bege de `cores.ts`; o fluxo do dono
+ * embrulha tudo em `dono/tema.ts`. Os estilos de cada paleta são criados uma
+ * vez só e guardados (`estilosDa`), então trocar de tema não recria StyleSheet
+ * a cada renderização.
  */
 
 import * as Haptics from 'expo-haptics';
@@ -33,12 +33,12 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { cores as coresEscuras } from './cores';
+import { cores as coresPadrao } from './cores';
 
 /** Uma paleta é qualquer objeto com as chaves de `cores.ts`. */
-export type Paleta = { readonly [K in keyof typeof coresEscuras]: string };
+export type Paleta = { readonly [K in keyof typeof coresPadrao]: string };
 
-const TemaDaUi = createContext<Paleta>(coresEscuras);
+const TemaDaUi = createContext<Paleta>(coresPadrao);
 
 /** Embrulha um pedaço do app numa paleta (o fluxo do dono usa o tema claro). */
 export function ProvedorDeTema({ paleta, children }: { paleta: Paleta; children: ReactNode }) {
