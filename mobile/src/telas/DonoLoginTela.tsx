@@ -84,7 +84,9 @@ export function DonoLoginTela({ faltandoNaConfiguracao, aoEntrar, aoVoltar }: Pr
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={estilos.centro} keyboardShouldPersistTaps="handled">
-        <EmblemaDaLoja nome="Scooby Lanches" tamanho={58} />
+        <View style={estilos.marcaTopo}>
+          <EmblemaDaLoja nome="Scooby Lanches" tamanho={78} />
+        </View>
         <Text accessibilityRole="header" style={estilos.titulo}>
           Entrar como dono
         </Text>
@@ -135,6 +137,7 @@ export function DonoLoginTela({ faltandoNaConfiguracao, aoEntrar, aoVoltar }: Pr
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'space-between' },
   centro: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
+  marcaTopo: { marginBottom: 4 },
   titulo: { color: cores.texto, fontSize: 26, fontWeight: '900' },
   texto: { color: cores.textoFraco, fontSize: 15, lineHeight: 21 },
   mono: { color: cores.destaque, fontSize: 14, fontFamily: 'monospace' },

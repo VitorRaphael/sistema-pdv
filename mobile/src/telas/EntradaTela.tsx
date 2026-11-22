@@ -11,10 +11,28 @@
  * abertura — a pergunta não se repete (ver o `App.tsx`).
  */
 
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { cores } from '../cores';
 import { Cartao, Insignia, Rotulo, Toque } from '../ui';
+
+const sombraElevada: ViewStyle = Platform.select({
+  ios: {
+    shadowColor: '#151821',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+  },
+  android: {
+    elevation: 2,
+  },
+  default: {
+    shadowColor: '#151821',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+  },
+}) as ViewStyle;
 
 type Props = {
   aoEscolherAtendente: () => void;
@@ -25,6 +43,15 @@ export function EntradaTela({ aoEscolherAtendente, aoEscolherDono }: Props) {
   return (
     <View style={estilos.tela}>
       <View style={estilos.centro}>
+        <View style={[estilos.logoMoldura, sombraElevada]}>
+          <Image
+            source={require('../../assets/scooby-logo.png')}
+            resizeMode="contain"
+            accessibilityLabel="Scooby Lanches"
+            accessibilityIgnoresInvertColors
+            style={estilos.logoImagem}
+          />
+        </View>
         <Rotulo style={estilos.sobre}>Food truck</Rotulo>
         <Text accessibilityRole="header" style={estilos.marca}>
           Projeto Turing
@@ -71,7 +98,7 @@ function Escolha({
       accessibilityLabel={`${titulo}. ${texto}`}
       onPress={aoTocar}
     >
-      <Cartao style={estilos.cartao}>
+      <Cartao style={[estilos.cartao, sombraElevada]}>
         <View style={estilos.cartaoTopo}>
           <Insignia glifo={glifo} />
           <View style={estilos.cartaoTitulos}>
@@ -89,11 +116,26 @@ function Escolha({
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'center' },
   centro: { alignItems: 'center', paddingHorizontal: 24, paddingBottom: 32, gap: 6 },
+  logoMoldura: {
+    width: 76,
+    height: 76,
+    borderRadius: 16,
+    marginBottom: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoImagem: { width: 76, height: 76, borderRadius: 16 },
   sobre: { color: cores.textoFraquissimo },
   marca: { color: cores.acento, fontSize: 32, fontWeight: '900' },
   subtitulo: { color: cores.textoFraco, fontSize: 16, textAlign: 'center', marginTop: 4 },
   escolhas: { paddingHorizontal: 20, gap: 14 },
-  cartao: { padding: 18, gap: 12 },
+  cartao: {
+    backgroundColor: cores.superficie,
+    borderColor: cores.borda,
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+  },
   cartaoTopo: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   cartaoTitulos: { flex: 1, gap: 2 },
   cartaoTitulo: { color: cores.texto, fontSize: 21, fontWeight: '800' },

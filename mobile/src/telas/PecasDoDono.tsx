@@ -1,7 +1,7 @@
 /**
  * As peças do design system do app do dono (redesign 2026-11-22):
- * cabeçalho da loja com emblema SVG, seletor segmentado lavanda, cartões brancos
- * elevados com sombra sutil, selos de variação, avatar, barra e linha de lista.
+ * cabeçalho da loja com emblema oficial da marca, seletor segmentado lavanda,
+ * cartões brancos elevados com sombra sutil, selos de variação, avatar, barra e linha de lista.
  * Todas as telas do dono montam com elas para manter unidade visual absoluta.
  *
  * Nada aqui conhece dinheiro: valores chegam prontos, como texto.
@@ -9,7 +9,6 @@
 
 import { ReactNode, createContext, useContext } from 'react';
 import { ActivityIndicator, Image, Platform, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { cores } from '../dono/tema';
 import { iniciais } from '../dono/formato';
@@ -42,28 +41,23 @@ export const sombraSuave: ViewStyle = Platform.select({
 export const LojaContexto = createContext<string>('');
 
 /**
- * Emblema estilizado da loja em SVG (roxo + dourado Scooby Lanches).
- * Pronto para ser substituído por uma imagem PNG da marca quando desejar.
+ * Emblema oficial da marca Scooby Lanches.
  */
-export function EmblemaDaLoja({ nome, tamanho = 44 }: { nome: string; tamanho?: number }) {
-  const letras = iniciais(nome, 2);
+export function EmblemaDaLoja({ nome = 'Scooby Lanches', tamanho = 48 }: { nome?: string; tamanho?: number }) {
+  const raio = Math.round(tamanho * 0.2);
   return (
-    <View style={[estilos.emblemaBox, { width: tamanho, height: tamanho }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Svg width={tamanho} height={tamanho} viewBox="0 0 48 48" style={StyleSheet.absoluteFill}>
-        <Defs>
-          <LinearGradient id="emblemaFundo" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor="#8E44AD" />
-            <Stop offset="1" stopColor="#5B2C6F" />
-          </LinearGradient>
-        </Defs>
-        <Rect x="2" y="2" width="44" height="44" rx="14" fill="url(#emblemaFundo)" />
-        <Rect x="4.5" y="4.5" width="39" height="39" rx="11.5" fill="none" stroke={cores.douradoMarca} strokeWidth="1.6" strokeOpacity={0.75} />
-        <Circle cx="36" cy="11" r="3" fill={cores.douradoMarca} fillOpacity={0.9} />
-        <Path d="M12 35c5 2.4 19 2.4 24 0" stroke={cores.douradoMarca} strokeWidth="2.2" strokeLinecap="round" fill="none" />
-      </Svg>
-      <Text style={[estilos.emblemaLetras, { fontSize: Math.round(tamanho * 0.38) }]} numberOfLines={1}>
-        {letras}
-      </Text>
+    <View
+      style={[estilos.emblemaBox, sombraSuave, { width: tamanho, height: tamanho, borderRadius: raio }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Image
+        source={require('../../assets/scooby-logo.png')}
+        resizeMode="contain"
+        accessibilityLabel={nome}
+        accessibilityIgnoresInvertColors
+        style={{ width: tamanho, height: tamanho, borderRadius: raio }}
+      />
     </View>
   );
 }
@@ -86,7 +80,7 @@ export function CabecalhoDaLoja({
   const nome = loja || 'Sua loja';
   return (
     <View style={estilos.cabecalhoLoja}>
-      <EmblemaDaLoja nome={nome} tamanho={46} />
+      <EmblemaDaLoja nome={nome} tamanho={48} />
       <View style={estilos.cabecalhoMeio}>
         <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={estilos.lojaTitulo}>
           {nome}
@@ -422,14 +416,6 @@ export const textos = StyleSheet.create({
 
 const estilos = StyleSheet.create({
   emblemaBox: { alignItems: 'center', justifyContent: 'center' },
-  emblemaLetras: {
-    color: cores.douradoMarca,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-    textShadowColor: 'rgba(0,0,0,0.35)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
   cabecalhoLoja: {
     flexDirection: 'row',
     alignItems: 'center',
