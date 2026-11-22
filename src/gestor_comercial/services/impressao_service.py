@@ -1168,11 +1168,7 @@ class ImpressaoService:
             BlocoTexto(
                 cupom.linha_de_valor(
                     "Total em vendas",
-                    dinheiro(
-                        resumo.total_dinheiro
-                        + resumo.total_maquininha
-                        + resumo.total_consumo_interno
-                    ),
+                    resumo.total_faturado,
                     largura,
                 )
             )

@@ -537,7 +537,7 @@ class CaixaView(QWidget):
         bloco_direita = QVBoxLayout()
         bloco_direita.setSpacing(2)
         resumo = self._caixa_service.resumo(caixa.id)
-        total_faturado = resumo.total_dinheiro + resumo.total_maquininha + resumo.total_consumo_interno
+        total_faturado = resumo.total_faturado
         valor = QLabel(formatar_reais(total_faturado))
         valor.setObjectName("caixaMiniCardTitulo")
         valor.setAlignment(Qt.AlignmentFlag.AlignRight)

@@ -70,6 +70,15 @@ class ResumoCaixa:
     quantidade_comandas: int
 
     @property
+    def total_faturado(self) -> Decimal:
+        """Tudo que o turno vendeu, em qualquer forma (inclui consumo interno).
+
+        Conta única: a linha "Total" da conferência, o Histórico Diário e o
+        cupom de fechamento leem daqui em vez de somar de novo.
+        """
+        return dinheiro(self.total_dinheiro + self.total_maquininha + self.total_consumo_interno)
+
+    @property
     def diferenca_total(self) -> Decimal | None:
         """Quebra/sobra do turno somando as duas contagens, ou `None` quando o
         turno não foi conferido.
@@ -898,7 +907,7 @@ class CaixaService:
 
         for caixa in caixas:
             resumo = self.resumo(caixa.id)
-            faturamento += resumo.total_dinheiro + resumo.total_maquininha + resumo.total_consumo_interno
+            faturamento += resumo.total_faturado
 
             for forma, valor in self.totais_por_forma(caixa.id).items():
                 por_forma[forma] = por_forma.get(forma, ZERO) + valor
@@ -1005,7 +1014,7 @@ class CaixaService:
         return FechamentoGaveta(
             caixa_id=caixa_id,
             identificacao=identificacao,
-            total_faturado=_faturamento_total_de(resumo),
+            total_faturado=resumo.total_faturado,
             saldo_apurado=dinheiro(saldo_apurado),
             diferenca=resumo.diferenca_total,
         )
@@ -1056,7 +1065,7 @@ class CaixaService:
         senão a soma dos grupos nunca bateria com o faturamento total do
         período. A base de cada comanda é a soma de TODOS os pagamentos dela
         (qualquer forma, inclusive consumo interno), a mesma definição de
-        "faturado" usada em `resumo`/`_faturamento_total_de`.
+        "faturado" usada em `resumo`/`ResumoCaixa.total_faturado`.
         """
         totais: dict[str, Decimal] = {}
         # Uma consulta para o período inteiro, com comanda e atendente já
@@ -1169,14 +1178,6 @@ def periodo_do_turno(momento: datetime) -> str:
     if 12 <= hora < 18:
         return "Tarde"
     return "Noite"
-
-
-def _faturamento_total_de(resumo: ResumoCaixa) -> Decimal:
-    """Mesma regra da linha "Total" de `conferencia_pagamentos` — duplicada
-    aqui (e em `historico_caixa_view._faturamento_total`) de propósito: são
-    duas camadas diferentes (service/view) que não devem depender uma da
-    outra só por essa conta de uma linha."""
-    return resumo.total_dinheiro + resumo.total_maquininha + resumo.total_consumo_interno
 
 
 def _intervalo_do_mes(ano: int, mes: int) -> tuple[date, date]:

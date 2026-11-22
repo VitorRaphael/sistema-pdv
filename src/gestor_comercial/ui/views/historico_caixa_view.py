@@ -241,7 +241,7 @@ class HistoricoCaixaView(QWidget):
         self._painel_atendentes.preencher(self._caixas.ranking_por_atendente(ids))
 
     def _preencher_kpis(self) -> None:
-        faturamentos = [_faturamento_total(resumo) for resumo in self._resumos.values()]
+        faturamentos = [resumo.total_faturado for resumo in self._resumos.values()]
         diferencas = [
             diferenca
             for diferenca in (resumo.diferenca_total for resumo in self._resumos.values())
@@ -290,7 +290,7 @@ class HistoricoCaixaView(QWidget):
     def _preencher_linha(self, linha: int, caixa: Caixa) -> None:
         operador = caixa.fechado_por.nome if caixa.fechado_por is not None else "—"
         resumo = self._resumos[caixa.id]
-        faturamento = _faturamento_total(resumo)
+        faturamento = resumo.total_faturado
         diferenca_total = resumo.diferenca_total
         diferenca = "—" if diferenca_total is None else formatar_reais_com_sinal(diferenca_total)
         turno = "—" if caixa.numero_sequencial_dia is None else f"T{caixa.numero_sequencial_dia}"
@@ -396,9 +396,3 @@ class _CancelamentosDialog(QDialog):
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)
         layout.addWidget(botoes)
-
-
-def _faturamento_total(resumo: ResumoCaixa) -> Decimal:
-    # Mesma regra da linha "Total" de `conferencia_pagamentos`.
-    return resumo.total_dinheiro + resumo.total_maquininha + resumo.total_consumo_interno
-
