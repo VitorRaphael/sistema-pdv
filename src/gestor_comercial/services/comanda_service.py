@@ -70,6 +70,24 @@ class PedidoTotemCriado:
 
 
 @dataclass(frozen=True, slots=True)
+class PedidoDoTotemAguardando:
+    """Uma linha do painel "Totem · N aguardando" do app do atendente.
+
+    Temporário (B2.3): existe até o totem ter API de pagamento própria. `total`
+    é a mesma soma de `calcular_total_a_pagar` (é o que o garçom vai cobrar) e
+    `quantidade_itens` conta unidades, só dos itens não cancelados.
+    """
+
+    comanda_id: int
+    # `Comanda.numero_totem` ("T-017"); `None` só em dado antigo sem número.
+    numero: str | None
+    nome_cliente: str | None
+    aberta_em: datetime
+    total: Decimal
+    quantidade_itens: int
+
+
+@dataclass(frozen=True, slots=True)
 class PreviaDeConferencia:
     """O que o cartão "Fechar conta para conferência" mostra antes de fechar.
 
@@ -337,6 +355,36 @@ class ComandaService:
             if self.uow.itens.existe_na_comanda(comanda.id)
         ]
 
+    def pedidos_do_totem_aguardando_pagamento(self) -> list[PedidoDoTotemAguardando]:
+        """Pedidos do totem ainda não quitados (ABERTA ou EM_CONFERENCIA), o mais antigo primeiro.
+
+        Temporário (B2.3): é o painel do app do atendente para cobrar o que o
+        totem gerou enquanto o totem não cobra sozinho. Duas consultas, qualquer
+        que seja o número de pedidos: as comandas sem mesa em uso e os itens de
+        todas elas de uma vez — somar pedido a pedido seria uma ida ao banco por
+        linha, a cada abertura do painel.
+        """
+        do_totem = sorted(
+            (c for c in self.uow.comandas.listar_balcao_em_uso() if c.origem == "TOTEM"),
+            key=lambda comanda: (comanda.aberta_em, comanda.id),
+        )
+        itens_por_comanda: dict[int, list[ItemComanda]] = {c.id: [] for c in do_totem}
+        for item in self.uow.itens.listar_por_comandas(list(itens_por_comanda)):
+            itens_por_comanda[item.comanda_id].append(item)
+        return [
+            PedidoDoTotemAguardando(
+                comanda_id=comanda.id,
+                numero=comanda.numero_totem,
+                nome_cliente=comanda.nome_cliente,
+                aberta_em=comanda.aberta_em,
+                total=self._somar_itens(itens_por_comanda[comanda.id]),
+                quantidade_itens=sum(
+                    item.quantidade for item in itens_por_comanda[comanda.id] if not item.cancelado
+                ),
+            )
+            for comanda in do_totem
+        ]
+
     def listar_itens(self, comanda_id: int) -> list[ItemComanda]:
         self.buscar(comanda_id)
         return self.uow.itens.listar_por_comanda(comanda_id)
@@ -435,8 +483,17 @@ class ComandaService:
         return self._calcular_subtotal(comanda_id)
 
     def _calcular_subtotal(self, comanda_id: int) -> Decimal:
+        return self._somar_itens(self.uow.itens.listar_por_comanda(comanda_id))
+
+    @staticmethod
+    def _somar_itens(itens: Sequence[ItemComanda]) -> Decimal:
+        """A soma da conta: itens não cancelados, pelo preço congelado no lançamento.
+
+        Separada de `_calcular_subtotal` só para o painel do totem somar vários
+        pedidos lidos numa consulta com a MESMA regra, e não com uma cópia dela.
+        """
         total = ZERO
-        for item in self.uow.itens.listar_por_comanda(comanda_id):
+        for item in itens:
             if not item.cancelado:
                 total += dinheiro(item.preco_unit_congelado) * item.quantidade
         return dinheiro(total)

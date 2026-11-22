@@ -328,3 +328,39 @@ def test_grade_de_mesas_acha_a_comanda_em_uso_de_cada_mesa(uow, comandas, gerent
     assert em_uso[conferencia.id].status is StatusComanda.EM_CONFERENCIA
     for mesa in (ocupada, conferencia):
         assert em_uso[mesa.id].id == uow.comandas.buscar_aberta_por_mesa(mesa.id).id
+
+
+# ----------------------------------------------------------------------
+# Painel do totem no app do atendente (B2.3, temporário)
+# ----------------------------------------------------------------------
+
+
+def test_pedidos_do_totem_aguardando_nao_cresce_com_os_pedidos_nem_com_os_itens(
+    uow, comandas, gerente, produto, caixa_aberto
+):
+    """O painel "Totem · N aguardando" é lido a cada abertura, no PDV fraco da
+    loja: o total de cada pedido não pode custar uma ida ao banco por pedido."""
+    import uuid
+
+    from gestor_comercial.services.comanda_service import ItemParaLancar
+
+    def pedir(linhas: int) -> None:
+        comandas.criar_pedido_totem(
+            [ItemParaLancar(produto.id, 1) for _ in range(linhas)], str(uuid.uuid4())
+        )
+
+    for _ in range(2):
+        pedir(linhas=1)
+    com_poucos = consultas_de(uow.session, comandas.pedidos_do_totem_aguardando_pagamento)
+
+    for _ in range(4):
+        pedir(linhas=3)
+    com_muitos = consultas_de(uow.session, comandas.pedidos_do_totem_aguardando_pagamento)
+
+    assert len(comandas.pedidos_do_totem_aguardando_pagamento()) == 6
+    # Duas consultas: as comandas em uso e os itens de todas elas de uma vez.
+    assert com_poucos == com_muitos, (
+        f"o painel do totem passou de {com_poucos} para {com_muitos} consultas com o número "
+        "de pedidos — voltou a somar a conta pedido a pedido."
+    )
+    assert com_muitos <= 2

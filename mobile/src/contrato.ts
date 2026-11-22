@@ -171,7 +171,8 @@ export type ContaParaPagamento = {
   por_pessoa: string[];
 };
 
-/** `POST /comandas/{id}/fechar-conta`. `impressao` é `null` se a conta já estava fechada. */
+/** `POST /comandas/{id}/fechar-conta`. `impressao` é `null` se a conta já estava fechada
+ * ou se é pedido do totem (que não tem pré-conta). */
 export type ContaFechada = ContaParaPagamento & {
   impressao: ResultadoDaImpressao | null;
 };
@@ -208,6 +209,29 @@ export type PagamentoAceito = {
   /** `true` = quitou: mesa livre, e `impressao` é o recibo. */
   comanda_fechada: boolean;
   impressao: ResultadoDaImpressao | null;
+};
+
+/**
+ * Um pedido do totem esperando pagamento (`GET /totem/comandas`). **Temporário**
+ * (B2.3): existe até o totem ter API de pagamento própria.
+ */
+export type ComandaDoTotem = {
+  id: number;
+  /** "T-017", como o totem e a via do cliente mostram. */
+  numero: string;
+  nome_cliente: string | null;
+  /** Dinheiro em texto: o mesmo `total` de `GET /comandas/{id}/pagamento`. */
+  total: string;
+  /** Hora local da abertura, ISO 8601 sem fuso ("2026-11-22T19:03:12"). */
+  aberta_em: string;
+  /** Unidades dos itens não cancelados, contadas no Núcleo. */
+  quantidade_itens: number;
+};
+
+/** Os pedidos do totem ainda não quitados, o mais antigo primeiro. */
+export type ComandasDoTotem = {
+  versao_contrato: number;
+  comandas: ComandaDoTotem[];
 };
 
 /** O corpo de erro do contrato. `codigo` é o nome da classe lá no Núcleo. */

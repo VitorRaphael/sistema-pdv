@@ -23,6 +23,7 @@ import {
   CancelamentoAceito,
   Cardapio,
   ComandaDetalhada,
+  ComandasDoTotem,
   ContaFechada,
   ContaParaPagamento,
   FotosDoCardapio,
@@ -299,6 +300,16 @@ export async function registrarPagamento(
     corpo: pagamento,
     segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
   });
+}
+
+/**
+ * Os pedidos do totem que esperam pagamento, para o garçom cobrar pelo
+ * celular. **Temporário** (B2.3), até o totem ter API de pagamento própria. Só
+ * leitura e só do atendente: o pagamento segue por `fecharConta` e
+ * `registrarPagamento`, como na mesa.
+ */
+export async function comandasDoTotem(conexao: Conexao): Promise<ComandasDoTotem> {
+  return chamar<ComandasDoTotem>(`${conexao.url}/api/v1/totem/comandas`, { token: conexao.token });
 }
 
 export async function previaTotem(
