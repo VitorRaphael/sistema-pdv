@@ -16,6 +16,7 @@ from gestor_comercial.repository.fila_impressao_repository import FilaImpressaoR
 from gestor_comercial.repository.fila_nuvem_repository import FilaNuvemRepository
 from gestor_comercial.repository.pedido_remoto_repository import PedidoRemotoRepository
 from gestor_comercial.repository.funcionario_repository import FuncionarioRepository
+from gestor_comercial.repository.idempotencia_repository import IdempotenciaRepository
 from gestor_comercial.repository.impressora_repository import ImpressoraRepository
 from gestor_comercial.repository.item_comanda_repository import ItemComandaRepository
 from gestor_comercial.repository.loja_config_repository import LojaConfigRepository
@@ -64,6 +65,7 @@ class UnitOfWork:
         self.fila_impressao = FilaImpressaoRepository(self.session)
         self.fila_nuvem = FilaNuvemRepository(self.session)
         self.pedidos_remotos = PedidoRemotoRepository(self.session)
+        self.idempotencia = IdempotenciaRepository(self.session)
         self.loja_config = LojaConfigRepository(self.session)
         self.preferencias = PreferenciaRepository(self.session)
 

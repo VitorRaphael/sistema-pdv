@@ -22,6 +22,7 @@ export type Saude = {
   loja: string;
   /** `false` = este PDV não tem token nenhum: procure o QR, não é erro de senha. */
   pareado: boolean;
+  caixa_aberto?: boolean;
 };
 
 export type SubcategoriaDoCardapio = {
@@ -85,6 +86,8 @@ export type Pedido = {
   mesa_id?: number | null;
   comanda_id?: number | null;
   funcionario_id?: number | null;
+  /** Chave UUID de idempotência: o mesmo valor devolve o pedido já gravado. */
+  chave?: string;
   itens: ItemDoPedido[];
 };
 
@@ -186,6 +189,8 @@ export type Pagamento = {
   funcionario_id?: number | null;
   /** O JSON do traço (`{"v":1,"w","h","tracos"}`); só no consumo interno. */
   assinatura?: string | null;
+  /** Chave UUID de idempotência: o mesmo valor devolve o pagamento já gravado. */
+  chave?: string;
 };
 
 export type PagamentoAceito = {
@@ -206,4 +211,38 @@ export type ErroDoNucleo = {
   erro: string;
   mensagem: string;
   codigo: string;
+};
+
+export type LinhaDaPreviaTotem = {
+  produto_id: number;
+  nome: string;
+  quantidade: number;
+  /** Dinheiro em texto vindo do Núcleo. */
+  unitario: string;
+  /** Dinheiro em texto vindo do Núcleo. */
+  subtotal: string;
+  observacao: string | null;
+};
+
+export type PreviaTotem = {
+  versao_contrato: number;
+  linhas: LinhaDaPreviaTotem[];
+  /** Dinheiro em texto vindo do Núcleo. */
+  total: string;
+};
+
+export type PedidoTotem = {
+  chave: string;
+  itens: ItemDoPedido[];
+  nome_cliente?: string;
+  tipo_consumo?: 'LOCAL' | 'VIAGEM';
+};
+
+export type PedidoTotemAceito = {
+  versao_contrato: number;
+  comanda_id: number;
+  numero: string;
+  /** Dinheiro em texto vindo do Núcleo. */
+  total: string;
+  impressao: ResultadoDaImpressao;
 };

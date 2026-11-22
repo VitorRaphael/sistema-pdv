@@ -21,10 +21,12 @@ from __future__ import annotations
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.repository.preferencia_repository import TEMA, TEMA_CLARO, TEMA_ESCURO
 from gestor_comercial.repository.unit_of_work import UnitOfWork
+from gestor_comercial.services.transacao import transacional
 
 _TEMA_POR_VALOR = {TEMA_CLARO: True, TEMA_ESCURO: False}
 
 
+@transacional
 class PreferenciaService:
     def __init__(self, uow: UnitOfWork) -> None:
         self.uow = uow

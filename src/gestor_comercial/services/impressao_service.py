@@ -40,7 +40,7 @@ from decimal import Decimal
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.domain.caixa import Caixa
 from gestor_comercial.domain.comanda import Comanda
-from gestor_comercial.domain.enums import FormaPagamento, StatusCaixa
+from gestor_comercial.domain.enums import FormaPagamento, StatusCaixa, StatusComanda
 from gestor_comercial.domain.fila_impressao import ItemFilaImpressao
 from gestor_comercial.domain.impressora import Impressora
 from gestor_comercial.domain.item_comanda import ItemComanda
@@ -63,6 +63,7 @@ from gestor_comercial.hardware.impressora_escpos import abrir_driver as abrir_dr
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services import formatador_cupom as cupom
 from gestor_comercial.services import recibo_formatter as recibo
+from gestor_comercial.services import via_cliente_formatter as via_cliente
 from gestor_comercial.services.auth_service import AuthService
 from gestor_comercial.services.caixa_service import (
     FORMAS_MAQUININHA,
@@ -161,7 +162,6 @@ class _GrupoDeImpressao:
     motivos: list[str] = field(default_factory=list)
 
 
-@transacional
 def _tamanhos_do_cupom(impressora: Impressora) -> tuple[int, "Fraction", int, int]:
     """(largura do corpo, razão destaque/corpo, escala do corpo, escala do destaque).
 
@@ -192,6 +192,7 @@ def _aplicar_tamanho(documento: Documento, corpo: int, destaque: int) -> Documen
     return saida
 
 
+@transacional
 class ImpressaoService:
     """Roteia e imprime comanda de produção, recibo do cliente e fechamento (§3.12)."""
 
@@ -233,6 +234,10 @@ class ImpressaoService:
         clica em Imprimir duas vezes seguidas, não um erro.
         """
         comanda = self._buscar_comanda(comanda_id)
+        if comanda.origem == "TOTEM" and comanda.status is not StatusComanda.FECHADA:
+            raise RegraDeNegocioError(
+                "Pedido do totem vai para a cozinha quando o pagamento for registrado."
+            )
         itens = self.uow.itens.listar_nao_impressos_por_comanda(comanda.id)
         if not itens:
             return []
@@ -292,6 +297,46 @@ class ImpressaoService:
         return self._imprimir_grupos(comanda, itens, datetime.now(), False, cancelamento=True)
 
     # ------------------------------------------------------------------
+    # Via do cliente (Totem — Modo A)
+    # ------------------------------------------------------------------
+
+    def imprimir_via_do_cliente(self, comanda_id: int) -> ResultadoImpressao:
+        """Via do cliente com número do pedido do totem, na impressora padrão."""
+        comanda = self._buscar_comanda(comanda_id)
+        itens = [
+            item for item in self.uow.itens.listar_por_comanda(comanda.id) if not item.cancelado
+        ]
+
+        padrao = self.uow.impressoras.buscar_padrao()
+        if padrao is None:
+            return self._sem_impressora_padrao("a via do cliente", len(itens))
+
+        largura, _razao, corpo, destaque = _tamanhos_do_cupom(padrao)
+        config = self.uow.loja_config.obter()
+        nome_loja = getattr(config, "nome_loja", None) if config is not None else None
+        numero = comanda.numero_totem or f"T-{comanda.id:03d}"
+        total = self._comandas.calcular_total(comanda.id)
+        documento = via_cliente.montar_via_cliente(
+            nome_loja=nome_loja,
+            numero=numero,
+            quando=datetime.now(),
+            itens=[
+                via_cliente.ItemViaCliente(
+                    quantidade=item.quantidade,
+                    nome=item.produto.nome,
+                    observacao=item.observacao,
+                )
+                for item in itens
+            ],
+            total=total,
+            largura=largura,
+            nome_cliente=comanda.nome_cliente,
+            tipo_consumo=comanda.tipo_consumo,
+        )
+        documento = _aplicar_tamanho(documento, corpo, destaque)
+        return self._enviar(padrao, documento, len(itens), f"Via do cliente {numero}")
+
+    # ------------------------------------------------------------------
     # Recibo do cliente
     # ------------------------------------------------------------------
 
@@ -308,6 +353,20 @@ class ImpressaoService:
 
         documento = self._documento_recibo(comanda, itens, padrao, datetime.now())
         return self._enviar(padrao, documento, len(itens), "Recibo do cliente")
+
+    def imprimir_ao_quitar(self, comanda_id: int) -> list[ResultadoImpressao]:
+        """Caminho único de impressão após quitação (API de pagamento e tela do PDV).
+
+        Para comandas do totem (`origem == "TOTEM"`), envia primeiro a produção
+        pendente para a cozinha (D2: só produz depois de pago) e depois o recibo.
+        Para todas as outras comandas, imprime exatamente só o recibo como hoje.
+        """
+        comanda = self._buscar_comanda(comanda_id)
+        resultados: list[ResultadoImpressao] = []
+        if comanda.origem == "TOTEM":
+            resultados.extend(self.imprimir_comanda(comanda_id))
+        resultados.append(self.imprimir_recibo(comanda_id))
+        return resultados
 
     # ------------------------------------------------------------------
     # Pré-conta (fechamento para conferência)
@@ -799,6 +858,22 @@ class ImpressaoService:
             BlocoTexto(linha, negrito=True, centralizado=True)
             for linha in cupom.quebrar(f"Relatório para {impressora.nome}", largura)
         ]
+        if comanda.origem == "TOTEM":
+            documento.append(
+                BlocoTexto(
+                    self._destino_da_comanda(comanda),
+                    negrito=True,
+                    centralizado=True,
+                    ampliado=True,
+                )
+            )
+            consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
+            if consumo:
+                documento.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+            cliente = (comanda.nome_cliente or "").strip()
+            if cliente:
+                for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+                    documento.append(BlocoTexto(linha, negrito=True))
         if segunda_via:
             documento.append(BlocoTexto("2ª VIA", negrito=True, centralizado=True))
 
@@ -806,14 +881,17 @@ class ImpressaoService:
         # texto livre e `funcionarios.nome` aceita 120 caracteres, então numa
         # bobina de 32 colunas o par não cabe — e é o NOME que a impressora
         # cortaria. Não cabendo, cada um desce para a linha dele.
-        documento.extend(
-            BlocoTexto(linha)
-            for linha in cupom.duas_colunas_ou_empilhado(
-                self._destino_rotulado(comanda),
-                f"Atendente: {self._nome_do_atendente(comanda)}",
-                largura,
+        if comanda.origem == "TOTEM":
+            documento.append(BlocoTexto(f"Atendente: {self._nome_do_atendente(comanda)}"))
+        else:
+            documento.extend(
+                BlocoTexto(linha)
+                for linha in cupom.duas_colunas_ou_empilhado(
+                    self._destino_rotulado(comanda),
+                    f"Atendente: {self._nome_do_atendente(comanda)}",
+                    largura,
+                )
             )
-        )
         # Empilha em vez de cortar: numa bobina de 32 colunas o rótulo inteiro
         # mais a data não cabem, e `duas_colunas` cortaria a palavra no meio
         # ("Marco de impress"). Uma linha a mais custa menos que um rótulo
@@ -934,15 +1012,37 @@ class ImpressaoService:
                 BlocoTexto(cupom.linha_de_valor("A RECEBER", restante, largura), negrito=True)
             )
 
+        local_rodape = (
+            via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo) or "Autoatendimento"
+            if comanda.origem == "TOTEM"
+            else self._destino_da_comanda(comanda)
+        )
         documento.extend(
             recibo.rodape(
                 self._nome_do_atendente(comanda),
-                self._destino_da_comanda(comanda),
+                local_rodape,
                 recibo.permanencia(comanda.aberta_em, comanda.fechada_em or agora),
                 largura,
                 despedida="Obrigado e volte sempre!",
             )
         )
+        if comanda.origem == "TOTEM":
+            cabecalho_totem: Documento = [
+                BlocoTexto(
+                    self._destino_da_comanda(comanda),
+                    negrito=True,
+                    centralizado=True,
+                    ampliado=True,
+                )
+            ]
+            consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
+            if consumo:
+                cabecalho_totem.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+            cliente = (comanda.nome_cliente or "").strip()
+            if cliente:
+                for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+                    cabecalho_totem.append(BlocoTexto(linha, negrito=True, centralizado=True))
+            documento = cabecalho_totem + documento
         return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_pre_conta(
@@ -984,15 +1084,37 @@ class ImpressaoService:
                 "TOTAL A PAGAR", total_a_pagar, largura, escala, preenchimento="."
             )
         )
+        local_rodape = (
+            via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo) or "Autoatendimento"
+            if comanda.origem == "TOTEM"
+            else self._destino_da_comanda(comanda)
+        )
         documento.extend(
             recibo.rodape(
                 self._nome_do_atendente(comanda),
-                self._destino_da_comanda(comanda),
+                local_rodape,
                 recibo.permanencia(comanda.aberta_em, comanda.em_conferencia_em or agora),
                 largura,
                 despedida="Pague na mesa ou no caixa",
             )
         )
+        if comanda.origem == "TOTEM":
+            cabecalho_totem = [
+                BlocoTexto(
+                    self._destino_da_comanda(comanda),
+                    negrito=True,
+                    centralizado=True,
+                    ampliado=True,
+                )
+            ]
+            consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
+            if consumo:
+                cabecalho_totem.append(BlocoTexto(consumo, negrito=True, centralizado=True))
+            cliente = (comanda.nome_cliente or "").strip()
+            if cliente:
+                for linha in cupom.quebrar(f"Cliente: {cliente}", largura):
+                    cabecalho_totem.append(BlocoTexto(linha, negrito=True, centralizado=True))
+            documento = cabecalho_totem + documento
         return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_fechamento(
@@ -1396,16 +1518,19 @@ class ImpressaoService:
 
     @staticmethod
     def _destino_da_comanda(comanda: Comanda) -> str:
-        """'MESA 12' ou 'BALCÃO' — para onde o pedido vai.
+        """'MESA 12', 'TOTEM T-017' ou 'BALCÃO' — para onde o pedido vai.
 
         Sem dois-pontos porque quem a usa é o rodapé do cupom do cliente, que
         já a prefixa com "LOCAL: " — o cupom de produção, que precisa do
         rótulo pontuado, usa `_destino_rotulado`.
         """
         mesa = getattr(comanda, "mesa", None)
-        if mesa is None:
-            return "BALCÃO"
-        return f"MESA {mesa.numero}"
+        if mesa is not None:
+            return f"MESA {mesa.numero}"
+        if getattr(comanda, "origem", None) == "TOTEM":
+            numero = getattr(comanda, "numero_totem", None) or f"T-{comanda.id:03d}"
+            return f"TOTEM {numero}"
+        return "BALCÃO"
 
     @classmethod
     def _destino_rotulado(cls, comanda: Comanda) -> str:

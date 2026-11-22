@@ -441,6 +441,43 @@ class MesasView(QWidget):
         for resumo in ativas:
             layout.insertWidget(layout.count() - 1, self._montar_linha_comanda(resumo))
 
+        for comanda in self._comanda_service.listar_comandas_balcao_ativas():
+            layout.insertWidget(layout.count() - 1, self._montar_linha_comanda_balcao(comanda))
+
+    def _montar_linha_comanda_balcao(self, comanda: Comanda) -> QWidget:
+        linha = QWidget()
+        layout = QHBoxLayout(linha)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        em_conferencia = comanda.status is StatusComanda.EM_CONFERENCIA
+        ponto = QLabel("●")
+        ponto.setObjectName("comandaListaPontoFechando" if em_conferencia else "comandaListaPontoOcupada")
+        layout.addWidget(ponto)
+
+        if comanda.origem == "TOTEM":
+            numero = comanda.numero_totem or f"T-{comanda.id:03d}"
+            rotulo = f"TOTEM {numero} · aguardando pagamento"
+        else:
+            rotulo = f"Balcão #{comanda.id}"
+        titulo = QLabel(rotulo)
+        titulo.setObjectName("comandaListaMesa")
+        layout.addWidget(titulo)
+
+        layout.addStretch()
+
+        valor = QLabel(formatar_reais(self._comanda_service.calcular_total(comanda.id)))
+        valor.setObjectName("comandaListaValor")
+        layout.addWidget(valor)
+
+        botao = QPushButton("Abrir")
+        botao.setObjectName(f"comandaBalcao-{comanda.id}")
+        botao.setProperty("variante", "secundario")
+        botao.setCursor(Qt.CursorShape.PointingHandCursor)
+        botao.clicked.connect(lambda _=False, c=comanda: self.comanda_aberta.emit(c))
+        layout.addWidget(botao)
+        return linha
+
     def _montar_linha_comanda(self, resumo: _ResumoMesa) -> QWidget:
         linha = QWidget()
         layout = QHBoxLayout(linha)

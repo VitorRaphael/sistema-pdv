@@ -17,7 +17,10 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.projetoturing.atendente"
+      "package": "com.projetoturing.atendente",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -28,6 +31,9 @@
         "authDomain": "projeto-turing.firebaseapp.com",
         "projectId": "projeto-turing",
         "appId": "1:565076099077:web:5473fdb3288bba42c59c6c"
+      },
+      "eas": {
+        "projectId": "fcc1eb99-6744-4362-97f6-143b4707db36"
       }
     },
     "plugins": [
@@ -40,7 +46,15 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ]
   }
 }

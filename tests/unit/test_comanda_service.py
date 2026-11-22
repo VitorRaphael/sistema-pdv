@@ -757,3 +757,51 @@ def test_mesas_diferentes_tem_comandas_diferentes(comandas, uow, gerente, caixa_
 
     assert primeira.id != segunda.id
     assert segunda.mesa_id == outra_mesa.id
+
+
+def test_lancar_itens_tudo_ou_nada_com_terceiro_arquivado(comandas, comanda, produto, uow):
+    from gestor_comercial.services.comanda_service import ItemParaLancar
+
+    segundo = uow.produtos.salvar(
+        Produto(nome="Batata", preco=Decimal("12.00"), categoria_id=produto.categoria_id, ativo=True)
+    )
+    arquivado = uow.produtos.salvar(
+        Produto(
+            nome="Lanche Excluído",
+            preco=Decimal("20.00"),
+            categoria_id=produto.categoria_id,
+            ativo=False,
+            arquivado=True,
+        )
+    )
+    uow.commit()
+
+    with pytest.raises(
+        RegraDeNegocioError,
+        match="O produto Lanche Excluído foi excluído do cardápio e não pode ser vendido.",
+    ):
+        comandas.lancar_itens(
+            comanda.id,
+            [
+                ItemParaLancar(produto.id, 1),
+                ItemParaLancar(segundo.id, 2),
+                ItemParaLancar(arquivado.id, 1),
+            ],
+        )
+
+    assert comandas.listar_itens(comanda.id) == []
+
+
+def test_lancar_itens_grava_lote_em_uma_transacao(comandas, comanda, produto, uow):
+    from gestor_comercial.services.comanda_service import ItemParaLancar
+
+    lancados = comandas.lancar_itens(
+        comanda.id,
+        [
+            ItemParaLancar(produto.id, 1, "sem cebola"),
+            ItemParaLancar(produto.id, 2),
+        ],
+    )
+
+    assert len(lancados) == 2
+    assert len(comandas.listar_itens(comanda.id)) == 2

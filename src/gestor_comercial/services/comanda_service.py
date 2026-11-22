@@ -8,16 +8,20 @@ vivem no mesmo arquivo porque toda regra de item depende do status da comanda
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
 
+from sqlalchemy.exc import IntegrityError
+
+from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import StatusComanda, StatusMesa
 from gestor_comercial.domain.item_comanda import ItemComanda
 from gestor_comercial.domain.mesa import Mesa
+from gestor_comercial.domain.produto import Produto
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.auth_service import AuthService
@@ -27,6 +31,43 @@ from gestor_comercial.services.exceptions import (
     RegraDeNegocioError,
 )
 from gestor_comercial.services.transacao import transacional
+
+@dataclass(frozen=True, slots=True)
+class ItemParaLancar:
+    """Um item a ser lançado em lote por `ComandaService.lancar_itens`."""
+
+    produto_id: int
+    quantidade: int
+    observacao: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LinhaDaPrevia:
+    """Uma linha calculada pela prévia do totem, sem gravar no banco."""
+
+    produto_id: int
+    nome: str
+    quantidade: int
+    unitario: Decimal
+    subtotal: Decimal
+    observacao: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Previa:
+    """Prévia de preço do pedido do totem: linhas e total em Decimal."""
+
+    linhas: tuple[LinhaDaPrevia, ...]
+    total: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PedidoTotemCriado:
+    """Resultado de `criar_pedido_totem`: a comanda e se veio de reenvio (idempotência)."""
+
+    comanda: Comanda
+    ja_existia: bool
+
 
 @dataclass(frozen=True, slots=True)
 class PreviaDeConferencia:
@@ -119,6 +160,12 @@ class PainelDaComanda:
     # Já foram: agrupados por produto e preço, cancelados com PIN.
     enviados: tuple[LinhaDoPainel, ...]
     total_pago: Decimal
+    origem_comanda: str | None = None
+
+    @property
+    def totem_aguardando_pagamento(self) -> bool:
+        """Comanda do totem ainda não quitada: produção bloqueada até o pagamento."""
+        return self.origem_comanda == "TOTEM" and self.status is not StatusComanda.FECHADA
 
     @property
     def origem(self) -> str:
@@ -182,7 +229,7 @@ class ComandaService:
     # Abertura (porte de ComandaService.abrir / abrirBalcao)
     # ------------------------------------------------------------------
 
-    def abrir_por_mesa(self, mesa_id: int) -> Comanda:
+    def abrir_por_mesa(self, mesa_id: int, *, confirmar: bool = True) -> Comanda:
         """Abre a comanda da mesa, ou devolve a que já estiver aberta nela."""
         mesa = self.uow.mesas.buscar_por_id(mesa_id)
         if mesa is None:
@@ -195,7 +242,7 @@ class ComandaService:
         if existente is not None:
             return existente
 
-        return self._criar(mesa_id=mesa_id)
+        return self._criar(mesa_id=mesa_id) if confirmar else self._criar_sem_commit(mesa_id=mesa_id)
 
     def abrir_balcao(self) -> Comanda:
         """Abre uma comanda de balcão (sem mesa), reaproveitando uma vazia se houver."""
@@ -203,12 +250,14 @@ class ComandaService:
         # desistência do cliente deixava lixo aberto na tela. Reaproveitar a
         # vazia mantém a lista de comandas abertas limpa.
         for comanda in self.uow.comandas.listar_balcao_abertas():
+            if comanda.origem == "TOTEM":
+                continue
             if not self.uow.itens.existe_na_comanda(comanda.id):
                 return comanda
 
         return self._criar(mesa_id=None)
 
-    def _criar(self, mesa_id: int | None) -> Comanda:
+    def _criar_sem_commit(self, mesa_id: int | None) -> Comanda:
         # DIVERGÊNCIA do Java: aqui `Comanda.caixa_id` é NOT NULL, porque é o
         # vínculo que o fechamento de caixa usa para saber quais vendas são
         # dele. Sem caixa aberto não há onde pendurar a venda.
@@ -227,10 +276,16 @@ class ComandaService:
             caixa_id=caixa.id,
         )
         self.uow.comandas.salvar(comanda)
+        return comanda
+
+    def _criar(self, mesa_id: int | None) -> Comanda:
+        comanda = self._criar_sem_commit(mesa_id=mesa_id)
         self.uow.commit()
         return comanda
 
-    def definir_atendente(self, comanda_id: int, funcionario_id: int | None) -> Comanda:
+    def definir_atendente(
+        self, comanda_id: int, funcionario_id: int | None, *, confirmar: bool = True
+    ) -> Comanda:
         """Define/troca qual `Funcionario` (garçom/atendente) atendeu a comanda.
 
         Independente de quem está logado (`usuario_id`, obrigatório e
@@ -248,7 +303,8 @@ class ComandaService:
                 )
         comanda.atendente_id = funcionario_id
         self.uow.comandas.salvar(comanda)
-        self.uow.commit()
+        if confirmar:
+            self.uow.commit()
         return comanda
 
     # ------------------------------------------------------------------
@@ -270,6 +326,14 @@ class ComandaService:
         return [
             comanda
             for comanda in self.uow.comandas.listar_por_status(StatusComanda.ABERTA)
+            if self.uow.itens.existe_na_comanda(comanda.id)
+        ]
+
+    def listar_comandas_balcao_ativas(self) -> list[Comanda]:
+        """Comandas de balcão/totem em uso (ABERTA ou EM_CONFERENCIA) que já têm itens."""
+        return [
+            comanda
+            for comanda in self.uow.comandas.listar_balcao_em_uso()
             if self.uow.itens.existe_na_comanda(comanda.id)
         ]
 
@@ -331,6 +395,7 @@ class ComandaService:
             pendentes=pendentes,
             enviados=enviados,
             total_pago=dinheiro(pago),
+            origem_comanda=comanda.origem,
         )
 
     @staticmethod
@@ -389,16 +454,7 @@ class ComandaService:
     # Itens (porte de ItemComandaService.java)
     # ------------------------------------------------------------------
 
-    def lancar_item(
-        self,
-        comanda_id: int,
-        produto_id: int,
-        quantidade: int,
-        observacao: str | None = None,
-    ) -> ItemComanda:
-        comanda = self.buscar(comanda_id)
-        self._exigir_aberta(comanda, "lançar novos itens")
-
+    def _validar_produto_vendavel(self, produto_id: int, quantidade: int) -> Produto:
         produto = self.uow.produtos.buscar_por_id(produto_id)
         if produto is None:
             raise RecursoNaoEncontradoError(f"Produto não encontrado (código {produto_id}).")
@@ -419,20 +475,28 @@ class ComandaService:
             raise RegraDeNegocioError("Informe a quantidade em número inteiro.")
         if quantidade <= 0:
             raise RegraDeNegocioError("A quantidade deve ser maior que zero.")
+        return produto
 
-        # A comanda existe desde o clique na mesa (precisa de linha própria
-        # pra pendurar item nela), mas pro operador ela só "começa" quando o
-        # primeiro item é de fato lançado — é o que marca `aberta_em` (e por
-        # tabela o relógio mostrado na tela) e ocupa a mesa (`_ocupar_mesa`).
-        primeiro_item = not self.uow.itens.existe_na_comanda(comanda.id)
+    @staticmethod
+    def _preco_congelado(produto: Produto) -> Decimal:
+        """Regra única de preço congelado — usada na prévia e na gravação."""
+        return dinheiro(produto.preco)
 
-        item = ItemComanda(
-            comanda_id=comanda.id,
+    def _montar_item(
+        self,
+        comanda_id: int,
+        produto: Produto,
+        quantidade: int,
+        observacao: str | None,
+        agora: datetime,
+    ) -> ItemComanda:
+        return ItemComanda(
+            comanda_id=comanda_id,
             produto_id=produto.id,
             quantidade=quantidade,
             # Preço congelado: se o cardápio subir de preço no meio do
             # atendimento, a conta do cliente continua a que ele viu.
-            preco_unit_congelado=dinheiro(produto.preco),
+            preco_unit_congelado=self._preco_congelado(produto),
             # Custo congelado NO MESMO instante que o preço, e não no fechamento
             # da conta: são as duas metades da mesma comparação, e tiradas em
             # instantes diferentes elas comparariam o preço de segunda com o
@@ -442,19 +506,179 @@ class ComandaService:
             # `None` passa direto como `None`: produto sem custo informado gera
             # item sem custo conhecido, e não item que custou zero.
             custo_unit_congelado=dinheiro(produto.custo) if produto.custo is not None else None,
-            lancado_em=datetime.now(),
+            lancado_em=agora,
             observacao=self._limpar_texto(observacao),
             cancelado=False,
         )
-        self.uow.itens.salvar(item)
+
+    def _lancar_itens_sem_commit(
+        self, comanda: Comanda, itens: Sequence[ItemParaLancar]
+    ) -> list[ItemComanda]:
+        self._exigir_aberta(comanda, "lançar novos itens")
+        if not itens:
+            raise RegraDeNegocioError("Informe ao menos um item para lançar.")
+
+        # Valida todos os itens ANTES de gravar qualquer um: se o último falhar,
+        # nenhum flush parcial acontece.
+        validados = [
+            (self._validar_produto_vendavel(entrada.produto_id, entrada.quantidade), entrada)
+            for entrada in itens
+        ]
+
+        # A comanda existe desde o clique na mesa (precisa de linha própria
+        # pra pendurar item nela), mas pro operador ela só "começa" quando o
+        # primeiro item é de fato lançado — é o que marca `aberta_em` (e por
+        # tabela o relógio mostrado na tela) e ocupa a mesa (`_ocupar_mesa`).
+        primeiro_item = not self.uow.itens.existe_na_comanda(comanda.id)
+        agora = datetime.now()
+        lancados: list[ItemComanda] = []
+        for produto, entrada in validados:
+            item = self._montar_item(
+                comanda.id, produto, entrada.quantidade, entrada.observacao, agora
+            )
+            self.uow.itens.salvar(item)
+            lancados.append(item)
 
         if primeiro_item:
-            comanda.aberta_em = datetime.now()
+            comanda.aberta_em = agora
             self.uow.comandas.salvar(comanda)
 
         self._ocupar_mesa(comanda)
-        self.uow.commit()
-        return item
+        return lancados
+
+    def previa(self, itens: Sequence[ItemParaLancar]) -> Previa:
+        """Calcula linhas e total do pedido do totem sem gravar nada no banco.
+
+        Usa a mesma validação (`_validar_produto_vendavel`) e a mesma função de
+        preço (`_preco_congelado`) da gravação, garantindo que a revisão mostre
+        o valor exato que será gravado.
+        """
+        caixa = self.uow.caixas.buscar_aberto()
+        if caixa is None:
+            raise RegraDeNegocioError(
+                "Não há caixa aberto. Abra o caixa antes de iniciar uma comanda."
+            )
+        if not itens:
+            raise RegraDeNegocioError("Informe ao menos um item para lançar.")
+
+        linhas: list[LinhaDaPrevia] = []
+        total = ZERO
+        for entrada in itens:
+            produto = self._validar_produto_vendavel(entrada.produto_id, entrada.quantidade)
+            unitario = self._preco_congelado(produto)
+            subtotal = dinheiro(unitario * entrada.quantidade)
+            total = dinheiro(total + subtotal)
+            linhas.append(
+                LinhaDaPrevia(
+                    produto_id=produto.id,
+                    nome=produto.nome,
+                    quantidade=entrada.quantidade,
+                    unitario=unitario,
+                    subtotal=subtotal,
+                    observacao=self._limpar_texto(entrada.observacao),
+                )
+            )
+        return Previa(linhas=tuple(linhas), total=total)
+
+    def criar_pedido_totem(
+        self,
+        itens: Sequence[ItemParaLancar],
+        chave: str,
+        *,
+        nome_cliente: str | None = None,
+        tipo_consumo: str | None = None,
+    ) -> PedidoTotemCriado:
+        """Cria um pedido do totem numa única transação, com número por turno e idempotência.
+
+        Sempre abre comanda nova (`origem="TOTEM"`, `mesa_id=None`). Em colisão
+        concorrente no número do turno (`IntegrityError`), faz rollback explícito
+        e tenta novamente até 3 vezes. Em colisão na chave de idempotência,
+        devolve a comanda já gravada (ou 409 se a chave pertencer a outro escopo).
+        """
+        existente = self.uow.idempotencia.buscar_por_chave(chave)
+        if existente is not None:
+            return self._pedido_totem_existente(existente)
+
+        nome_limpo = self._limpar_texto(nome_cliente)
+        if nome_limpo is not None:
+            nome_limpo = nome_limpo[:40]
+        consumo_limpo = tipo_consumo if tipo_consumo in ("LOCAL", "VIAGEM") else None
+
+        for _tentativa in range(3):
+            try:
+                caixa = self.uow.caixas.buscar_aberto()
+                if caixa is None:
+                    raise RegraDeNegocioError(
+                        "Não há caixa aberto. Abra o caixa antes de iniciar uma comanda."
+                    )
+                usuario = self.auth.usuario_atual()
+                numero_pedido = self.uow.comandas.maior_numero_pedido_do_caixa(caixa.id) + 1
+                comanda = Comanda(
+                    status=StatusComanda.ABERTA,
+                    aberta_em=datetime.now(),
+                    mesa_id=None,
+                    usuario_id=usuario.id,
+                    caixa_id=caixa.id,
+                    origem="TOTEM",
+                    numero_pedido=numero_pedido,
+                    nome_cliente=nome_limpo,
+                    tipo_consumo=consumo_limpo,
+                )
+                self.uow.comandas.salvar(comanda)
+                self._lancar_itens_sem_commit(comanda, itens)
+                self.uow.idempotencia.salvar(
+                    ChaveIdempotencia(
+                        chave=chave,
+                        escopo="PEDIDO_TOTEM",
+                        comanda_id=comanda.id,
+                        criada_em=datetime.now(),
+                    )
+                )
+                self.uow.commit()
+                return PedidoTotemCriado(comanda=comanda, ja_existia=False)
+            except IntegrityError:
+                self.uow.rollback()
+                existente = self.uow.idempotencia.buscar_por_chave(chave)
+                if existente is not None:
+                    return self._pedido_totem_existente(existente)
+            except Exception:
+                self.uow.rollback()
+                raise
+
+        raise RegraDeNegocioError(
+            "Não foi possível gerar o número do pedido agora. Tente novamente."
+        )
+
+    def _pedido_totem_existente(self, registro: ChaveIdempotencia) -> PedidoTotemCriado:
+        if registro.escopo != "PEDIDO_TOTEM":
+            raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+        return PedidoTotemCriado(comanda=self.buscar(registro.comanda_id), ja_existia=True)
+
+    def lancar_itens(
+        self,
+        comanda_id: int,
+        itens: Sequence[ItemParaLancar],
+        *,
+        confirmar: bool = True,
+    ) -> list[ItemComanda]:
+        """Lança um lote de itens na comanda de forma atômica (tudo ou nada)."""
+        comanda = self.buscar(comanda_id)
+        lancados = self._lancar_itens_sem_commit(comanda, itens)
+        if confirmar:
+            self.uow.commit()
+        return lancados
+
+    def lancar_item(
+        self,
+        comanda_id: int,
+        produto_id: int,
+        quantidade: int,
+        observacao: str | None = None,
+    ) -> ItemComanda:
+        return self.lancar_itens(
+            comanda_id,
+            [ItemParaLancar(produto_id=produto_id, quantidade=quantidade, observacao=observacao)],
+        )[0]
 
     def remover_item(self, item_id: int) -> None:
         """Apaga o item de vez — erro de digitação, só enquanto não foi impresso."""
@@ -599,7 +823,9 @@ class ComandaService:
     # Fechamento e cancelamento (porte de ComandaService.fechar / cancelar)
     # ------------------------------------------------------------------
 
-    def fechar(self, comanda_id: int, pin_gerente: str | None = None) -> Comanda:
+    def fechar(
+        self, comanda_id: int, pin_gerente: str | None = None, *, confirmar: bool = True
+    ) -> Comanda:
         """Fecha (quita) a comanda que já está em conferência. Exige que ela
         esteja quitada, a menos que um gerente autorize fechar com saldo em
         aberto (venda fiada, brinde, erro de conta)."""
@@ -639,7 +865,8 @@ class ComandaService:
         # A baixa de estoque que o Java fazia aqui entra só na V2 (§5 do backlog).
 
         self._liberar_mesa(comanda)
-        self.uow.commit()
+        if confirmar:
+            self.uow.commit()
         return comanda
 
     def _restante(self, comanda_id: int) -> Decimal:

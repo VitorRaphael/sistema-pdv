@@ -14,6 +14,7 @@ podem se perder numa refatoração:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import threading
 import time
 
@@ -23,10 +24,16 @@ from PySide6.QtWidgets import QApplication
 from gestor_comercial.ui.widgets.aviso_impressao import aguardar_repintando
 
 
-def _thread_que_demora(segundos: float) -> threading.Thread:
-    thread = threading.Thread(target=lambda: time.sleep(segundos), daemon=True)
+@contextmanager
+def _thread_que_demora(segundos: float):
+    parar = threading.Event()
+    thread = threading.Thread(target=lambda: parar.wait(segundos), daemon=True)
     thread.start()
-    return thread
+    try:
+        yield thread
+    finally:
+        parar.set()
+        thread.join(timeout=2.0)
 
 
 def test_a_tela_continua_sendo_repintada_durante_a_espera(qapp):
@@ -39,7 +46,8 @@ def test_a_tela_continua_sendo_repintada_durante_a_espera(qapp):
     cronometro.timeout.connect(lambda: pintadas.append(1))
     cronometro.start()
 
-    aguardar_repintando(_thread_que_demora(0.3), teto_s=2.0)
+    with _thread_que_demora(0.3) as thread:
+        aguardar_repintando(thread, teto_s=2.0)
     cronometro.stop()
 
     assert pintadas, (
@@ -67,7 +75,8 @@ def test_a_espera_passa_a_bandeira_que_segura_a_entrada_do_operador(qapp, monkey
         QApplication, "processEvents", staticmethod(lambda flags: bandeiras.append(flags))
     )
 
-    aguardar_repintando(_thread_que_demora(0.15), teto_s=2.0)
+    with _thread_que_demora(0.15) as thread:
+        aguardar_repintando(thread, teto_s=2.0)
 
     assert bandeiras, "a espera não processou evento nenhum"
     assert all(
@@ -88,7 +97,8 @@ def test_espera_aninhada_para_de_bombear_eventos(qapp):
     aviso_impressao._esperando = True
     try:
         comeco = time.monotonic()
-        aguardar_repintando(_thread_que_demora(0.1), teto_s=2.0)
+        with _thread_que_demora(0.1) as thread:
+            aguardar_repintando(thread, teto_s=2.0)
         gasto = time.monotonic() - comeco
     finally:
         aviso_impressao._esperando = False
@@ -107,8 +117,9 @@ def test_a_trava_e_devolvida_mesmo_se_algo_estourar(qapp, monkeypatch):
 
     monkeypatch.setattr(QApplication, "processEvents", staticmethod(processar_que_falha))
 
-    with pytest.raises(RuntimeError):
-        aguardar_repintando(_thread_que_demora(0.5), teto_s=2.0)
+    with _thread_que_demora(0.5) as thread:
+        with pytest.raises(RuntimeError):
+            aguardar_repintando(thread, teto_s=2.0)
 
     assert aviso_impressao._esperando is False
 
@@ -116,7 +127,8 @@ def test_a_trava_e_devolvida_mesmo_se_algo_estourar(qapp, monkeypatch):
 def test_a_espera_respeita_o_teto(qapp):
     """Driver pendurado não pode segurar a tela para sempre."""
     comeco = time.monotonic()
-    aguardar_repintando(_thread_que_demora(5.0), teto_s=0.3)
+    with _thread_que_demora(5.0) as thread:
+        aguardar_repintando(thread, teto_s=0.3)
     gasto = time.monotonic() - comeco
 
     assert gasto < 2.0
@@ -125,7 +137,8 @@ def test_a_espera_respeita_o_teto(qapp):
 def test_a_espera_volta_assim_que_a_impressao_termina(qapp):
     """Não pode ficar esperando o teto inteiro quando o cupom já saiu."""
     comeco = time.monotonic()
-    aguardar_repintando(_thread_que_demora(0.05), teto_s=3.0)
+    with _thread_que_demora(0.05) as thread:
+        aguardar_repintando(thread, teto_s=3.0)
     gasto = time.monotonic() - comeco
 
     assert gasto < 1.0

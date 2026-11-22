@@ -15,8 +15,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Literal
+import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from gestor_comercial.services.dinheiro import dinheiro
 
@@ -45,6 +46,7 @@ class Saude(RespostaBase):
     # mandar o garçom procurar o QR, em vez de mostrar "erro de autenticação"
     # para quem nunca pareou.
     pareado: bool = False
+    caixa_aberto: bool = False
 
 
 class SubcategoriaDoCardapio(BaseModel):
@@ -132,6 +134,7 @@ class Pedido(BaseModel):
     mesa_id: int | None = None
     comanda_id: int | None = None
     funcionario_id: int | None = None
+    chave: str | None = None
     itens: list[ItemDoPedido] = Field(min_length=1)
 
 
@@ -263,6 +266,7 @@ class Pagamento(BaseModel):
     # Só no consumo interno: quem pegou e o traço da assinatura (o JSON do PDV).
     funcionario_id: int | None = None
     assinatura: str | None = None
+    chave: str | None = None
 
 
 class PagamentoAceito(RespostaBase):
@@ -276,3 +280,58 @@ class PagamentoAceito(RespostaBase):
     comanda_fechada: bool
     # O recibo de pagamento. `None` enquanto a conta não quitou (parcial não tem papel).
     impressao: ResultadoDaImpressao | None = None
+
+
+class ItemDoTotem(BaseModel):
+    """Uma linha enviada pelo totem, com os limites do contrato v1."""
+
+    produto_id: int
+    quantidade: int = Field(ge=1, le=20)
+    observacao: str | None = Field(default=None, max_length=80)
+
+
+class PedidoTotemPrevia(BaseModel):
+    itens: list[ItemDoTotem] = Field(min_length=1, max_length=30)
+
+
+class LinhaDaPreviaTotem(BaseModel):
+    produto_id: int
+    nome: str
+    quantidade: int
+    unitario: str
+    subtotal: str
+    observacao: str | None = None
+
+
+class PreviaTotem(RespostaBase):
+    linhas: list[LinhaDaPreviaTotem]
+    total: str
+
+
+class PedidoTotem(BaseModel):
+    chave: str
+    itens: list[ItemDoTotem] = Field(min_length=1, max_length=30)
+    nome_cliente: str | None = Field(default=None, max_length=40)
+    tipo_consumo: Literal["LOCAL", "VIAGEM"] | None = None
+
+    @field_validator("chave")
+    @classmethod
+    def _chave_deve_ser_uuid4(cls, valor: str) -> str:
+        try:
+            analisado = uuid.UUID(valor)
+        except ValueError as exc:
+            raise ValueError("Chave de idempotência deve ser um UUID v4 válido.") from exc
+        if analisado.version != 4 or str(analisado) != valor.lower():
+            raise ValueError("Chave de idempotência deve ser um UUID v4 válido.")
+        return valor.lower()
+
+
+class PedidoTotemAceito(RespostaBase):
+    comanda_id: int
+    numero: str
+    total: str
+    impressao: ResultadoDaImpressao
+
+
+class SaidaTotem(BaseModel):
+    senha: str

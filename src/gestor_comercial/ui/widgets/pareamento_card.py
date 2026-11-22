@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from gestor_comercial.core.resilience import logger_do_app
-from gestor_comercial.services.pareamento_service import PareamentoService
+from gestor_comercial.services.pareamento_service import Papel, PareamentoService
 
 # O esquema que o app registra no celular. Quem lê o QR sem o app instalado vê
 # um texto que não abre nada — de propósito: um `http://` aqui faria o
@@ -55,14 +55,27 @@ TEXTO_PAREADO = (
     "novo desconecta os aparelhos que já estavam pareados."
 )
 
+TEXTO_SEM_PAREAMENTO_TOTEM = (
+    "Gere o código para parear o tablet do totem de autoatendimento. "
+    "Ele lê o QR uma vez e abre direto no cardápio do cliente."
+)
 
-def url_de_pareamento(url_do_servidor: str, token: str) -> str:
-    """O conteúdo do QR, exatamente como `docs/mobile/contrato-da-api.md` publica.
+TEXTO_PAREADO_TOTEM = (
+    "Aponte a câmera do tablet do totem para o código. Gerar um código "
+    "novo desconecta o totem sem afetar os celulares dos atendentes."
+)
 
-    Função e não método para o teste poder conferir o texto do QR sem abrir
-    janela nenhuma — e para o dia em que o pareamento também chegar por outro
-    caminho (link colado, por exemplo).
+
+def url_de_pareamento(
+    url_do_servidor: str, token: str, papel: Papel = Papel.ATENDENTE
+) -> str:
+    """O conteúdo do QR, exatamente como o contrato publica.
+
+    O QR do atendente continua sem `papel` (compatibilidade com o app já
+    instalado). O do totem carrega `papel=totem`.
     """
+    if papel is Papel.TOTEM:
+        return f"{ESQUEMA}?v=1&papel=totem&url={url_do_servidor}&token={token}"
     return f"{ESQUEMA}?v=1&url={url_do_servidor}&token={token}"
 
 
@@ -108,9 +121,12 @@ class CartaoDePareamento(QWidget):
         pareamento: PareamentoService,
         url_do_servidor: str | None,
         parent: QWidget | None = None,
+        *,
+        papel: Papel = Papel.ATENDENTE,
     ) -> None:
         super().__init__(parent)
         self._pareamento = pareamento
+        self._papel = papel
         # `None` quando o servidor não subiu (porta ocupada, por exemplo). A
         # tela precisa saber a diferença entre "ninguém pareou ainda" e "não há
         # servidor para parear com".
@@ -120,7 +136,8 @@ class CartaoDePareamento(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        secao_titulo = QLabel("ATENDIMENTO PELO CELULAR")
+        titulo_texto = "TOTEM" if papel is Papel.TOTEM else "ATENDIMENTO PELO CELULAR"
+        secao_titulo = QLabel(titulo_texto)
         secao_titulo.setObjectName("configSecaoTitulo")
         layout.addWidget(secao_titulo)
 
@@ -166,7 +183,10 @@ class CartaoDePareamento(QWidget):
         linha.setSpacing(10)
         linha.addStretch()
 
-        self._botao_revogar = QPushButton("Desconectar celulares")
+        rotulo_revogar = (
+            "Desconectar totem" if papel is Papel.TOTEM else "Desconectar celulares"
+        )
+        self._botao_revogar = QPushButton(rotulo_revogar)
         self._botao_revogar.setProperty("variante", "secundario")
         self._botao_revogar.clicked.connect(self._revogar)
         linha.addWidget(self._botao_revogar)
@@ -196,22 +216,29 @@ class CartaoDePareamento(QWidget):
             return
 
         self._botao_gerar.setEnabled(True)
-        token = self._pareamento.token_atual()
+        token = self._pareamento.token_atual(self._papel)
         self._botao_revogar.setEnabled(token is not None)
 
+        texto_sem = (
+            TEXTO_SEM_PAREAMENTO_TOTEM
+            if self._papel is Papel.TOTEM
+            else TEXTO_SEM_PAREAMENTO
+        )
+        texto_com = TEXTO_PAREADO_TOTEM if self._papel is Papel.TOTEM else TEXTO_PAREADO
+
         if token is None:
-            self._descricao.setText(TEXTO_SEM_PAREAMENTO)
+            self._descricao.setText(texto_sem)
             self._qr.clear()
             self._endereco.setText("")
             self._token.setText("")
             self._botao_gerar.setText("Gerar código")
             return
 
-        self._descricao.setText(TEXTO_PAREADO)
+        self._descricao.setText(texto_com)
         self._botao_gerar.setText("Gerar código novo")
         self._endereco.setText(self._url_do_servidor)
         self._token.setText(f"Código: {token}")
-        pixmap = _pixmap_do_qr(url_de_pareamento(self._url_do_servidor, token))
+        pixmap = _pixmap_do_qr(url_de_pareamento(self._url_do_servidor, token, self._papel))
         if pixmap is None:
             # Sem o `qrcode`: o endereço acima continua na tela, e é por ele que
             # o pareamento é feito à mão.
@@ -220,9 +247,9 @@ class CartaoDePareamento(QWidget):
             self._qr.setPixmap(pixmap)
 
     def _gerar(self) -> None:
-        self._pareamento.gerar()
+        self._pareamento.gerar(self._papel)
         self.atualizar()
 
     def _revogar(self) -> None:
-        self._pareamento.revogar()
+        self._pareamento.revogar(self._papel)
         self.atualizar()

@@ -14,22 +14,30 @@ olho humano e senha de gerente continua só no PDV.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 from gestor_comercial.api import schemas
 from gestor_comercial.api.avisos import avisar_sem_quebrar
 from gestor_comercial.api.contexto import ContextoDaRequisicao
+from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
+from gestor_comercial.services.comanda_service import ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
 from gestor_comercial.services.exceptions import (
+    AcessoNegadoError,
     NaoAutorizadoError,
     RecursoNaoEncontradoError,
     RegraDeNegocioError,
 )
 from gestor_comercial.services.impressao_service import ResultadoImpressao
+from gestor_comercial.services.pareamento_service import Papel
 
 # O header do contrato. O app o manda em toda chamada protegida.
 HEADER_DO_TOKEN = "X-Token-Atendente"
@@ -53,21 +61,34 @@ def contexto_da(request: Request) -> Iterator[ContextoDaRequisicao]:
         yield contexto
 
 
-def exigir_token(
-    x_token_atendente: str | None = Header(default=None),
-    contexto: ContextoDaRequisicao = Depends(contexto_da),
-) -> ContextoDaRequisicao:
-    """Barra quem não tem o token do pareamento.
+def exigir_papel(*permitidos: Papel) -> Callable[..., ContextoDaRequisicao]:
+    """Dependência que confere o token e restringe a rota aos papéis permitidos.
 
-    Devolve o contexto para a rota não precisar pedi-lo duas vezes. Ausente e
-    errado dão o mesmo 401 com a mesma mensagem, de propósito: distinguir os
-    dois contaria a quem está na Wi-Fi se já existe pareamento neste PDV.
+    401 se o token não existe ou não confere com nenhum papel; 403
+    (`AcessoNegadoError`) se o papel do token não está em `permitidos`.
     """
-    if not contexto.pareamento.confere(x_token_atendente):
-        raise NaoAutorizadoError(
-            "Este aparelho não está pareado com o caixa. Leia o QR de pareamento."
-        )
-    return contexto
+    conjunto = frozenset(permitidos)
+
+    def _dependencia(
+        x_token_atendente: str | None = Header(default=None),
+        contexto: ContextoDaRequisicao = Depends(contexto_da),
+    ) -> ContextoDaRequisicao:
+        papel = contexto.pareamento.papel_do_token(x_token_atendente)
+        if papel is None:
+            raise NaoAutorizadoError(
+                "Este aparelho não está pareado com o caixa. Leia o QR de pareamento."
+            )
+        if papel not in conjunto:
+            raise AcessoNegadoError("Este aparelho não tem permissão para esta operação.")
+        return contexto
+
+    _dependencia.papeis_permitidos = conjunto  # type: ignore[attr-defined]
+    return _dependencia
+
+
+exigir_atendente = exigir_papel(Papel.ATENDENTE)
+exigir_totem = exigir_papel(Papel.TOTEM)
+exigir_atendente_ou_totem = exigir_papel(Papel.ATENDENTE, Papel.TOTEM)
 
 
 @roteador.get("/saude", response_model=schemas.Saude)
@@ -77,11 +98,14 @@ def saude(contexto: ContextoDaRequisicao = Depends(contexto_da)) -> schemas.Saud
     return schemas.Saude(
         loja=contexto.loja.dados_da_loja().nome,
         pareado=contexto.pareamento.existe_token(),
+        caixa_aberto=contexto.uow.caixas.buscar_aberto() is not None,
     )
 
 
 @roteador.get("/cardapio", response_model=schemas.Cardapio)
-def cardapio(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.Cardapio:
+def cardapio(
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente_ou_totem),
+) -> schemas.Cardapio:
     """O cardápio vendável agora, com as categorias e subdivisões para agrupar.
 
     As categorias saem da lista de produtos, e não de `listar_categorias_ativas()`:
@@ -125,7 +149,7 @@ def cardapio(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.
 
 @roteador.get("/cardapio/fotos", response_model=schemas.FotosDoCardapio)
 def fotos_do_cardapio(
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente_ou_totem),
 ) -> schemas.FotosDoCardapio:
     """As fotos que o dono já cadastrou no PDV, por id de produto. Só leitura."""
     from gestor_comercial.nuvem.cardapio import foto_em_base64
@@ -141,7 +165,7 @@ def fotos_do_cardapio(
 
 
 @roteador.get("/mesas", response_model=schemas.Mesas)
-def mesas(contexto: ContextoDaRequisicao = Depends(exigir_token)) -> schemas.Mesas:
+def mesas(contexto: ContextoDaRequisicao = Depends(exigir_atendente)) -> schemas.Mesas:
     """O salão como o PDV o vê: número, situação, e a conta em aberto de cada uma."""
     em_uso = contexto.comandas.comandas_em_uso_por_mesa()
     salao = []
@@ -167,7 +191,7 @@ def lancar_pedido(
     pedido: schemas.Pedido,
     request: Request,
     response: Response,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.PedidoAceito:
     """Lança os itens numa comanda e manda o que for novo para a produção.
 
@@ -178,17 +202,50 @@ def lancar_pedido(
     """
     _assumir_operador_do_turno(contexto)
 
-    comanda = _comanda_do_pedido(contexto, pedido)
-    if pedido.funcionario_id is not None:
-        contexto.comandas.definir_atendente(comanda.id, pedido.funcionario_id)
+    if pedido.chave is not None:
+        existente = contexto.uow.idempotencia.buscar_por_chave(pedido.chave)
+        if existente is not None:
+            response.status_code = 201
+            return _resposta_pedido_repetido(contexto, existente, pedido)
 
-    for item in pedido.itens:
-        contexto.comandas.lancar_item(
-            comanda_id=comanda.id,
-            produto_id=item.produto_id,
-            quantidade=item.quantidade,
-            observacao=item.observacao,
+    try:
+        comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
+        if pedido.funcionario_id is not None:
+            contexto.comandas.definir_atendente(comanda.id, pedido.funcionario_id, confirmar=False)
+
+        contexto.comandas.lancar_itens(
+            comanda.id,
+            [
+                ItemParaLancar(
+                    produto_id=item.produto_id,
+                    quantidade=item.quantidade,
+                    observacao=item.observacao,
+                )
+                for item in pedido.itens
+            ],
+            confirmar=False,
         )
+        if pedido.chave is not None:
+            contexto.uow.idempotencia.salvar(
+                ChaveIdempotencia(
+                    chave=pedido.chave,
+                    escopo="PEDIDO",
+                    comanda_id=comanda.id,
+                    criada_em=datetime.now(),
+                )
+            )
+        contexto.uow.commit()
+    except IntegrityError:
+        contexto.uow.rollback()
+        if pedido.chave is not None:
+            existente = contexto.uow.idempotencia.buscar_por_chave(pedido.chave)
+            if existente is not None:
+                response.status_code = 201
+                return _resposta_pedido_repetido(contexto, existente, pedido)
+        raise
+    except Exception:
+        contexto.uow.rollback()
+        raise
 
     impressao = _imprimir_a_producao(contexto, comanda.id)
 
@@ -212,7 +269,7 @@ def lancar_pedido(
 @roteador.get("/comandas/{comanda_id}", response_model=schemas.ComandaDetalhada)
 def ver_comanda(
     comanda_id: int,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ComandaDetalhada:
     """A conta como está: o que o garçom precisa ver para cancelar um item."""
     comanda = contexto.comandas.buscar(comanda_id)
@@ -246,7 +303,7 @@ def cancelar_item(
     comanda_id: int,
     item_id: int,
     pedido: schemas.Cancelamento,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.CancelamentoAceito:
     """Cancela UM item. Pede a senha: é a única ação do atendente que pede.
 
@@ -279,7 +336,7 @@ def cancelar_item(
 def cancelar_pedido(
     comanda_id: int,
     pedido: schemas.Cancelamento,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.CancelamentoAceito:
     """Cancela a conta inteira (todos os itens e a comanda). Pede a senha."""
     autorizador = _autorizar_cancelamento(contexto, pedido.senha)
@@ -334,7 +391,7 @@ def _conta(contexto: ContextoDaRequisicao, comanda_id: int) -> schemas.ContaPara
 @roteador.get("/comandas/{comanda_id}/pagamento", response_model=schemas.ContaParaPagamento)
 def ver_conta_para_pagamento(
     comanda_id: int,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ContaParaPagamento:
     """A tela "Receber pagamento": itens, total, o que já foi pago e o que falta."""
     return _conta(contexto, comanda_id)
@@ -344,7 +401,7 @@ def ver_conta_para_pagamento(
 def fechar_conta(
     comanda_id: int,
     request: Request,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ContaFechada:
     """"Fechar conta": trava os itens e imprime a pré-conta — o "Gerar conta" do PDV.
 
@@ -373,7 +430,7 @@ def fechar_conta(
 
 @roteador.get("/funcionarios", response_model=schemas.FuncionariosDoConsumo)
 def funcionarios_do_consumo(
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.FuncionariosDoConsumo:
     """Quem pode consumir na conta: os funcionários ativos, como no PDV."""
     return schemas.FuncionariosDoConsumo(
@@ -393,7 +450,7 @@ def registrar_pagamento(
     comanda_id: int,
     pagamento: schemas.Pagamento,
     request: Request,
-    contexto: ContextoDaRequisicao = Depends(exigir_token),
+    contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.PagamentoAceito:
     """"Registrar pagamento": o `PagamentoService` do PDV, sem regra nova.
 
@@ -410,17 +467,22 @@ def registrar_pagamento(
         valor,
         funcionario_consumo_id=pagamento.funcionario_id,
         traco_assinatura=pagamento.assinatura,
+        chave_idempotencia=pagamento.chave,
     )
 
     impressao = None
     if resumo.comanda_fechada:
-        impressao = _imprimir_sem_levantar(
-            contexto,
-            lambda: [contexto.impressao.imprimir_recibo(comanda_id)],
-            "O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.",
-            "Falha ao imprimir recibo vindo do app do atendente",
-        )
-    avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
+        if resumo.ja_existia:
+            impressao = schemas.ResultadoDaImpressao(sucesso=True)
+        else:
+            impressao = _imprimir_sem_levantar(
+                contexto,
+                lambda: contexto.impressao.imprimir_ao_quitar(comanda_id),
+                "O pagamento foi registrado, mas o recibo não saiu. Avise o caixa.",
+                "Falha ao imprimir recibo vindo do app do atendente",
+            )
+    if not resumo.ja_existia:
+        avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
 
     return schemas.PagamentoAceito(
         comanda_id=comanda_id,
@@ -431,6 +493,131 @@ def registrar_pagamento(
         comanda_fechada=resumo.comanda_fechada,
         impressao=impressao,
     )
+
+
+@roteador.post("/totem/previa", response_model=schemas.PreviaTotem)
+def previa_totem(
+    pedido: schemas.PedidoTotemPrevia,
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> schemas.PreviaTotem:
+    """Calcula linhas e total do carrinho do totem em Decimal, sem gravar nada."""
+    previa = contexto.comandas.previa(
+        [
+            ItemParaLancar(
+                produto_id=item.produto_id,
+                quantidade=item.quantidade,
+                observacao=item.observacao,
+            )
+            for item in pedido.itens
+        ]
+    )
+    return schemas.PreviaTotem(
+        linhas=[
+            schemas.LinhaDaPreviaTotem(
+                produto_id=linha.produto_id,
+                nome=linha.nome,
+                quantidade=linha.quantidade,
+                unitario=schemas.reais(linha.unitario),
+                subtotal=schemas.reais(linha.subtotal),
+                observacao=linha.observacao,
+            )
+            for linha in previa.linhas
+        ],
+        total=schemas.reais(previa.total),
+    )
+
+
+@roteador.post("/totem/pedidos", response_model=schemas.PedidoTotemAceito, status_code=201)
+def criar_pedido_totem(
+    pedido: schemas.PedidoTotem,
+    request: Request,
+    response: Response,
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> schemas.PedidoTotemAceito:
+    """Cria pedido do totem (Modo A): comanda nova, número por turno, idempotência e via do cliente."""
+    _assumir_operador_do_turno(contexto)
+
+    criado = contexto.comandas.criar_pedido_totem(
+        [
+            ItemParaLancar(
+                produto_id=item.produto_id,
+                quantidade=item.quantidade,
+                observacao=item.observacao,
+            )
+            for item in pedido.itens
+        ],
+        pedido.chave,
+        nome_cliente=pedido.nome_cliente,
+        tipo_consumo=pedido.tipo_consumo,
+    )
+    comanda = criado.comanda
+    total = contexto.comandas.calcular_total(comanda.id)
+
+    if criado.ja_existia:
+        response.status_code = 200
+        return schemas.PedidoTotemAceito(
+            comanda_id=comanda.id,
+            numero=comanda.numero_totem or f"T-{comanda.id:03d}",
+            total=schemas.reais(total),
+            impressao=schemas.ResultadoDaImpressao(sucesso=True),
+        )
+
+    impressao = _imprimir_sem_levantar(
+        contexto,
+        lambda: [contexto.impressao.imprimir_via_do_cliente(comanda.id)],
+        "O pedido foi registrado, mas a via do cliente não saiu. Anote seu número na tela.",
+        "Falha ao imprimir via do cliente do totem",
+    )
+    avisar_sem_quebrar(request.app.state.avisar_pedido, comanda.id)
+    response.status_code = 201
+    return schemas.PedidoTotemAceito(
+        comanda_id=comanda.id,
+        numero=comanda.numero_totem or f"T-{comanda.id:03d}",
+        total=schemas.reais(total),
+        impressao=impressao,
+    )
+
+
+_TOTEM_SAIR_MAX_TENTATIVAS = 5
+_TOTEM_SAIR_BLOQUEIO_SEGUNDOS = 300.0
+
+
+@roteador.post("/totem/sair", status_code=204)
+def sair_totem(
+    pedido: schemas.SaidaTotem,
+    request: Request,
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> Response:
+    """Confere senha Operacional ou Master (nível >= 2) para liberar a saída do modo totem.
+
+    Após 5 senhas erradas seguidas, bloqueia por 5 minutos em memória (429),
+    mesmo que a senha correta seja enviada durante o bloqueio.
+    """
+    relogio = getattr(request.app.state, "relogio_totem_sair", time.monotonic)
+    agora = float(relogio())
+    bloqueado_ate = getattr(request.app.state, "totem_sair_bloqueado_ate", None)
+    if bloqueado_ate is not None:
+        if agora < bloqueado_ate:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "codigo": "MUITAS_TENTATIVAS",
+                    "mensagem": "Muitas tentativas. Aguarde 5 minutos.",
+                },
+            )
+        request.app.state.totem_sair_bloqueado_ate = None
+        request.app.state.totem_sair_tentativas = 0
+
+    if not contexto.auth.validar_pin_nivel(pedido.senha, nivel_minimo=2):
+        tentativas = int(getattr(request.app.state, "totem_sair_tentativas", 0)) + 1
+        request.app.state.totem_sair_tentativas = tentativas
+        if tentativas >= _TOTEM_SAIR_MAX_TENTATIVAS:
+            request.app.state.totem_sair_bloqueado_ate = agora + _TOTEM_SAIR_BLOQUEIO_SEGUNDOS
+        raise NaoAutorizadoError("Senha inválida.")
+
+    request.app.state.totem_sair_tentativas = 0
+    request.app.state.totem_sair_bloqueado_ate = None
+    return Response(status_code=204)
 
 
 def _autorizar_cancelamento(contexto: ContextoDaRequisicao, senha: str):
@@ -474,7 +661,30 @@ def _assumir_operador_do_turno(contexto: ContextoDaRequisicao) -> None:
     contexto.auth.assumir_operador_do_turno(operador)
 
 
-def _comanda_do_pedido(contexto: ContextoDaRequisicao, pedido: schemas.Pedido):
+def _resposta_pedido_repetido(
+    contexto: ContextoDaRequisicao, registro: ChaveIdempotencia, pedido: schemas.Pedido
+) -> schemas.PedidoAceito:
+    """Devolve o pedido já gravado para a mesma chave de idempotência, sem reimprimir."""
+    if registro.escopo != "PEDIDO":
+        raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+    if pedido.comanda_id is not None and registro.comanda_id != pedido.comanda_id:
+        raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+    comanda = contexto.comandas.buscar(registro.comanda_id)
+    if pedido.mesa_id is not None and comanda.mesa_id != pedido.mesa_id:
+        raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+    painel = contexto.comandas.painel_da_comanda(comanda.id)
+    return schemas.PedidoAceito(
+        comanda_id=comanda.id,
+        origem="BALCAO" if comanda.mesa_id is None else "MESA",
+        itens_lancados=len(pedido.itens),
+        total=schemas.reais(painel.total),
+        impressao=schemas.ResultadoDaImpressao(sucesso=True),
+    )
+
+
+def _comanda_do_pedido(
+    contexto: ContextoDaRequisicao, pedido: schemas.Pedido, *, confirmar: bool = True
+):
     """Mesa ou comanda — uma das duas, nunca as duas, nunca nenhuma.
 
     Recusar a combinação em vez de eleger um vencedor é proposital: "mandei
@@ -485,7 +695,7 @@ def _comanda_do_pedido(contexto: ContextoDaRequisicao, pedido: schemas.Pedido):
         raise RegraDeNegocioError("Informe a mesa OU a comanda do pedido, nunca as duas.")
 
     if pedido.mesa_id is not None:
-        return contexto.comandas.abrir_por_mesa(pedido.mesa_id)
+        return contexto.comandas.abrir_por_mesa(pedido.mesa_id, confirmar=confirmar)
 
     # Sem conferir o status aqui: quem recusa comanda fechada, em conferência
     # ou cancelada é `lancar_item`, com a mesma frase que o operador lê na tela

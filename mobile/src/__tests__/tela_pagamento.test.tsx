@@ -12,6 +12,13 @@ import { ContaParaPagamento } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
 import { PagamentoTela, filtrarValorDigitado } from '../telas/PagamentoTela';
 
+jest.mock('expo-crypto', () => {
+  let n = 0;
+  return {
+    randomUUID: () => `uuid-pagamento-${++n}`,
+  };
+});
+
 const mockNucleo = {
   fotosDoCardapio: jest.fn(),
   contaParaPagamento: jest.fn(),
@@ -157,6 +164,7 @@ describe('registrar o pagamento', () => {
         valor: '44,00',
         funcionario_id: null,
         assinatura: null,
+        chave: expect.any(String),
       }),
     );
     expect(await screen.findByText('Mesa 48 fechada')).toBeTruthy();
@@ -165,6 +173,44 @@ describe('registrar o pagamento', () => {
 
     await fireEvent.press(screen.getByLabelText('Voltar ao salão'));
     expect(props.aoConcluir).toHaveBeenCalled();
+  });
+
+  it('reenvio após falha usa a mesma chave de idempotência', async () => {
+    mockNucleo.registrarPagamento
+      .mockRejectedValueOnce(new FalhaDoNucleo('SEM_REDE', 'Sem conexão.'))
+      .mockResolvedValueOnce(QUITOU());
+    await montar();
+
+    await fireEvent.press(screen.getByLabelText('Pix'));
+    await fireEvent.press(registrar());
+    await waitFor(() => expect(mockNucleo.registrarPagamento).toHaveBeenCalledTimes(1));
+
+    await fireEvent.press(registrar());
+    await waitFor(() => expect(mockNucleo.registrarPagamento).toHaveBeenCalledTimes(2));
+
+    const chave1 = mockNucleo.registrarPagamento.mock.calls[0][2].chave;
+    const chave2 = mockNucleo.registrarPagamento.mock.calls[1][2].chave;
+    expect(typeof chave1).toBe('string');
+    expect(chave2).toBe(chave1);
+  });
+
+  it('falha, troca de forma e reenvio usam a mesma chave de idempotência', async () => {
+    mockNucleo.registrarPagamento
+      .mockRejectedValueOnce(new FalhaDoNucleo('SEM_REDE', 'Sem conexão.'))
+      .mockResolvedValueOnce(QUITOU());
+    await montar();
+
+    await fireEvent.press(screen.getByLabelText('Pix'));
+    await fireEvent.press(registrar());
+    await waitFor(() => expect(mockNucleo.registrarPagamento).toHaveBeenCalledTimes(1));
+
+    await fireEvent.press(screen.getByLabelText('Débito'));
+    await fireEvent.press(registrar());
+    await waitFor(() => expect(mockNucleo.registrarPagamento).toHaveBeenCalledTimes(2));
+
+    const chave1 = mockNucleo.registrarPagamento.mock.calls[0][2].chave;
+    const chave2 = mockNucleo.registrarPagamento.mock.calls[1][2].chave;
+    expect(chave2).toBe(chave1);
   });
 
   it('dinheiro acima da conta mostra o troco que o Núcleo calculou', async () => {
@@ -274,6 +320,7 @@ describe('consumo de funcionário', () => {
         valor: '44,00',
         funcionario_id: 3,
         assinatura: '{"v":1,"w":300,"h":150,"tracos":[]}',
+        chave: expect.any(String),
       }),
     );
   });

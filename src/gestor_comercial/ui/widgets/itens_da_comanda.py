@@ -220,6 +220,9 @@ class CartaoDeItens(PainelPontilhado):
         """Põe um widget na ponta direita do cabeçalho: o botão de envio, a pílula."""
         self._cabecalho.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
 
+    def definir_titulo(self, titulo: str) -> None:
+        self._titulo.setText(titulo)
+
     @property
     def linhas(self) -> list[LinhaDeItem]:
         """As linhas vivas, na ordem da tela. Cópia: quem lê não mexe no pool."""

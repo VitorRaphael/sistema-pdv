@@ -898,3 +898,351 @@ def test_falha_do_papel_no_recibo_nao_desfaz_o_pagamento(
     assert resposta.json()["comanda_fechada"] is True
     assert resposta.json()["impressao"]["sucesso"] is False
     assert uow.comandas.buscar_por_id(comanda_id).status.value == "FECHADA"
+
+
+def test_pedido_de_tres_itens_com_terceiro_arquivado_e_atomico(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """R1: falha no 3º item não grava os 2 primeiros nem deixa comanda órfã."""
+    from gestor_comercial.domain.produto import Produto
+
+    segundo = uow.produtos.salvar(
+        Produto(nome="Batata", preco=Decimal("15.00"), categoria_id=produto.categoria_id, ativo=True)
+    )
+    arquivado = uow.produtos.salvar(
+        Produto(
+            nome="Lanche Velho",
+            preco=Decimal("25.00"),
+            categoria_id=produto.categoria_id,
+            ativo=False,
+            arquivado=True,
+        )
+    )
+    uow.commit()
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "mesa_id": mesa.id,
+            "itens": [
+                {"produto_id": produto.id, "quantidade": 1},
+                {"produto_id": segundo.id, "quantidade": 2},
+                {"produto_id": arquivado.id, "quantidade": 1},
+            ],
+        },
+    )
+
+    assert resposta.status_code == 409
+    assert "foi excluído do cardápio e não pode ser vendido" in resposta.json()["mensagem"]
+    assert uow.comandas.buscar_aberta_por_mesa(mesa.id) is None
+    assert uow.mesas.buscar_por_id(mesa.id).status.value == "LIVRE"
+
+
+def test_pedido_em_comanda_existente_com_terceiro_arquivado_nao_adiciona_nada(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """R1: numa comanda já aberta, 3º item arquivado mantém exatamente os itens anteriores."""
+    from gestor_comercial.domain.produto import Produto
+
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    arquivado = uow.produtos.salvar(
+        Produto(
+            nome="Refrigerante Antigo",
+            preco=Decimal("8.00"),
+            categoria_id=produto.categoria_id,
+            ativo=False,
+            arquivado=True,
+        )
+    )
+    uow.commit()
+
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "comanda_id": comanda_id,
+            "itens": [
+                {"produto_id": produto.id, "quantidade": 1},
+                {"produto_id": produto.id, "quantidade": 2},
+                {"produto_id": arquivado.id, "quantidade": 1},
+            ],
+        },
+    )
+
+    assert resposta.status_code == 409
+    itens = uow.itens.listar_por_comanda(comanda_id)
+    assert len(itens) == 1
+
+
+def test_pedido_com_mesma_chave_duas_vezes_e_idempotente(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """R2: mesma chave 2x em /pedidos → 1 comanda, itens 1x, impressão 1x, 2ª resposta igual à 1ª."""
+    import uuid
+    from unittest.mock import MagicMock
+
+    chave = str(uuid.uuid4())
+    impressoes = MagicMock(return_value=[])
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        contexto.impressao.imprimir_comanda = impressoes
+        yield contexto
+
+    corpo = {
+        "chave": chave,
+        "mesa_id": mesa.id,
+        "itens": [{"produto_id": produto.id, "quantidade": 2}],
+    }
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        r1 = cliente.post("/api/v1/pedidos", headers=cabecalho, json=corpo)
+        r2 = cliente.post("/api/v1/pedidos", headers=cabecalho, json=corpo)
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    assert r2.json() == r1.json()
+    comanda_id = r1.json()["comanda_id"]
+    assert len(uow.itens.listar_por_comanda(comanda_id)) == 1
+    assert impressoes.call_count == 1
+
+
+def test_pagamento_com_mesma_chave_duas_vezes_e_idempotente(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    """R2: mesma chave 2x em /pagamentos → 1 pagamento, recibo 1x, 2ª resposta igual à 1ª."""
+    import uuid
+    from unittest.mock import MagicMock
+    from gestor_comercial.services.impressao_service import ResultadoImpressao
+
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+    chave = str(uuid.uuid4())
+    recibos = MagicMock(return_value=ResultadoImpressao("Balcão", 1, True))
+
+    @contextmanager
+    def abrir_contexto():
+        contexto = montar(uow)
+        contexto.impressao.imprimir_recibo = recibos
+        yield contexto
+
+    corpo = {"chave": chave, "forma": "PIX", "valor": "10.00"}
+    with TestClient(criar_app(abrir_contexto), raise_server_exceptions=False) as cliente:
+        r1 = cliente.post(
+            f"/api/v1/comandas/{comanda_id}/pagamentos", headers=cabecalho, json=corpo
+        )
+        r2 = cliente.post(
+            f"/api/v1/comandas/{comanda_id}/pagamentos", headers=cabecalho, json=corpo
+        )
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    assert r2.json() == r1.json()
+    assert len(uow.pagamentos.listar_por_comanda(comanda_id)) == 1
+    assert recibos.call_count == 1
+
+
+def test_gerar_e_revogar_token_totem_nao_afeta_atendente(uow):
+    """R3: tokens de atendente e totem são independentes."""
+    from gestor_comercial.services.pareamento_service import Papel
+
+    servico = PareamentoService(uow)
+    token_atendente = servico.gerar(Papel.ATENDENTE)
+    token_totem = servico.gerar(Papel.TOTEM)
+
+    assert token_atendente != token_totem
+    assert servico.papel_do_token(token_atendente) is Papel.ATENDENTE
+    assert servico.papel_do_token(token_totem) is Papel.TOTEM
+    assert servico.papel_do_token("invalido") is None
+    assert servico.papel_do_token(None) is None
+
+    servico.revogar(Papel.TOTEM)
+    assert servico.papel_do_token(token_totem) is None
+    assert servico.papel_do_token(token_atendente) is Papel.ATENDENTE
+
+    token_totem_novo = servico.gerar(Papel.TOTEM)
+    servico.revogar(Papel.ATENDENTE)
+    assert servico.papel_do_token(token_atendente) is None
+    assert servico.papel_do_token(token_totem_novo) is Papel.TOTEM
+
+
+def test_matriz_de_papeis_cobre_todas_as_rotas_e_bloqueia_totem_com_403(
+    api, uow, mesa, produto, caixa_do_gerente
+):
+    """R3: toda rota /api/v1 exceto /saude declara papéis; totem leva 403 nas do atendente."""
+    from fastapi.routing import APIRoute
+
+    from gestor_comercial.services.pareamento_service import Papel
+
+    servico = PareamentoService(uow)
+    token_totem = servico.gerar(Papel.TOTEM)
+    cabecalho_totem = {"X-Token-Atendente": token_totem}
+
+    def _coletar_rotas(rotas):
+        achadas = []
+        for item in rotas:
+            if isinstance(item, APIRoute):
+                achadas.append(item)
+            elif hasattr(item, "original_router"):
+                achadas.extend(_coletar_rotas(item.original_router.routes))
+        return achadas
+
+    rotas_v1 = [
+        rota
+        for rota in _coletar_rotas(api.app.routes)
+        if rota.path.startswith("/api/v1")
+    ]
+    assert len(rotas_v1) >= 12
+
+    for rota in rotas_v1:
+        if rota.path == "/api/v1/saude":
+            continue
+        papeis_declarados = [
+            getattr(dep.call, "papeis_permitidos", None)
+            for dep in rota.dependant.dependencies
+            if getattr(dep.call, "papeis_permitidos", None) is not None
+        ]
+        assert papeis_declarados, f"Rota {rota.methods} {rota.path} não declara exigir_papel"
+
+    # Totem pode acessar cardápio e fotos
+    assert api.get("/api/v1/cardapio", headers=cabecalho_totem).status_code == 200
+    assert api.get("/api/v1/cardapio/fotos", headers=cabecalho_totem).status_code == 200
+
+    # Totem leva 403 em TODAS as rotas exclusivas do atendente
+    rotas_atendente = [
+        ("GET", "/api/v1/mesas", None),
+        ("POST", "/api/v1/pedidos", {"mesa_id": mesa.id, "itens": [{"produto_id": produto.id, "quantidade": 1}]}),
+        ("GET", "/api/v1/comandas/1", None),
+        ("POST", "/api/v1/comandas/1/itens/1/cancelar", {"motivo": "x", "senha": "123"}),
+        ("POST", "/api/v1/comandas/1/cancelar", {"motivo": "x", "senha": "123"}),
+        ("GET", "/api/v1/comandas/1/pagamento", None),
+        ("POST", "/api/v1/comandas/1/fechar-conta", None),
+        ("GET", "/api/v1/funcionarios", None),
+        ("POST", "/api/v1/comandas/1/pagamentos", {"forma": "PIX", "valor": "10.00"}),
+    ]
+    for metodo, caminho, corpo in rotas_atendente:
+        sem_token = api.request(metodo, caminho, json=corpo)
+        assert sem_token.status_code == 401, f"{metodo} {caminho} sem token devia dar 401"
+
+        com_totem = api.request(metodo, caminho, headers=cabecalho_totem, json=corpo)
+        assert com_totem.status_code == 403, f"{metodo} {caminho} com totem devia dar 403"
+        assert com_totem.json()["codigo"] == "AcessoNegadoError"
+
+
+def test_saude_informa_caixa_aberto_sem_exigir_token(api, uow, gerente):
+    """R4: GET /saude responde sem token com caixa_aberto=false/true."""
+    from gestor_comercial.services.auth_service import AuthService
+    from gestor_comercial.services.caixa_service import CaixaService
+
+    fechado = api.get("/api/v1/saude")
+    assert fechado.status_code == 200
+    assert fechado.json()["caixa_aberto"] is False
+
+    auth = AuthService(uow)
+    auth.assumir_operador_do_turno(gerente)
+    CaixaService(uow, auth).abrir(Decimal("100.00"))
+
+    aberto = api.get("/api/v1/saude")
+    assert aberto.status_code == 200
+    assert aberto.json()["caixa_aberto"] is True
+
+
+def test_chave_de_pedido_reusada_em_pagamento_da_409_sem_gravar(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """F1a: chave já usada em /pedidos não pode ser reaproveitada em /pagamentos."""
+    import uuid
+
+    chave = str(uuid.uuid4())
+    r_pedido = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "chave": chave,
+            "mesa_id": mesa.id,
+            "itens": [{"produto_id": produto.id, "quantidade": 1}],
+        },
+    )
+    assert r_pedido.status_code == 201
+    comanda_id = r_pedido.json()["comanda_id"]
+    _fechar(api, cabecalho, comanda_id)
+
+    r_pag = api.post(
+        f"/api/v1/comandas/{comanda_id}/pagamentos",
+        headers=cabecalho,
+        json={"chave": chave, "forma": "PIX", "valor": "10.00"},
+    )
+    assert r_pag.status_code == 409
+    assert r_pag.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+    assert uow.pagamentos.listar_por_comanda(comanda_id) == []
+
+
+def test_chave_de_pagamento_da_comanda_a_reusada_na_comanda_b_da_409_sem_gravar(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """F1a: chave de pagamento da comanda A não pode ser reusada na comanda B."""
+    import uuid
+    from gestor_comercial.domain.mesa import Mesa
+
+    mesa_b = uow.mesas.salvar(Mesa(numero=99))
+    uow.commit()
+
+    comanda_a = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_a)
+    comanda_b = _pedir(api, cabecalho, mesa_b, produto)
+    _fechar(api, cabecalho, comanda_b)
+
+    chave = str(uuid.uuid4())
+    r_a = api.post(
+        f"/api/v1/comandas/{comanda_a}/pagamentos",
+        headers=cabecalho,
+        json={"chave": chave, "forma": "PIX", "valor": "10.00"},
+    )
+    assert r_a.status_code == 201
+
+    r_b = api.post(
+        f"/api/v1/comandas/{comanda_b}/pagamentos",
+        headers=cabecalho,
+        json={"chave": chave, "forma": "PIX", "valor": "10.00"},
+    )
+    assert r_b.status_code == 409
+    assert r_b.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+    assert uow.pagamentos.listar_por_comanda(comanda_b) == []
+
+
+def test_chave_de_pedido_da_comanda_a_reusada_na_comanda_b_da_409(
+    api, cabecalho, mesa, produto, caixa_do_gerente, uow
+):
+    """F1a: chave usada em /pedidos de uma comanda não pode ser reusada noutra comanda."""
+    import uuid
+    from gestor_comercial.domain.mesa import Mesa
+
+    mesa_b = uow.mesas.salvar(Mesa(numero=98))
+    uow.commit()
+    comanda_b = _pedir(api, cabecalho, mesa_b, produto)
+
+    chave = str(uuid.uuid4())
+    r_a = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "chave": chave,
+            "mesa_id": mesa.id,
+            "itens": [{"produto_id": produto.id, "quantidade": 1}],
+        },
+    )
+    assert r_a.status_code == 201
+
+    r_b = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho,
+        json={
+            "chave": chave,
+            "comanda_id": comanda_b,
+            "itens": [{"produto_id": produto.id, "quantidade": 1}],
+        },
+    )
+    assert r_b.status_code == 409
+    assert r_b.json()["mensagem"] == "Esta chave já foi usada em outra operação."
+    assert len(uow.itens.listar_por_comanda(comanda_b)) == 1

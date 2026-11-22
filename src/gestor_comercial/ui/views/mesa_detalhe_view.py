@@ -375,6 +375,10 @@ class MesaDetalheView(QWidget):
         self._seletor_garcom.mostrar(painel.atendente_id, painel.atendente_nome, painel.atendente_cargo)
         self._esteira.mostrar(painel.etapa)
 
+        totem_pendente = painel.totem_aguardando_pagamento
+        self._cartao_pendentes.definir_titulo(
+            "Aguardando pagamento" if totem_pendente else "Aguardando envio"
+        )
         self._cartao_pendentes.mostrar(painel.pendentes, acao_ligada=painel.aberta)
         self._cartao_enviados.mostrar(painel.enviados, acao_ligada=painel.aberta)
         self._pilula_unidades.setText(f"{painel.unidades_enviadas} un.")
@@ -384,8 +388,11 @@ class MesaDetalheView(QWidget):
 
         self._botao_add_item.setEnabled(painel.aberta)
         # Envio só com algo pendente na comanda aberta — a fechada não recebe
-        # mais item.
-        self._botao_enviar.setEnabled(painel.aberta and bool(painel.pendentes))
+        # mais item, e comanda TOTEM não paga só vai para a cozinha ao quitar.
+        pode_enviar = painel.aberta and bool(painel.pendentes) and not totem_pendente
+        self._botao_enviar.setEnabled(pode_enviar)
+        self._atalho_enviar_ctrl_enter.setEnabled(pode_enviar)
+        self._atalho_enviar_f5.setEnabled(pode_enviar)
 
     def _mostrar_tempo(self) -> None:
         """O "Comanda #N · aberta há 42 min" do cabeçalho. Não lê o banco."""
@@ -666,7 +673,11 @@ class MesaDetalheView(QWidget):
         self.tentar_sair(self.voltar.emit)
 
     def possui_itens_pendentes(self) -> bool:
-        return self._painel is not None and bool(self._painel.pendentes)
+        return (
+            self._painel is not None
+            and bool(self._painel.pendentes)
+            and not self._painel.totem_aguardando_pagamento
+        )
 
     def tentar_sair(self, ao_sair: Callable[[], None]) -> None:
         """Ponto único de saída da comanda (§ requisito 4).

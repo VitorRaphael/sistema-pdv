@@ -40,6 +40,7 @@ import {
 
 import { cores } from '../cores';
 import { Cardapio, MesaDoSalao, PedidoAceito, ProdutoDoCardapio } from '../contrato';
+import { criarControleDeChave } from '../idempotencia';
 import { Conexao, FalhaDoNucleo, cardapio as buscarCardapio, enviarPedido, fotosDoCardapio } from '../nucleo';
 import { Cartao, Toque } from '../ui';
 import {
@@ -158,7 +159,10 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
     return por;
   }, [carrinho]);
 
+  const chaveDoEnvio = useRef(criarControleDeChave());
+
   function acrescentar(produto: ProdutoDoCardapio) {
+    chaveDoEnvio.current.limpar();
     setCarrinho((atual) => {
       // Agrupa por produto SÓ enquanto a linha não tem observação: "sem cebola"
       // e "com tudo" são dois pedidos diferentes para a cozinha, e juntá-los
@@ -174,6 +178,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
   }
 
   function mudarQuantidade(indice: number, delta: number) {
+    chaveDoEnvio.current.limpar();
     setCarrinho((atual) => {
       const copia = [...atual];
       const nova = copia[indice].quantidade + delta;
@@ -190,6 +195,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
   }
 
   function mudarObservacao(indice: number, texto: string) {
+    chaveDoEnvio.current.limpar();
     setCarrinho((atual) => {
       const copia = [...atual];
       copia[indice] = { ...copia[indice], observacao: texto };
@@ -201,6 +207,7 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
     if (enviando || carrinho.length === 0) return;
     setEnviando(true);
     setErro(null);
+    const chave = chaveDoEnvio.current.obter();
     try {
       const resultado = await enviarPedido(conexao, {
         // Mesa OU comanda, nunca as duas: a mesa que já tem conta aberta entra
@@ -208,12 +215,14 @@ export function PedidoTela({ conexao, mesa, aoVoltar, aoEnviar, aoFalhar, aoVerC
         ...(mesa.comanda_id !== null
           ? { comanda_id: mesa.comanda_id }
           : { mesa_id: mesa.id }),
+        chave,
         itens: carrinho.map((linha) => ({
           produto_id: linha.produto.id,
           quantidade: linha.quantidade,
           observacao: linha.observacao.trim() || null,
         })),
       });
+      chaveDoEnvio.current.limpar();
       aoEnviar(resultado);
     } catch (falha) {
       if (falha instanceof FalhaDoNucleo && (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO')) {

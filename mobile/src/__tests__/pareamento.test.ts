@@ -14,11 +14,28 @@ import { lerEnderecoDigitado, lerQr } from '../pareamento';
 const QR_DO_PDV = 'gestorcomercial://parear?v=1&url=http://192.168.0.12:8000&token=abc123';
 
 describe('lerQr', () => {
-  it('lê o endereço e o token do QR publicado no contrato', () => {
+  it('lê o endereço e o token do QR publicado no contrato (sem papel = atendente)', () => {
     expect(lerQr(QR_DO_PDV)).toEqual({
       url: 'http://192.168.0.12:8000',
       token: 'abc123',
+      papel: 'atendente',
     });
+  });
+
+  it('lê QR do totem com papel=totem', () => {
+    expect(
+      lerQr('gestorcomercial://parear?v=1&papel=totem&url=http://192.168.0.12:8000&token=tok999'),
+    ).toEqual({
+      url: 'http://192.168.0.12:8000',
+      token: 'tok999',
+      papel: 'totem',
+    });
+  });
+
+  it('recusa QR com papel desconhecido devolvendo null', () => {
+    expect(
+      lerQr('gestorcomercial://parear?v=1&papel=cozinha&url=http://192.168.0.12:8000&token=tok'),
+    ).toBeNull();
   });
 
   it('aceita o token urlsafe de verdade, com hífen e sublinhado', () => {

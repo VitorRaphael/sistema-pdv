@@ -34,6 +34,9 @@ import {
   PagamentoAceito,
   Pedido,
   PedidoAceito,
+  PedidoTotem,
+  PedidoTotemAceito,
+  PreviaTotem,
   Saude,
   VERSAO_CONTRATO,
 } from './contrato';
@@ -112,6 +115,10 @@ async function chamar<T>(
 
   if (!resposta.ok) {
     throw await traduzirErro(resposta);
+  }
+
+  if (resposta.status === 204) {
+    return undefined as T;
   }
 
   const dados = (await resposta.json()) as T & { versao_contrato?: number };
@@ -291,5 +298,36 @@ export async function registrarPagamento(
     token: conexao.token,
     corpo: pagamento,
     segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
+  });
+}
+
+export async function previaTotem(
+  conexao: Conexao,
+  itens: PedidoTotem['itens'],
+): Promise<PreviaTotem> {
+  return chamar<PreviaTotem>(`${conexao.url}/api/v1/totem/previa`, {
+    metodo: 'POST',
+    token: conexao.token,
+    corpo: { itens },
+  });
+}
+
+export async function criarPedidoTotem(
+  conexao: Conexao,
+  pedido: PedidoTotem,
+): Promise<PedidoTotemAceito> {
+  return chamar<PedidoTotemAceito>(`${conexao.url}/api/v1/totem/pedidos`, {
+    metodo: 'POST',
+    token: conexao.token,
+    corpo: pedido,
+    segundos: SEGUNDOS_ATE_DESISTIR_NO_PEDIDO,
+  });
+}
+
+export async function sairTotem(conexao: Conexao, senha: string): Promise<void> {
+  return chamar<void>(`${conexao.url}/api/v1/totem/sair`, {
+    metodo: 'POST',
+    token: conexao.token,
+    corpo: { senha },
   });
 }

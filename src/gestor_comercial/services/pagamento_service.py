@@ -15,6 +15,9 @@ import uuid
 from datetime import datetime
 from decimal import ROUND_UP, Decimal
 
+from sqlalchemy.exc import IntegrityError
+
+from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.consumo_sessao_assinatura import ConsumoSessaoAssinatura
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
 from gestor_comercial.domain.funcionario import Funcionario
@@ -41,6 +44,8 @@ class ResumoPagamento:
     restante: Decimal
     troco: Decimal | None
     comanda_fechada: bool
+    pagamento_id: int | None = None
+    ja_existia: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,7 +154,6 @@ class SessaoDeRetirada:
         return sum(item.quantidade for item in self.itens)
 
 
-@transacional
 @dataclass(frozen=True)
 class ResultadoDaQuitacao:
     """O que uma baixa de consumo fez: quanto abateu, o saldo que ficou e o registro."""
@@ -159,6 +163,7 @@ class ResultadoDaQuitacao:
     quitacao_id: int
 
 
+@transacional
 class PagamentoService:
     """Pagamento parcial/múltiplo, troco e quitação de consumo interno (§3.7, §3.8)."""
 
@@ -189,6 +194,7 @@ class PagamentoService:
         valor_recebido: Decimal,
         funcionario_consumo_id: int | None = None,
         traco_assinatura: str | None = None,
+        chave_idempotencia: str | None = None,
     ) -> ResumoPagamento:
         """Lança um pagamento na comanda e fecha a conta se ela ficar quitada.
 
@@ -196,10 +202,19 @@ class PagamentoService:
         colaborador (`services/assinatura.py`). É ela, e não mais o PIN do
         gerente, que prova quem pegou; o pagamento e a assinatura entram no
         mesmo commit.
+
+        Quando `chave_idempotencia` é informada, pagamento, fechamento da
+        comanda e registro da chave entram num único `commit()`. Reenvio com a
+        mesma chave devolve o resumo do pagamento já gravado (`ja_existia=True`).
         """
         # DIVERGÊNCIA do Java: lá o endpoint aceitava pagamento sem sessão. Num
         # caixa físico, todo dinheiro recebido tem que ter um responsável.
         self.auth.usuario_atual()
+
+        if chave_idempotencia is not None:
+            existente = self.uow.idempotencia.buscar_por_chave(chave_idempotencia)
+            if existente is not None:
+                return self._resumo_da_chave_existente(existente, comanda_id)
 
         comanda = self.comandas.buscar(comanda_id)
         if comanda.status is StatusComanda.ABERTA:
@@ -288,10 +303,31 @@ class PagamentoService:
         total_pago = self.calcular_total_pago(comanda_id)
         restante_final = dinheiro(total_conta - total_pago)
         comanda_fechada = restante_final <= ZERO
-        if comanda_fechada:
-            self.comandas.fechar(comanda_id)
+        try:
+            if comanda_fechada:
+                # Sem commit interno: pagamento, fechamento e chave entram no mesmo commit.
+                self.comandas.fechar(comanda_id, confirmar=False)
 
-        self.uow.commit()
+            if chave_idempotencia is not None:
+                self.uow.idempotencia.salvar(
+                    ChaveIdempotencia(
+                        chave=chave_idempotencia,
+                        escopo="PAGAMENTO",
+                        comanda_id=comanda.id,
+                        pagamento_id=pagamento.id,
+                        criada_em=datetime.now(),
+                    )
+                )
+
+            self.uow.commit()
+        except IntegrityError:
+            self.uow.rollback()
+            if chave_idempotencia is not None:
+                existente = self.uow.idempotencia.buscar_por_chave(chave_idempotencia)
+                if existente is not None:
+                    return self._resumo_da_chave_existente(existente, comanda_id)
+            raise
+
         return ResumoPagamento(
             comanda_id=comanda.id,
             total_conta=total_conta,
@@ -299,6 +335,33 @@ class PagamentoService:
             restante=restante_final,
             troco=troco,
             comanda_fechada=comanda_fechada,
+            pagamento_id=pagamento.id,
+            ja_existia=False,
+        )
+
+    def _resumo_da_chave_existente(
+        self, registro: ChaveIdempotencia, comanda_id: int
+    ) -> ResumoPagamento:
+        if registro.escopo != "PAGAMENTO" or registro.comanda_id != comanda_id:
+            raise RegraDeNegocioError("Esta chave já foi usada em outra operação.")
+        comanda = self.comandas.buscar(registro.comanda_id)
+        total_conta = self.comandas.calcular_total_a_pagar(comanda.id)
+        total_pago = self.calcular_total_pago(comanda.id)
+        restante = dinheiro(max(total_conta - total_pago, ZERO))
+        troco: Decimal | None = None
+        if registro.pagamento_id is not None:
+            pagamento = self.uow.pagamentos.buscar_por_id(registro.pagamento_id)
+            if pagamento is not None and pagamento.troco is not None:
+                troco = dinheiro(pagamento.troco)
+        return ResumoPagamento(
+            comanda_id=comanda.id,
+            total_conta=total_conta,
+            total_pago=total_pago,
+            restante=restante,
+            troco=troco,
+            comanda_fechada=comanda.status is StatusComanda.FECHADA,
+            pagamento_id=registro.pagamento_id,
+            ja_existia=True,
         )
 
     # ------------------------------------------------------------------
