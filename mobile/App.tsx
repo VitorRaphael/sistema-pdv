@@ -27,7 +27,9 @@
  *   `gestorcomercial` está no `app.json`; o `gestorcomercial://parear?...`
  *   chega pelo `getInitialURL` (app fechado) ou pelo evento `url` (app aberto)
  *   e vai para a tela do QR, que o conclui pelo mesmo caminho da câmera do app.
- *   Aparelho que já é de outro papel pergunta antes de trocar.
+ *   Aparelho que já tem papel sempre pergunta antes, mostrando o endereço novo,
+ *   mesmo papel inclusive: um QR falso lido pela câmera do celular não troca o
+ *   caixa em silêncio. A câmera de dentro do app não pergunta.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -150,13 +152,18 @@ export default function App() {
     const conteudo = linkPendente;
     const abrirPareamento = () => setTela({ nome: 'parear', link: { conteudo } });
     const atual = tela.nome === 'dono' ? 'dono' : (credenciais?.papel ?? null);
-    if (atual === null || atual === lido.papel) {
+    if (atual === null) {
       abrirPareamento();
       return;
     }
+    // Já tem papel: pergunta sempre, mesmo papel inclusive, com o endereço à
+    // vista. O link vem de fora do app, e um QR falso trocaria o caixa (para
+    // onde iria a senha de cancelamento) sem ninguém ver.
     Alert.alert(
-      'Trocar o papel deste aparelho?',
-      `Este aparelho é do ${NOME_DO_PAPEL[atual]} e o código lido é do ${NOME_DO_PAPEL[lido.papel]}.`,
+      `Trocar o caixa deste aparelho para ${lido.url.replace(/^http:\/\//i, '')}?`,
+      atual === lido.papel
+        ? 'Confirme só se o código foi lido na tela do PDV desta loja.'
+        : `Este aparelho é do ${NOME_DO_PAPEL[atual]} e o código lido é do ${NOME_DO_PAPEL[lido.papel]}.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         { text: 'Trocar', onPress: abrirPareamento },

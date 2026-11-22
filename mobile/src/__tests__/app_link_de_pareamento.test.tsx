@@ -16,9 +16,16 @@ import { Alert, AlertButton, Linking } from 'react-native';
 import App from '../../App';
 import appJson from '../../app.json';
 
+/** A câmera do app: com permissão, o teste dispara a leitura por `mockLerNaCamera`. */
+const mockCamera = { permissao: { granted: false, canAskAgain: true } };
+let mockLerNaCamera: ((leitura: { data: string }) => void) | null = null;
+
 jest.mock('expo-camera', () => ({
-  CameraView: () => null,
-  useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
+  CameraView: (props: { onBarcodeScanned: (leitura: { data: string }) => void }) => {
+    mockLerNaCamera = props.onBarcodeScanned;
+    return null;
+  },
+  useCameraPermissions: () => [mockCamera.permissao, jest.fn()],
 }));
 
 jest.mock('expo-status-bar', () => ({
@@ -85,6 +92,7 @@ jest.mock('../nucleo', () => ({
 const URL_DO_PDV = 'http://192.168.0.12:8000';
 const LINK_ATENDENTE = `gestorcomercial://parear?v=1&url=${URL_DO_PDV}&token=tok-link`;
 const LINK_TOTEM = `gestorcomercial://parear?v=1&papel=totem&url=${URL_DO_PDV}&token=tok-totem`;
+const LINK_OUTRO_CAIXA = 'gestorcomercial://parear?v=1&url=http://192.168.0.40:8001&token=tok-novo';
 
 /** O ouvinte que o App pendurou em `Linking.addEventListener('url', ...)`. */
 let ouvinteDoLink: ((evento: { url: string }) => void) | null = null;
@@ -111,6 +119,8 @@ function jaPareadoComo(papel: 'atendente' | 'totem') {
 beforeEach(() => {
   jest.clearAllMocks();
   ouvinteDoLink = null;
+  mockCamera.permissao = { granted: false, canAskAgain: true };
+  mockLerNaCamera = null;
   linkComOAppFechado(null);
   jest.spyOn(Linking, 'addEventListener').mockImplementation(((
     _evento: string,
@@ -227,20 +237,44 @@ describe('link de pareamento com o app aberto (evento url)', () => {
     expect(Alert.alert).not.toHaveBeenCalled();
   });
 
-  it('pareado com o mesmo papel: troca o token sem perguntar', async () => {
+  it('pareado com o mesmo papel: pergunta mostrando o endereço novo e, em "Cancelar", nada muda', async () => {
     jaPareadoComo('atendente');
     await render(<App />);
     expect(await screen.findByText('Salão')).toBeTruthy();
 
-    await linkComOAppAberto(LINK_ATENDENTE);
+    await linkComOAppAberto(LINK_OUTRO_CAIXA);
+
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe(
+      'Trocar o caixa deste aparelho para 192.168.0.40:8001?',
+    );
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(
+      'Confirme só se o código foi lido na tela do PDV desta loja.',
+    );
+    await tocarNoAlerta('Cancelar');
+
+    expect(screen.getByText('Salão')).toBeTruthy();
+    expect(mockPareamento.guardar).not.toHaveBeenCalled();
+    expect(mockPapel.guardarPapel).not.toHaveBeenCalled();
+    // A única chamada de /mesas é a do salão: o caixa novo nem foi contatado.
+    expect(mockNucleo.mesas).toHaveBeenCalledTimes(1);
+  });
+
+  it('pareado com o mesmo papel: em "Trocar", troca o caixa e o token', async () => {
+    jaPareadoComo('atendente');
+    await render(<App />);
+    expect(await screen.findByText('Salão')).toBeTruthy();
+
+    await linkComOAppAberto(LINK_OUTRO_CAIXA);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    await tocarNoAlerta('Trocar');
 
     await waitFor(() =>
       expect(mockPareamento.guardar).toHaveBeenCalledWith({
-        conexao: { url: URL_DO_PDV, token: 'tok-link' },
+        conexao: { url: 'http://192.168.0.40:8001', token: 'tok-novo' },
         papel: 'atendente',
       }),
     );
-    expect(Alert.alert).not.toHaveBeenCalled();
   });
 
   it('pareado com outro papel: pergunta antes e, em "Cancelar", não troca nada', async () => {
@@ -251,7 +285,9 @@ describe('link de pareamento com o app aberto (evento url)', () => {
     await linkComOAppAberto(LINK_TOTEM);
 
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
-    expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe('Trocar o papel deste aparelho?');
+    expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe(
+      'Trocar o caixa deste aparelho para 192.168.0.12:8000?',
+    );
     expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(
       'Este aparelho é do atendente e o código lido é do totem.',
     );
@@ -303,6 +339,8 @@ describe('link de pareamento com o app aberto (evento url)', () => {
     );
 
     await linkComOAppAberto(LINK_ATENDENTE);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    await tocarNoAlerta('Trocar');
 
     expect(
       await screen.findByText('Este código é antigo. Gere um novo no PDV e leia de novo.'),
@@ -313,5 +351,36 @@ describe('link de pareamento com o app aberto (evento url)', () => {
     await fireEvent.press(screen.getByLabelText('Voltar sem trocar'));
 
     expect(await screen.findByText('Salão')).toBeTruthy();
+  });
+
+  it('a câmera de dentro do app ("Conectar ao caixa") continua sem confirmação extra', async () => {
+    jaPareadoComo('atendente');
+    mockCamera.permissao = { granted: true, canAskAgain: true };
+    await render(<App />);
+    expect(await screen.findByText('Salão')).toBeTruthy();
+    const { FalhaDoNucleo } = jest.requireActual('../nucleo');
+    mockNucleo.mesas.mockRejectedValueOnce(
+      new FalhaDoNucleo('TOKEN', 'Este aparelho não está pareado com o caixa.', 'NaoAutorizadoError'),
+    );
+    // Um link que não conclui deixa o aparelho pareado na tela "Conectar ao caixa".
+    await linkComOAppAberto(LINK_ATENDENTE);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    await tocarNoAlerta('Trocar');
+    expect(
+      await screen.findByText('Este código é antigo. Gere um novo no PDV e leia de novo.'),
+    ).toBeTruthy();
+
+    // Ali, o garçom lê o QR certo com a câmera do próprio app.
+    await act(async () => {
+      mockLerNaCamera!({ data: LINK_OUTRO_CAIXA });
+    });
+
+    expect(await screen.findByText('Salão')).toBeTruthy();
+    expect(mockPareamento.guardar).toHaveBeenCalledWith({
+      conexao: { url: 'http://192.168.0.40:8001', token: 'tok-novo' },
+      papel: 'atendente',
+    });
+    // Só a pergunta do link de fora; a câmera do app não perguntou nada.
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
   });
 });
