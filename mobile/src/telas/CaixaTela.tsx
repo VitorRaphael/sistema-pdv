@@ -306,19 +306,6 @@ const estilos = StyleSheet.create({
   formaMeio: { flex: 1, gap: 6 },
   barraLinha: { flexDirection: 'row', paddingRight: 24 },
 
-  alternar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    backgroundColor: cores.superficie,
-  },
-  alternarTexto: { color: cores.texto, fontSize: 14, fontWeight: '600' },
-
   cabecalhoTurno: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   turnoTitulo: { color: cores.texto, fontSize: 16, fontWeight: '700' },
   selo: { fontSize: 12, fontWeight: '700', borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },

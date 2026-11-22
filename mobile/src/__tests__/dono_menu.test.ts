@@ -7,8 +7,6 @@ import {
   ABAS_DA_BARRA,
   FERRAMENTAS,
   abaDaFerramenta,
-  ferramentaPorId,
-  ferramentasDeMais,
 } from '../dono/menu';
 
 describe('menu do dono', () => {
@@ -21,23 +19,6 @@ describe('menu do dono', () => {
   test('a barra tem quatro abas: Dashboard, Vendas, Financeiro e Menu', () => {
     expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'vendas', 'caixa', 'mais']);
     expect(ABAS_DA_BARRA.map((a) => a.rotulo)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
-  });
-
-  test('toda ferramenta é alcançável: ou está na barra, ou está em "Menu"', () => {
-    const naBarra = new Set<string>(ABAS_DA_BARRA.map((a) => a.id));
-    const emMais = new Set(ferramentasDeMais().map((f) => f.id));
-    for (const ferramenta of FERRAMENTAS) {
-      expect(naBarra.has(ferramenta.id) || emMais.has(ferramenta.id)).toBe(true);
-    }
-  });
-
-  test('"Menu" reúne Produtos, Funcionários, Desempenho e Horários', () => {
-    expect(ferramentasDeMais().map((f) => f.id)).toEqual([
-      'produtos',
-      'funcionarios',
-      'desempenho',
-      'horarios',
-    ]);
   });
 
   test('ferramentas fora da barra mantêm a aba Menu acesa; as da barra acendem a própria aba', () => {
@@ -58,16 +39,12 @@ describe('menu do dono', () => {
   });
 
   test('Produtos só promete o que a tela mostra: nada de lucro nem margem (A1-13)', () => {
-    const p = ferramentaPorId('produtos');
+    const p = FERRAMENTAS.find((f) => f.id === 'produtos')!;
     const texto = [p.descricao, p.pergunta, ...p.vaiMostrar].join(' ').toLowerCase();
     expect(texto).not.toMatch(/lucro|margem|sem custo/);
   });
 
   test('o "Ao vivo" não existe: o PDV da loja é fraco e o Vitor decidiu não carregá-lo com isso', () => {
     expect(FERRAMENTAS.map((f) => f.id as string)).not.toContain('aovivo');
-  });
-
-  test('id desconhecido não passa calado', () => {
-    expect(() => ferramentaPorId('xyz' as never)).toThrow();
   });
 });

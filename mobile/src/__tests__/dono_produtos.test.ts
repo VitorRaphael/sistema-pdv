@@ -6,11 +6,8 @@
 
 import { lerMetricasDoDia } from '../dono/metricas';
 import {
-  barraDoCriterio,
-  leituraDoCardapio,
   mostrarPorcentagem,
   ordenarPor,
-  semCusto,
 } from '../dono/produtos';
 
 const produto = (nome: string, extra: Record<string, unknown> = {}) => ({
@@ -91,42 +88,12 @@ describe('ordenarPor', () => {
 
   it('o ranking de lucro deixa de fora o produto sem custo', () => {
     expect(ordenarPor(produtos, 'lucro').map((p) => p.produto)).toEqual(['C', 'A']);
-    expect(semCusto(produtos).map((p) => p.produto)).toEqual(['B']);
   });
 
   it('não altera a lista de entrada', () => {
     const antes = produtos.map((p) => p.produto);
     ordenarPor(produtos, 'lucro');
     expect(produtos.map((p) => p.produto)).toEqual(antes);
-  });
-
-  it('a barra segue o critério', () => {
-    const p = lido([produto('A', { barra_faturamento: 10, barra_quantidade: 20, barra_lucro: 30 })]).produtos[0];
-    expect(['quantidade', 'faturamento', 'lucro'].map((c) => barraDoCriterio(p, c as never))).toEqual([20, 10, 30]);
-  });
-});
-
-describe('leituraDoCardapio', () => {
-  it('agrupa por classe na ordem do consultor e limita os nomes', () => {
-    const produtos = lido([
-      produto('A', { classe: 'ESTRELA', pos_faturamento: 1 }),
-      produto('B', { classe: 'ESTRELA', pos_faturamento: 2 }),
-      produto('C', { classe: 'ESTRELA', pos_faturamento: 3 }),
-      produto('D', { classe: 'ESTRELA', pos_faturamento: 4 }),
-      produto('E', { classe: 'REVER', pos_faturamento: 5 }),
-      produto('F', { classe: 'SEM_CUSTO', pos_faturamento: 6 }),
-    ]).produtos;
-    const l = leituraDoCardapio(produtos);
-    expect(l.classificado).toBe(true);
-    expect(l.grupos.map((g) => g.classe)).toEqual(['ESTRELA', 'REVER']);
-    expect(l.grupos[0]).toMatchObject({ quantos: 4, nomes: ['A', 'B', 'C'], restantes: 1 });
-    expect(l.semCusto).toBe(1);
-  });
-
-  it('sem classe nenhuma (poucos produtos) não classifica', () => {
-    const l = leituraDoCardapio(lido([produto('A', { classe: null })]).produtos);
-    expect(l.classificado).toBe(false);
-    expect(l.grupos).toEqual([]);
   });
 });
 

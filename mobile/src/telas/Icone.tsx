@@ -12,16 +12,12 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 export type NomeDoIcone =
   | 'inicio'
-  | 'caixa'
-  | 'vendas'
   | 'tendencia'
   | 'financeiro'
   | 'menu'
   | 'sino'
   | 'lampada'
   | 'produtos'
-  | 'mais'
-  | 'engrenagem'
   | 'pessoas'
   | 'horarios'
   | 'atualizar'
@@ -72,21 +68,6 @@ function desenho(nome: NomeDoIcone, t: Traco) {
           <Path {...t} d="M9.5 20.5V14h5v6.5" />
         </>
       );
-    case 'caixa':
-      return (
-        <>
-          <Path {...t} d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3" />
-          <Rect {...t} x="4" y="8" width="16" height="11" rx="2.5" />
-          <Path {...t} d="M15 13.5h2" />
-        </>
-      );
-    case 'vendas':
-      return (
-        <>
-          <Path {...t} d="M6 3.5h12V20.5l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3z" />
-          <Path {...t} d="M9 8h6M9 11.5h6M9 15h4" />
-        </>
-      );
     case 'tendencia':
       return (
         <>
@@ -129,25 +110,6 @@ function desenho(nome: NomeDoIcone, t: Traco) {
         <>
           <Path {...t} d="M12 3.5 19.5 7.5v9L12 20.5 4.5 16.5v-9z" />
           <Path {...t} d="M4.5 7.5 12 11.5l7.5-4M12 11.5v9" />
-        </>
-      );
-    case 'mais':
-      return (
-        <>
-          <Rect {...t} x="4" y="4" width="6.5" height="6.5" rx="1.5" />
-          <Rect {...t} x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
-          <Rect {...t} x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
-          <Rect {...t} x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
-        </>
-      );
-    case 'engrenagem':
-      return (
-        <>
-          <Circle {...t} cx="12" cy="12" r="3" />
-          <Path
-            {...t}
-            d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.9-1.5-1.9-3.3-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.2 2.6h-3.8l-.3 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-1.9 3.3 1.9 1.5a7.6 7.6 0 0 0 0 3l-1.9 1.5 1.9 3.3 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.3 2.5h3.8l.3-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 1.9-3.3z"
-          />
         </>
       );
     case 'pessoas':

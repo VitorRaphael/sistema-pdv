@@ -114,18 +114,6 @@ export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeD
   { id: 'mais', rotulo: 'Menu', icone: 'menu' },
 ];
 
-/** As ferramentas que a barra não mostra diretamente e que o Menu reúne. */
-export function ferramentasDeMais(): Ferramenta[] {
-  const naBarra = new Set<string>(ABAS_DA_BARRA.map((aba) => aba.id));
-  return FERRAMENTAS.filter((ferramenta) => !naBarra.has(ferramenta.id));
-}
-
-export function ferramentaPorId(id: IdDaFerramenta): Ferramenta {
-  const achada = FERRAMENTAS.find((ferramenta) => ferramenta.id === id);
-  if (achada === undefined) throw new Error(`Ferramenta desconhecida: ${id}`);
-  return achada;
-}
-
 /** Qual aba da barra fica acesa quando a ferramenta `id` está aberta. */
 export function abaDaFerramenta(id: IdDaFerramenta): IdDaAba {
   return ABAS_DA_BARRA.some((aba) => aba.id === id) ? (id as IdDaAba) : 'mais';

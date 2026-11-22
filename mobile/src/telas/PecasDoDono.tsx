@@ -105,11 +105,6 @@ export function CabecalhoDaLoja({
   );
 }
 
-/** Alias enxuto caso alguma tela use apenas o bloco de marca sem sino. */
-export function TituloDaLoja() {
-  return <CabecalhoDaLoja atualizacao="" />;
-}
-
 export function TituloDaTela({ titulo, apoio }: { titulo: string; apoio?: string | null }) {
   return (
     <View style={estilos.tituloBloco}>
@@ -397,15 +392,6 @@ export function ErroDeLeitura({ titulo, mensagem }: { titulo: string; mensagem: 
   );
 }
 
-/** A pílula verde da margem. `"48,0%"` aparece como `"48%"`. */
-export function SeloVerde({ texto }: { texto: string }) {
-  return (
-    <View style={estilos.seloVerde}>
-      <Text style={estilos.seloVerdeTexto}>{texto.replace(/,0+%$/, '%')}</Text>
-    </View>
-  );
-}
-
 export const textos = StyleSheet.create({
   fraco: { color: cores.textoFraco, fontSize: 13, lineHeight: 19 },
   fraquissimo: { color: cores.textoFraquissimo, fontSize: 12 },
@@ -548,6 +534,4 @@ const estilos = StyleSheet.create({
   erroTopo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   erroTitulo: { color: cores.perigo, fontSize: 15, fontWeight: '700' },
 
-  seloVerde: { backgroundColor: cores.sucessoSuave, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  seloVerdeTexto: { color: cores.sucesso, fontSize: 11, fontWeight: '700' },
 });
