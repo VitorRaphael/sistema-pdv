@@ -1513,7 +1513,13 @@ class CardapioService:
         if not isinstance(imagem_path, str):
             return None
         texto = imagem_path.strip()
-        return texto or None
+        if not texto:
+            return None
+        if "/" in texto or "\\" in texto or texto in (".", "..") or Path(texto).name != texto:
+            raise RegraDeNegocioError(
+                "O caminho da imagem deve conter apenas o nome do arquivo."
+            )
+        return texto
 
     @staticmethod
     def _quantidade_valida(quantidade: int) -> int:

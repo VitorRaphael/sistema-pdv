@@ -277,3 +277,18 @@ def test_remover_thumbnail_silenciosa_se_nao_existir(monkeypatch, tmp_path):
     monkeypatch.setattr(imagem_service, "pasta_thumbnails", lambda: tmp_path)
     # Não deve levantar exceção mesmo sem o arquivo existir.
     imagem_service.remover_thumbnail("nunca-existiu.jpg")
+
+
+@pytest.mark.parametrize("caminho_proibido", ["../x", "/etc/passwd", "a\\b.png"])
+def test_resolver_caminho_thumbnail_recusa_caminho_que_sai_da_pasta(
+    monkeypatch, tmp_path, caminho_proibido
+):
+    """B7 (A4-S9): `resolver_caminho_thumbnail` nunca devolve arquivo fora de
+    `pasta_thumbnails()`, nem aceita separadores `/` ou `\\`."""
+    thumbs = tmp_path / "thumbs"
+    thumbs.mkdir()
+    (tmp_path / "x").write_bytes(b"segredo")
+    (thumbs / "a\\b.png").write_bytes(b"falso")
+    monkeypatch.setattr(imagem_service, "pasta_thumbnails", lambda: thumbs)
+
+    assert imagem_service.resolver_caminho_thumbnail(caminho_proibido) is None

@@ -1524,3 +1524,28 @@ def test_a_subcategoria_nao_mexe_na_categoria_nem_na_impressora(cardapio, catego
     assert [c.id for c in cardapio.listar_categorias_da_impressora(impressora.id)] == [
         categoria.id
     ]
+
+
+@pytest.mark.parametrize("caminho_proibido", ["../x", "/etc/passwd", "a\\b.png"])
+def test_imagem_path_limpo_recusa_caminhos_com_separador_ou_travessia(
+    cardapio, categoria, produto, caminho_proibido
+):
+    """B7 (A4-S9): `_imagem_path_limpo` rejeita qualquer caminho que não seja
+    apenas um nome simples de arquivo."""
+    with pytest.raises(RegraDeNegocioError, match="nome do arquivo"):
+        cardapio.criar_produto(
+            "Produto com foto inválida",
+            Decimal("10.00"),
+            categoria.id,
+            imagem_path=caminho_proibido,
+        )
+
+    with pytest.raises(RegraDeNegocioError, match="nome do arquivo"):
+        cardapio.atualizar_produto(
+            produto.id,
+            produto.nome,
+            produto.preco,
+            produto.custo,
+            categoria.id,
+            imagem_path=caminho_proibido,
+        )

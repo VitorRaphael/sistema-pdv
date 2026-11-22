@@ -153,13 +153,26 @@ def _sem_transparencia(imagem: QImage) -> QImage:
 def resolver_caminho_thumbnail(imagem_path: str | None) -> Path | None:
     """Caminho absoluto de uma thumbnail a partir do nome salvo no banco.
 
-    Devolve `None` se não houver `imagem_path` ou se o arquivo não existir
-    mais em disco (ex: pasta de dados movida/limpa manualmente) — quem chama
-    trata isso caindo pro placeholder, nunca estourando exceção.
+    Devolve `None` se não houver `imagem_path`, se o valor não for um nome
+    simples de arquivo dentro de `pasta_thumbnails()` ou se o arquivo não
+    existir mais em disco (ex: pasta de dados movida/limpa manualmente) — quem
+    chama trata isso caindo pro placeholder, nunca estourando exceção.
     """
-    if not imagem_path:
+    if not imagem_path or not isinstance(imagem_path, str):
         return None
-    caminho = pasta_thumbnails() / imagem_path
+    texto = imagem_path.strip()
+    if (
+        not texto
+        or "/" in texto
+        or "\\" in texto
+        or texto in (".", "..")
+        or Path(texto).name != texto
+    ):
+        return None
+    pasta = pasta_thumbnails().resolve()
+    caminho = (pasta / texto).resolve()
+    if caminho.parent != pasta or not caminho.is_relative_to(pasta):
+        return None
     return caminho if caminho.is_file() else None
 
 
