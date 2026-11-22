@@ -25,6 +25,9 @@ def dinheiro(valor: Decimal | int | str) -> Decimal:
     # diferença de centavos no fechamento que ninguém consegue explicar.
     if isinstance(valor, float):
         raise TypeError("Valor monetário não pode ser float. Use Decimal, int ou str.")
+    # `bool` é subclasse de `int`: sem esta recusa, `dinheiro(True)` viraria 1,00.
+    if isinstance(valor, bool):
+        raise TypeError("Valor monetário não pode ser bool. Use Decimal, int ou str.")
     if isinstance(valor, Decimal):
         bruto = valor
     elif isinstance(valor, (int, str)):
