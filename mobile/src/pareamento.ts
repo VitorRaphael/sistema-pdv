@@ -17,6 +17,11 @@
  * não de uma pessoa, e quem tem o celular pareado já consegue lançar pedido de
  * qualquer jeito, então pedir os quatro dígitos a cada comanda cobraria do
  * garçom no meio do atendimento sem proteger nada a mais.
+ *
+ * Desde a B2.2 mora aqui também **quem está atendendo** (id e nome do
+ * funcionário escolhido depois de parear), e vive o mesmo tempo que o
+ * pareamento: `esquecer` (desparear, token caído) e `guardar` (parear de novo,
+ * talvez com outro caixa e outra equipe) apagam a escolha.
  */
 
 import * as SecureStore from './cofre';
@@ -26,6 +31,7 @@ import { Conexao } from './nucleo';
 const CHAVE_URL = 'nucleo_url';
 const CHAVE_TOKEN = 'nucleo_token';
 const CHAVE_SENHA = 'nucleo_senha';
+const CHAVE_ATENDENTE = 'atendente_escolhido';
 
 export type PapelDePareamento = 'atendente' | 'totem';
 
@@ -115,6 +121,9 @@ export type Credenciais = {
 };
 
 export async function guardar(credenciais: Credenciais): Promise<void> {
+  // Pareamento novo pode ser outro caixa, com outra equipe: quem atendia antes
+  // não vale aqui, e o App pergunta de novo.
+  await SecureStore.deleteItemAsync(CHAVE_ATENDENTE);
   await SecureStore.setItemAsync(CHAVE_URL, credenciais.conexao.url);
   await SecureStore.setItemAsync(CHAVE_TOKEN, credenciais.conexao.token);
 }
@@ -136,5 +145,40 @@ export async function esquecer(): Promise<void> {
     SecureStore.deleteItemAsync(CHAVE_URL),
     SecureStore.deleteItemAsync(CHAVE_TOKEN),
     SecureStore.deleteItemAsync(CHAVE_SENHA),
+    SecureStore.deleteItemAsync(CHAVE_ATENDENTE),
   ]);
+}
+
+/** Quem está atendendo neste aparelho: o funcionário que o garçom tocou na lista. */
+export type AtendenteEscolhido = { id: number; nome: string };
+
+export async function guardarAtendente(atendente: AtendenteEscolhido): Promise<void> {
+  await SecureStore.setItemAsync(
+    CHAVE_ATENDENTE,
+    JSON.stringify({ id: atendente.id, nome: atendente.nome }),
+  );
+}
+
+/**
+ * A escolha guardada, ou `null` se este aparelho ainda não escolheu (inclusive
+ * o que pareou antes da B2.2). O que estiver na gaveta sem a forma certa vira
+ * `null`: o App pergunta de novo em vez de mandar pedido com um id inventado.
+ */
+export async function atendenteGuardado(): Promise<AtendenteEscolhido | null> {
+  const bruto = await SecureStore.getItemAsync(CHAVE_ATENDENTE);
+  if (!bruto) return null;
+  try {
+    const lido = JSON.parse(bruto) as Partial<AtendenteEscolhido> | null;
+    if (lido && Number.isInteger(lido.id) && typeof lido.nome === 'string' && lido.nome) {
+      return { id: lido.id as number, nome: lido.nome };
+    }
+  } catch {
+    // Texto que não é JSON: cai no `null` abaixo.
+  }
+  return null;
+}
+
+/** Esquece só a escolha, mantendo o pareamento (o Núcleo recusou quem estava guardado). */
+export async function esquecerAtendente(): Promise<void> {
+  await SecureStore.deleteItemAsync(CHAVE_ATENDENTE);
 }

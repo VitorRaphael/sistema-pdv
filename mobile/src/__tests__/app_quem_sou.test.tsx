@@ -1,0 +1,254 @@
+/**
+ * "Quem está atendendo?" no caminho do App (B2.2).
+ *
+ * Depois de parear como atendente (e só atendente), o garçom escolhe o próprio
+ * nome antes do salão; a escolha fica no aparelho e aparece no topo do salão
+ * ("Atendendo: Fulano · trocar"). Aparelho pareado antes desta versão e sem
+ * escolha guardada também passa pela escolha antes do salão. Quem já escolheu
+ * abre direto no salão: a abertura não ganha um toque a mais.
+ */
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import App from '../../App';
+
+jest.mock('expo-camera', () => ({
+  CameraView: () => null,
+  useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
+}));
+
+jest.mock('expo-status-bar', () => ({
+  StatusBar: () => null,
+}));
+
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    SafeAreaProvider: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
+    SafeAreaView: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
+  };
+});
+
+jest.mock('../dono/FluxoDoDono', () => ({
+  FluxoDoDono: () => null,
+}));
+
+jest.mock('../totem/quiosque', () => ({
+  ativarQuiosque: jest.fn().mockResolvedValue(undefined),
+  desativarQuiosque: jest.fn().mockResolvedValue(undefined),
+}));
+
+const mockPapel = {
+  papelGuardado: jest.fn(),
+  guardarPapel: jest.fn(),
+  esquecerPapel: jest.fn(),
+};
+
+jest.mock('../papel', () => ({
+  papelGuardado: () => mockPapel.papelGuardado(),
+  guardarPapel: (...a: unknown[]) => mockPapel.guardarPapel(...a),
+  esquecerPapel: () => mockPapel.esquecerPapel(),
+}));
+
+const mockPareamento = {
+  guardar: jest.fn(),
+  recuperar: jest.fn(),
+  esquecer: jest.fn(),
+  atendenteGuardado: jest.fn(),
+  guardarAtendente: jest.fn(),
+  esquecerAtendente: jest.fn(),
+};
+
+jest.mock('../pareamento', () => ({
+  ...jest.requireActual('../pareamento'),
+  guardar: (...a: unknown[]) => mockPareamento.guardar(...a),
+  recuperar: () => mockPareamento.recuperar(),
+  esquecer: () => mockPareamento.esquecer(),
+  atendenteGuardado: () => mockPareamento.atendenteGuardado(),
+  guardarAtendente: (...a: unknown[]) => mockPareamento.guardarAtendente(...a),
+  esquecerAtendente: () => mockPareamento.esquecerAtendente(),
+}));
+
+const mockNucleo = {
+  saude: jest.fn(),
+  mesas: jest.fn(),
+  cardapio: jest.fn(),
+  fotosDoCardapio: jest.fn(),
+  funcionariosDoConsumo: jest.fn(),
+};
+
+jest.mock('../nucleo', () => ({
+  ...jest.requireActual('../nucleo'),
+  saude: (...a: unknown[]) => mockNucleo.saude(...a),
+  mesas: (...a: unknown[]) => mockNucleo.mesas(...a),
+  cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
+  fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
+  funcionariosDoConsumo: (...a: unknown[]) => mockNucleo.funcionariosDoConsumo(...a),
+}));
+
+const URL_DO_PDV = 'http://192.168.0.12:8000';
+
+const EQUIPE = [
+  { id: 5, nome: 'Ana', cargo: null },
+  { id: 3, nome: 'Bia', cargo: 'Caixa' },
+  { id: 7, nome: 'Zé', cargo: 'Garçom' },
+];
+
+/** Aparelho que já estava pareado como atendente, com ou sem escolha guardada. */
+function jaPareado(escolhido: { id: number; nome: string } | null) {
+  mockPapel.papelGuardado.mockResolvedValue('atendente');
+  mockPareamento.recuperar.mockResolvedValue({ conexao: { url: URL_DO_PDV, token: 'tok-antigo' } });
+  mockPareamento.atendenteGuardado.mockResolvedValue(escolhido);
+}
+
+async function parearAMao(papel: 'Atendente' | 'Totem' = 'Atendente') {
+  await fireEvent.press(await screen.findByLabelText('Digitar à mão'));
+  await fireEvent.changeText(screen.getByPlaceholderText('192.168.0.12:8000'), '192.168.0.12:8000');
+  await fireEvent.changeText(screen.getByPlaceholderText('Código do pareamento'), 'tok-abc');
+  if (papel === 'Totem') await fireEvent.press(screen.getByText('Totem'));
+  await fireEvent.press(screen.getByLabelText('Continuar'));
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  // Já escolheu ser atendente, nunca pareou: abre na tela do QR.
+  mockPapel.papelGuardado.mockResolvedValue('atendente');
+  mockPapel.guardarPapel.mockResolvedValue(undefined);
+  mockPapel.esquecerPapel.mockResolvedValue(undefined);
+  mockPareamento.recuperar.mockResolvedValue(null);
+  mockPareamento.guardar.mockResolvedValue(undefined);
+  mockPareamento.esquecer.mockResolvedValue(undefined);
+  mockPareamento.atendenteGuardado.mockResolvedValue(null);
+  mockPareamento.guardarAtendente.mockResolvedValue(undefined);
+  mockPareamento.esquecerAtendente.mockResolvedValue(undefined);
+  mockNucleo.saude.mockResolvedValue({
+    versao_contrato: 1,
+    loja: 'Scooby Lanches',
+    pareado: true,
+    caixa_aberto: true,
+  });
+  mockNucleo.mesas.mockResolvedValue({
+    versao_contrato: 1,
+    mesas: [{ id: 1, numero: 1, status: 'LIVRE', comanda_id: null, total: '0.00' }],
+  });
+  mockNucleo.cardapio.mockResolvedValue({
+    versao_contrato: 1,
+    categorias: [{ id: 1, nome: 'Lanches', subcategorias: [] }],
+    produtos: [],
+  });
+  mockNucleo.fotosDoCardapio.mockResolvedValue({ versao_contrato: 1, fotos: {} });
+  mockNucleo.funcionariosDoConsumo.mockResolvedValue({ versao_contrato: 1, funcionarios: EQUIPE });
+});
+
+describe('depois de parear', () => {
+  it('como atendente: pergunta quem está atendendo antes do salão', async () => {
+    await render(<App />);
+    await parearAMao();
+
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
+    expect(screen.queryByText('Salão')).toBeNull();
+    expect(mockNucleo.funcionariosDoConsumo).toHaveBeenCalledWith({ url: URL_DO_PDV, token: 'tok-abc' });
+
+    await fireEvent.press(await screen.findByLabelText('Zé, Garçom'));
+
+    expect(await screen.findByText('Salão')).toBeTruthy();
+    expect(screen.getByText('Atendendo: Zé')).toBeTruthy();
+    expect(mockPareamento.guardarAtendente).toHaveBeenCalledWith({ id: 7, nome: 'Zé' });
+  });
+
+  it('como totem: não passa pela escolha', async () => {
+    await render(<App />);
+    await parearAMao('Totem');
+
+    expect(await screen.findByText('Qual é o seu nome?')).toBeTruthy();
+    expect(mockNucleo.funcionariosDoConsumo).not.toHaveBeenCalled();
+    expect(screen.queryByText('Quem está atendendo?')).toBeNull();
+  });
+});
+
+describe('na abertura', () => {
+  it('pareado antes desta versão e sem escolha guardada: vai para a escolha antes do salão', async () => {
+    jaPareado(null);
+    await render(<App />);
+
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
+    expect(screen.queryByText('Salão')).toBeNull();
+    expect(mockNucleo.mesas).not.toHaveBeenCalled();
+
+    await fireEvent.press(await screen.findByLabelText('Bia, Caixa'));
+
+    expect(await screen.findByText('Atendendo: Bia')).toBeTruthy();
+  });
+
+  it('com a escolha guardada: direto no salão, com o nome no topo e sem perguntar', async () => {
+    jaPareado({ id: 3, nome: 'Bia' });
+    await render(<App />);
+
+    expect(await screen.findByText('Salão')).toBeTruthy();
+    expect(screen.getByText('Atendendo: Bia')).toBeTruthy();
+    expect(mockNucleo.funcionariosDoConsumo).not.toHaveBeenCalled();
+  });
+});
+
+describe('trocar e desparear', () => {
+  it('"trocar" volta à lista, com quem atende marcado, e guarda a nova escolha', async () => {
+    jaPareado({ id: 3, nome: 'Bia' });
+    await render(<App />);
+    await screen.findByText('Salão');
+
+    await fireEvent.press(screen.getByLabelText('Trocar quem está atendendo'));
+
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
+    expect((await screen.findByLabelText('Bia, Caixa')).props.accessibilityState).toEqual({
+      selected: true,
+    });
+
+    await fireEvent.press(screen.getByLabelText('Zé, Garçom'));
+
+    expect(await screen.findByText('Atendendo: Zé')).toBeTruthy();
+    expect(mockPareamento.guardarAtendente).toHaveBeenCalledWith({ id: 7, nome: 'Zé' });
+  });
+
+  it('desconectar esquece o pareamento, e o próximo pareamento pergunta de novo', async () => {
+    jaPareado({ id: 3, nome: 'Bia' });
+    await render(<App />);
+    await screen.findByText('Salão');
+
+    await fireEvent.press(screen.getByLabelText('Desconectar deste caixa'));
+
+    expect(await screen.findByText('Conectar ao caixa')).toBeTruthy();
+    expect(mockPareamento.esquecer).toHaveBeenCalled();
+
+    await parearAMao();
+
+    expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
+    expect(screen.queryByText('Atendendo: Bia')).toBeNull();
+  });
+
+  it('presa na escolha (caixa fora do ar), "Desconectar deste caixa" leva de volta ao QR', async () => {
+    jaPareado(null);
+    const { FalhaDoNucleo } = jest.requireActual('../nucleo');
+    mockNucleo.funcionariosDoConsumo.mockRejectedValue(
+      new FalhaDoNucleo('SEM_REDE', 'Não foi possível falar com o caixa.'),
+    );
+    await render(<App />);
+    expect(await screen.findByText('Não foi possível falar com o caixa.')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Desconectar deste caixa'));
+
+    expect(await screen.findByText('Conectar ao caixa')).toBeTruthy();
+    expect(mockPareamento.esquecer).toHaveBeenCalled();
+  });
+});
+
+it('token caído na escolha volta ao QR, como nas outras telas', async () => {
+  jaPareado(null);
+  const { FalhaDoNucleo } = jest.requireActual('../nucleo');
+  mockNucleo.funcionariosDoConsumo.mockRejectedValue(
+    new FalhaDoNucleo('TOKEN', 'Este aparelho não está pareado.', 'NaoAutorizadoError'),
+  );
+  await render(<App />);
+
+  expect(await screen.findByText('Conectar ao caixa')).toBeTruthy();
+  await waitFor(() => expect(mockPareamento.esquecer).toHaveBeenCalled());
+});

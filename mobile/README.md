@@ -11,6 +11,9 @@ aparelho que ainda não sabe quem é:
 
 A ordem da abertura é **papel guardado → pareamento → pergunta**: o aparelho que
 já pareou cai direto no seu fluxo (salão no atendente ou quiosque no totem), sem um toque a mais.
+No atendente, a primeira vez depois de parear (e a primeira abertura de um
+aparelho que pareou antes da B2.2) passa por **"Quem está atendendo?"**: o garçom
+toca no próprio nome e daí em diante abre direto no salão.
 
 ## Atendente
 
@@ -71,7 +74,8 @@ npx expo-doctor    # configuração e versões
 | Tela | Arquivo | Para quê |
 |---|---|---|
 | Pareamento | `src/telas/PareamentoTela.tsx` | Ler o QR (ou digitar), guardar endereço/token/senha (atendente ou totem) |
-| Salão | `src/telas/SalaoTela.tsx` | Grade densa de 5 colunas com busca `Nº`, filtros (Todas/Livres/Ocupadas) e cores verde/vermelho do PDV |
+| Quem está atendendo | `src/telas/QuemSouTela.tsx` | Só no atendente, depois de parear: os funcionários ativos (`GET /funcionarios`), garçons primeiro e depois os demais, por nome; o garçom toca no próprio nome, que fica guardado no aparelho (some ao desparear ou parear de novo) (B2.2) |
+| Salão | `src/telas/SalaoTela.tsx` | Grade densa de 5 colunas com busca `Nº`, filtros (Todas/Livres/Ocupadas) e cores verde/vermelho do PDV; no topo, "Atendendo: Fulano · trocar" |
 | Pedido | `src/telas/PedidoTela.tsx` | Cardápio, carrinho e envio |
 | Resultado | `src/telas/ResultadoTela.tsx` | O 201, e o aviso âmbar quando o cupom não saiu |
 | Conta | `src/telas/ContaTela.tsx` | A conta da mesa como está; fechar conta e cancelar item/conta (com senha) |

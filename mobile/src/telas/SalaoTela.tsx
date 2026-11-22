@@ -16,6 +16,9 @@
  * pagamento (B2.3, **temporário** até o totem ter API de pagamento própria).
  * Tocar num pedido abre o MESMO `PagamentoTela` da mesa, aqui dentro, para não
  * mexer na navegação do `App.tsx`; voltar ou concluir reabre o painel, que relê.
+ *
+ * O topo diz quem está atendendo neste celular ("Atendendo: Fulano · trocar",
+ * B2.2): é com esse nome que os pedidos saem. "trocar" volta à lista do App.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -53,6 +56,10 @@ type Props = {
   aoFalhar: (falha: FalhaDoNucleo) => void;
   /** Desparear este aparelho do caixa (o antigo botão de rodapé). */
   aoDesconectar: () => void;
+  /** O nome de quem está atendendo neste celular (B2.2). */
+  atendente: string;
+  /** Volta à lista "Quem está atendendo?". */
+  aoTrocarAtendente: () => void;
   /** Muda quando algo aconteceu lá fora (um pedido foi enviado) e o salão
    * precisa ser lido de novo. */
   recarregarEm?: number;
@@ -60,7 +67,16 @@ type Props = {
 
 const COLUNAS = 5;
 
-export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconectar, recarregarEm }: Props) {
+export function SalaoTela({
+  conexao,
+  loja,
+  aoEscolherMesa,
+  aoFalhar,
+  aoDesconectar,
+  atendente,
+  aoTrocarAtendente,
+  recarregarEm,
+}: Props) {
   const [salao, setSalao] = useState<MesaDoSalao[] | null>(null);
   // Nasce `true`: a primeira leitura começa junto com a tela, e marcar isso
   // dentro do efeito seria `setState` síncrono no corpo dele — o que dispara
@@ -202,6 +218,21 @@ export function SalaoTela({ conexao, loja, aoEscolherMesa, aoFalhar, aoDesconect
               <IconeSair cor={visual.textoFraco} tamanho={20} />
             </Toque>
           </View>
+        </View>
+
+        <View style={estilos.atendendo}>
+          <Text style={estilos.atendendoTexto} numberOfLines={1}>
+            Atendendo: <Text style={estilos.atendendoNome}>{atendente}</Text>
+          </Text>
+          <Text style={estilos.atendendoTexto}>·</Text>
+          <Toque
+            accessibilityRole="button"
+            accessibilityLabel="Trocar quem está atendendo"
+            onPress={aoTrocarAtendente}
+            hitSlop={12}
+          >
+            <Text style={estilos.trocar}>trocar</Text>
+          </Toque>
         </View>
 
         <ScrollView
@@ -376,6 +407,10 @@ const estilos = StyleSheet.create({
   },
   badgeTextoTotem: { color: visual.acentoDestaque, fontSize: 12, fontWeight: '800' },
   sair: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  atendendo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },
+  atendendoTexto: { color: visual.textoFraco, fontSize: 13, flexShrink: 1 },
+  atendendoNome: { color: visual.texto, fontWeight: '700' },
+  trocar: { color: visual.acentoDestaque, fontSize: 13, fontWeight: '700' },
   filtros: { alignItems: 'center', gap: 8, paddingTop: 10, paddingBottom: 10 },
   busca: {
     width: 82,

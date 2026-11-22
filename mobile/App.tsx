@@ -1,8 +1,8 @@
 /**
  * O app do Projeto Turing — atendente (V2 Fase 2) e dono (V2 Fase 4).
  *
- * O fluxo do atendente é uma linha reta: parear → salão → mesa → enviar →
- * salão. Por isso a navegação é um estado e não uma biblioteca de rotas: são
+ * O fluxo do atendente é uma linha reta: parear → quem está atendendo → salão
+ * → mesa → enviar → salão. Por isso a navegação é um estado e não uma biblioteca de rotas: são
  * quatro telas, ninguém digita URL num food truck, e cada peça a mais é
  * superfície para manter numa coisa que precisa abrir rápido no celular do
  * garçom. A Fase 4 acrescentou um papel, não um labirinto: o fluxo do dono
@@ -30,6 +30,12 @@
  *   Aparelho que já tem papel sempre pergunta antes, mostrando o endereço novo,
  *   mesmo papel inclusive: um QR falso lido pela câmera do celular não troca o
  *   caixa em silêncio. A câmera de dentro do app não pergunta.
+ * - **Quem atende escolhe o próprio nome antes do salão** (B2.2). Depois de
+ *   parear como atendente — e na abertura do aparelho que pareou antes desta
+ *   versão e não tem escolha guardada — vem "Quem está atendendo?". A escolha
+ *   fica no aparelho (`pareamento.ts`) e some junto com o pareamento; quem já
+ *   escolheu abre direto no salão, sem um toque a mais. Totem e dono não
+ *   passam por ela.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -47,10 +53,13 @@ import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
 import { esquecerPapel, guardarPapel, papelGuardado } from './src/papel';
 import {
+  AtendenteEscolhido,
   Credenciais,
   apontaParaForaDaRede,
+  atendenteGuardado,
   esquecer,
   guardar,
+  guardarAtendente,
   lerQr,
   recuperar,
 } from './src/pareamento';
@@ -59,6 +68,7 @@ import { EntradaTela } from './src/telas/EntradaTela';
 import { PareamentoTela } from './src/telas/PareamentoTela';
 import { PagamentoTela } from './src/telas/PagamentoTela';
 import { PedidoTela } from './src/telas/PedidoTela';
+import { QuemSouTela } from './src/telas/QuemSouTela';
 import { ResultadoTela } from './src/telas/ResultadoTela';
 import { SalaoTela } from './src/telas/SalaoTela';
 import { FluxoDoTotem } from './src/telas/totem/FluxoDoTotem';
@@ -74,6 +84,7 @@ type Tela =
   | { nome: 'dono' }
   | { nome: 'parear'; link?: { conteudo: string } }
   | { nome: 'totem' }
+  | { nome: 'quem_sou' }
   | { nome: 'salao' }
   | { nome: 'pedido'; mesa: MesaDoSalao }
   | { nome: 'conta'; mesa: MesaDoSalao; comandaId: number }
@@ -84,6 +95,8 @@ type Tela =
 export default function App() {
   const [tela, setTela] = useState<Tela>({ nome: 'abrindo' });
   const [credenciais, setCredenciais] = useState<Credenciais | null>(null);
+  /** Quem está atendendo neste celular (B2.2). `null` = ainda não escolheu. */
+  const [atendente, setAtendente] = useState<AtendenteEscolhido | null>(null);
   const [loja, setLoja] = useState('Caixa');
   /** Muda para pedir ao salão que releia — depois de enviar um pedido. */
   const [recarregarSalao, setRecarregarSalao] = useState(0);
@@ -118,7 +131,14 @@ export default function App() {
       } catch {
         // Silêncio de propósito: o nome da loja é enfeite de cabeçalho.
       }
-      setTela({ nome: papelEfetivo === 'totem' ? 'totem' : 'salao' });
+      if (papelEfetivo === 'totem') {
+        setTela({ nome: 'totem' });
+        return;
+      }
+      // Pareado antes da B2.2 (ou a escolha se perdeu): escolhe antes do salão.
+      const escolhido = await atendenteGuardado();
+      setAtendente(escolhido);
+      setTela({ nome: escolhido ? 'salao' : 'quem_sou' });
     })();
   }, []);
 
@@ -180,6 +200,7 @@ export default function App() {
     // guardar um token morto faria o app tentar de novo a cada abertura.
     await esquecer();
     setCredenciais(null);
+    setAtendente(null);
     setTela({ nome: 'parear' });
   }, []);
 
@@ -189,13 +210,16 @@ export default function App() {
     await guardar(novas);
     setCredenciais(novas);
     setLoja(nomeDaLoja);
-    setTela({ nome: ehTotem ? 'totem' : 'salao' });
+    // `guardar` já apagou a escolha antiga: o caixa (e a equipe) pode ser outro.
+    setAtendente(null);
+    setTela({ nome: ehTotem ? 'totem' : 'quem_sou' });
   }
 
   /** O caminho de fuga: o ícone de sair do Salão (antes, um botão de rodapé em toda tela). */
   async function desconectar() {
     await esquecer();
     setCredenciais(null);
+    setAtendente(null);
     setTela({ nome: 'parear' });
   }
 
@@ -257,10 +281,36 @@ export default function App() {
           />
         ) : null}
 
-        {tela.nome === 'salao' && credenciais ? (
+        {tela.nome === 'quem_sou' && credenciais ? (
+          <QuemSouTela
+            conexao={credenciais.conexao}
+            loja={loja}
+            atual={atendente}
+            aoEscolher={async (escolhido) => {
+              await guardarAtendente(escolhido);
+              setAtendente(escolhido);
+              setTela({ nome: 'salao' });
+            }}
+            aoFalhar={aoFalhar}
+          />
+        ) : null}
+
+        {/* Sem escolha não há salão: se o caixa não responde, a saída daqui é o QR. */}
+        {tela.nome === 'quem_sou' && credenciais ? (
+          <Botao
+            rotulo="Desconectar deste caixa"
+            variante="link"
+            style={estilos.desparear}
+            aoTocar={desconectar}
+          />
+        ) : null}
+
+        {tela.nome === 'salao' && credenciais && atendente ? (
           <SalaoTela
             conexao={credenciais.conexao}
             loja={loja}
+            atendente={atendente.nome}
+            aoTrocarAtendente={() => setTela({ nome: 'quem_sou' })}
             recarregarEm={recarregarSalao}
             // Mesa com conta aberta abre a CONTA (itens, "Adicionar itens", "Fechar
             // conta"); mesa livre vai direto ao cardápio abrir a conta.
@@ -374,7 +424,11 @@ export default function App() {
             rotulo="Voltar sem trocar"
             variante="link"
             style={estilos.desparear}
-            aoTocar={() => setTela({ nome: credenciais.papel === 'totem' ? 'totem' : 'salao' })}
+            aoTocar={() =>
+              setTela({
+                nome: credenciais.papel === 'totem' ? 'totem' : atendente ? 'salao' : 'quem_sou',
+              })
+            }
           />
         ) : null}
 
