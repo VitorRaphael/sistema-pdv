@@ -70,9 +70,9 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
     id: 'produtos',
     rotulo: 'Produtos',
     icone: 'produtos',
-    descricao: 'O que vende e o que dá lucro',
-    pergunta: 'O que vende e o que dá lucro?',
-    vaiMostrar: ['Ranking por quantidade, faturamento e lucro', 'Margem e produtos sem custo'],
+    descricao: 'O que mais vende no período',
+    pergunta: 'O que mais vende?',
+    vaiMostrar: ['Ranking por quantidade vendida', 'Faturamento e fatia (%) de cada item'],
     fonte: 'metricas',
   },
   {

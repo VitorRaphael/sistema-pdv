@@ -196,6 +196,16 @@ describe('Dashboard', () => {
     expect(abas.slice(-4)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
   });
 
+  it('com Contexto e Insights na tela, o sino leva até eles (A1-13)', async () => {
+    await montar();
+    expect(screen.getByRole('button', { name: /alertas e insights|Insights da loja/ })).toBeTruthy();
+  });
+
+  it('sem Contexto e Insights, o sino não aparece: não há para onde ir (A1-13)', async () => {
+    await montar(metricas({ dias: [{ dia: '2026-11-01', metricas: null }], comparativo: null }));
+    expect(screen.queryByRole('button', { name: /alertas e insights|Insights da loja/ })).toBeNull();
+  });
+
   it('sem nome cadastrado no PDV, o topo mostra o código da loja', async () => {
     await montar(metricas({ painel: PAINEL ? { ...PAINEL, loja: null } : null }));
     expect(screen.getByText('foodtruck')).toBeTruthy();
@@ -343,6 +353,7 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     expect(await screen.findByText('Os campeões · últimos 30 dias')).toBeTruthy();
     expect(screen.getByText('Previsão da semana')).toBeTruthy();
     expect(screen.getByText('Previsão do mês')).toBeTruthy();
+    expect(screen.queryByText(/Em breve/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Ver horários de pico' }));
     expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Voltar para Desempenho' })).toBeTruthy();

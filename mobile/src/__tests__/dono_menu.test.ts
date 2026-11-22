@@ -57,6 +57,12 @@ describe('menu do dono', () => {
     }
   });
 
+  test('Produtos só promete o que a tela mostra: nada de lucro nem margem (A1-13)', () => {
+    const p = ferramentaPorId('produtos');
+    const texto = [p.descricao, p.pergunta, ...p.vaiMostrar].join(' ').toLowerCase();
+    expect(texto).not.toMatch(/lucro|margem|sem custo/);
+  });
+
   test('o "Ao vivo" não existe: o PDV da loja é fraco e o Vitor decidiu não carregá-lo com isso', () => {
     expect(FERRAMENTAS.map((f) => f.id as string)).not.toContain('aovivo');
   });
