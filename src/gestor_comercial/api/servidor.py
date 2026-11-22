@@ -20,6 +20,7 @@ de pareamento nunca desenhar um QR com um endereço que ainda não responde.
 
 from __future__ import annotations
 
+import ipaddress
 import socket
 import threading
 from dataclasses import dataclass
@@ -45,6 +46,15 @@ ENDERECO_DE_ESCUTA = "0.0.0.0"
 # Celeron carregando o app pela primeira vez, e curto o bastante para não
 # atrasar visivelmente o boot se algo travar.
 SEGUNDOS_ATE_DESISTIR = 15.0
+
+# As faixas privadas (RFC 1918), na ordem de preferência de `ip_da_maquina`
+# quando não há rota para fora: a de roteador doméstico primeiro, e 172.16/12
+# por último, porque é nela que moram as placas virtuais (Hyper-V, WSL, Docker).
+REDES_PRIVADAS = (
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+)
 
 
 @dataclass(frozen=True)
@@ -80,6 +90,11 @@ def ip_da_maquina() -> str:
     `gethostbyname(gethostname())` seria o caminho óbvio e devolve `127.0.0.1`
     em boa parte das máquinas Windows, ou o IP de uma placa virtual.
 
+    O truque precisa de gateway padrão: no Wi-Fi do food truck sem internet o
+    roteador não dá rota para fora e o `connect` falha. Aí vale o IP de uma
+    placa numa rede privada (`_ip_privado_das_placas`), que é o que o celular
+    na mesma Wi-Fi alcança.
+
     Sem rede nenhuma, devolve `127.0.0.1`: o QR fica inútil, mas a tela mostra
     o endereço de verdade em vez de estourar, e quem lê entende que precisa
     ligar o Wi-Fi.
@@ -89,9 +104,29 @@ def ip_da_maquina() -> str:
         tomada.connect(("8.8.8.8", 80))
         return tomada.getsockname()[0]
     except OSError:
-        return "127.0.0.1"
+        return _ip_privado_das_placas() or "127.0.0.1"
     finally:
         tomada.close()
+
+
+def _ip_privado_das_placas() -> str | None:
+    """Um IP desta máquina numa rede privada, sem precisar de rota, ou `None`.
+
+    `getaddrinfo(gethostname())` lista os IPs que o sistema associa ao nome da
+    máquina (no Windows, um por placa ligada). Loopback, link-local e IP
+    público ficam de fora; entre os privados manda a ordem de `REDES_PRIVADAS`.
+    Só biblioteca padrão: nada de `psutil`/`netifaces` no PDV (regra 3).
+    """
+    try:
+        enderecos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        return None
+    ips = [ipaddress.ip_address(ip) for ip in dict.fromkeys(e[4][0] for e in enderecos)]
+    for rede in REDES_PRIVADAS:
+        for ip in ips:
+            if ip in rede:
+                return str(ip)
+    return None
 
 
 def primeira_porta_livre(inicio: int = PORTA_INICIAL, fim: int = PORTA_FINAL) -> int | None:
