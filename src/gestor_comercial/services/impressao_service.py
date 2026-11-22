@@ -1553,8 +1553,12 @@ class ImpressaoService:
         impresso — uma linha "Atendente:" vazia faz o cozinheiro procurar o
         nome que faltou em vez de fazer o prato.
         """
-        funcionario = getattr(comanda, "funcionario", None)
-        nome = getattr(funcionario, "nome", None) if funcionario is not None else None
+        atendente = getattr(comanda, "atendente", None)
+        nome = getattr(atendente, "nome", None) if atendente is not None else None
         if not nome:
-            nome = getattr(self.auth.usuario_atual(), "nome", None)
+            try:
+                operador = self.auth.usuario_atual()
+            except Exception:
+                operador = None
+            nome = getattr(operador, "nome", None)
         return str(nome).strip() if nome and str(nome).strip() else ATENDENTE_PADRAO

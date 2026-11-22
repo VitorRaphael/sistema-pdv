@@ -1671,6 +1671,48 @@ def test_comanda_sem_funcionario_imprime_caixa_como_atendente(
     assert "Atendente:" in driver.texto_de("Cozinha")
 
 
+def test_cupom_e_recibo_mostram_garcom_da_comanda_ou_operador_ou_padrao(
+    uow, impressao, driver, gerente, funcionario, caixa_aberto, mesa
+):
+    """B2 (A3-02): comanda com `atendente_id` imprime o nome do funcionário
+    ('Garçom') no cupom de produção e no recibo mesmo com 'Gerente' logado;
+    sem atendente usa o operador logado; sem nenhum usa `ATENDENTE_PADRAO`."""
+    from gestor_comercial.services.impressao_service import ATENDENTE_PADRAO
+
+    cozinha = nova_impressora(uow, "Cozinha", padrao=True, colunas=48)
+    lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", cozinha)
+    comanda = nova_comanda(uow, caixa_aberto, gerente, mesa)
+    comanda.atendente_id = funcionario.id
+    uow.comandas.salvar(comanda)
+    novo_item(uow, comanda, lanche)
+    uow.commit()
+    uow.session.refresh(comanda)
+
+    impressao.imprimir_comanda(comanda.id)
+    cupom_producao = driver.texto_de("Cozinha")
+    assert "Atendente: Garçom" in cupom_producao
+    assert "Atendente: Gerente" not in cupom_producao
+
+    driver.enviados.clear()
+    impressao.imprimir_recibo(comanda.id)
+    texto_recibo = driver.texto_de("Cozinha")
+    assert "Garçom" in texto_recibo
+    assert "Gerente" not in texto_recibo
+
+    comanda.atendente_id = None
+    uow.comandas.salvar(comanda)
+    uow.commit()
+    uow.session.refresh(comanda)
+
+    driver.enviados.clear()
+    impressao.reimprimir_comanda(comanda.id)
+    assert "Atendente: Gerente" in driver.texto_de("Cozinha")
+    assert impressao._nome_do_atendente(comanda) == "Gerente"
+
+    impressao.auth.logout()
+    assert impressao._nome_do_atendente(comanda) == ATENDENTE_PADRAO
+
+
 # ----------------------------------------------------------------------
 # Layout do cupom do cliente (§9.32)
 # ----------------------------------------------------------------------
