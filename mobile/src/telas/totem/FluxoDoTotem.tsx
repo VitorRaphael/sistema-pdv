@@ -286,7 +286,7 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   if (estado.nome === 'carregando') {
     return (
       <View style={estilos.centro}>
-        <ActivityIndicator color={temaTotem.roxo} size="large" />
+        <ActivityIndicator color={temaTotem.laranja} size="large" />
         <Text style={estilos.carregando}>Abrindo totem...</Text>
       </View>
     );

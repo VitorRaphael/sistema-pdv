@@ -29,7 +29,9 @@ export function TotemConsumo({
       />
 
       <View style={estilos.topo}>
-        <Text style={estilos.marca}>{loja}</Text>
+        <View style={estilos.seloMarca}>
+          <Text style={estilos.marca}>{loja}</Text>
+        </View>
         <Text style={estilos.saudacao}>Olá, {nomeCliente}!</Text>
         <Text style={estilos.titulo}>Onde você prefere comer?</Text>
       </View>
@@ -42,9 +44,13 @@ export function TotemConsumo({
             aoInteragir();
             aoEscolher('LOCAL');
           }}
-          style={[estilos.cartaoOpcao, estilos.cartaoLocal]}
+          style={({ pressed }) => [
+            estilos.cartaoOpcao,
+            estilos.cartaoLocal,
+            pressed && estilos.cartaoPressionado,
+          ]}
         >
-          <View style={[estilos.circuloIcone, { backgroundColor: temaTotem.roxoSuave }]}>
+          <View style={[estilos.circuloIcone, { backgroundColor: temaTotem.laranjaSuave }]}>
             <Text style={estilos.icone}>🍽️</Text>
           </View>
           <Text style={estilos.tituloOpcao}>Consumir no local</Text>
@@ -58,9 +64,13 @@ export function TotemConsumo({
             aoInteragir();
             aoEscolher('VIAGEM');
           }}
-          style={[estilos.cartaoOpcao, estilos.cartaoViagem]}
+          style={({ pressed }) => [
+            estilos.cartaoOpcao,
+            estilos.cartaoViagem,
+            pressed && estilos.cartaoPressionado,
+          ]}
         >
-          <View style={[estilos.circuloIcone, { backgroundColor: temaTotem.azulSuave }]}>
+          <View style={[estilos.circuloIcone, { backgroundColor: temaTotem.roxoSuave }]}>
             <Text style={estilos.icone}>🛍️</Text>
           </View>
           <Text style={estilos.tituloOpcao}>Para levar</Text>
@@ -90,7 +100,7 @@ const estilos = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
-    gap: 28,
+    gap: 26,
   },
   cantoSecreto: {
     position: 'absolute',
@@ -101,17 +111,25 @@ const estilos = StyleSheet.create({
   },
   topo: {
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+  },
+  seloMarca: {
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxoBorda,
+    borderWidth: 1.5,
+    paddingHorizontal: 18,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   marca: {
-    color: temaTotem.laranja,
-    fontSize: 18,
+    color: temaTotem.roxoEscuro,
+    fontSize: 16,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
   saudacao: {
-    color: temaTotem.roxo,
+    color: temaTotem.laranja,
     fontSize: 24,
     fontWeight: '800',
   },
@@ -145,10 +163,13 @@ const estilos = StyleSheet.create({
     elevation: 4,
   },
   cartaoLocal: {
-    borderColor: temaTotem.roxo,
+    borderColor: temaTotem.laranja,
   },
   cartaoViagem: {
-    borderColor: temaTotem.azul,
+    borderColor: temaTotem.roxo,
+  },
+  cartaoPressionado: {
+    transform: [{ scale: 0.98 }],
   },
   circuloIcone: {
     width: 96,
@@ -173,14 +194,18 @@ const estilos = StyleSheet.create({
     lineHeight: 23,
   },
   botaoVoltar: {
-    minHeight: 56,
-    paddingHorizontal: 24,
+    minHeight: 54,
+    paddingHorizontal: 26,
+    borderRadius: 999,
+    backgroundColor: temaTotem.superficieSuave,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
     justifyContent: 'center',
     alignItems: 'center',
   },
   textoVoltar: {
     color: temaTotem.textoSecundario,
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: '700',
   },
 });

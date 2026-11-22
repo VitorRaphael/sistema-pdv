@@ -38,12 +38,17 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
   return (
     <View style={estilos.tela} onTouchStart={aoInteragir}>
       <View style={estilos.cartao}>
+        <View style={estilos.seloAdmin}>
+          <Text style={estilos.textoSeloAdmin}>Área administrativa</Text>
+        </View>
         <Text style={estilos.titulo}>Sair do modo totem</Text>
         <Text style={estilos.subtitulo}>Digite a Senha Operacional ou Master da loja</Text>
 
-        <Text style={estilos.visor}>
-          {senha.length > 0 ? '•'.repeat(senha.length) : '----'}
-        </Text>
+        <View style={estilos.caixaVisor}>
+          <Text style={estilos.visor}>
+            {senha.length > 0 ? '•'.repeat(senha.length) : '----'}
+          </Text>
+        </View>
 
         {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
 
@@ -63,7 +68,13 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
                     verificando && estilos.desligado,
                   ]}
                 >
-                  <Text style={estilos.textoTecla}>{d}</Text>
+                  {({ pressed }) => (
+                    <Text
+                      style={[estilos.textoTecla, pressed && estilos.textoTeclaPressionada]}
+                    >
+                      {d}
+                    </Text>
+                  )}
                 </Pressable>
               ))}
             </View>
@@ -82,7 +93,13 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
                 (verificando || senha.length === 0) && estilos.desligado,
               ]}
             >
-              <Text style={estilos.textoAcaoTecla}>Limpar</Text>
+              {({ pressed }) => (
+                <Text
+                  style={[estilos.textoAcaoTecla, pressed && estilos.textoTeclaPressionada]}
+                >
+                  Limpar
+                </Text>
+              )}
             </Pressable>
 
             <Pressable
@@ -96,7 +113,11 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
                 verificando && estilos.desligado,
               ]}
             >
-              <Text style={estilos.textoTecla}>0</Text>
+              {({ pressed }) => (
+                <Text style={[estilos.textoTecla, pressed && estilos.textoTeclaPressionada]}>
+                  0
+                </Text>
+              )}
             </Pressable>
 
             <Pressable
@@ -111,7 +132,13 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
                 (verificando || senha.length === 0) && estilos.desligado,
               ]}
             >
-              <Text style={estilos.textoApagar}>⌫ Apagar</Text>
+              {({ pressed }) => (
+                <Text
+                  style={[estilos.textoApagar, pressed && estilos.textoTeclaPressionada]}
+                >
+                  ⌫ Apagar
+                </Text>
+              )}
             </Pressable>
           </View>
         </View>
@@ -157,61 +184,104 @@ const estilos = StyleSheet.create({
   },
   cartao: {
     width: '100%',
-    maxWidth: 500,
+    maxWidth: 520,
     backgroundColor: temaTotem.superficie,
     borderRadius: 28,
-    padding: 28,
+    padding: 26,
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  seloAdmin: {
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxoBorda,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  textoSeloAdmin: {
+    color: temaTotem.roxoEscuro,
+    fontSize: 13,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  titulo: { color: temaTotem.texto, fontSize: 28, fontWeight: '900' },
+  subtitulo: { color: temaTotem.textoSecundario, fontSize: 16, textAlign: 'center' },
+  caixaVisor: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: temaTotem.fundo,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: temaTotem.laranjaBorda,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  visor: { color: temaTotem.laranja, fontSize: 34, fontWeight: '900', letterSpacing: 8, minHeight: 44 },
+  erro: { color: temaTotem.perigo, fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  tecladoContainer: {
+    width: '100%',
+    maxWidth: 400,
+    gap: 10,
+    backgroundColor: temaTotem.superficieSuave,
+    padding: 12,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: temaTotem.borda,
   },
-  titulo: { color: temaTotem.texto, fontSize: 28, fontWeight: '900' },
-  subtitulo: { color: temaTotem.textoSecundario, fontSize: 17, textAlign: 'center' },
-  visor: { color: temaTotem.roxo, fontSize: 36, fontWeight: '900', letterSpacing: 8, minHeight: 48 },
-  erro: { color: temaTotem.perigo, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  tecladoContainer: { width: '100%', maxWidth: 380, gap: 10 },
   linhaTeclado: { flexDirection: 'row', gap: 10, justifyContent: 'center' },
   tecla: {
     flex: 1,
-    height: 62,
+    height: 60,
     borderRadius: 14,
-    backgroundColor: temaTotem.fundo,
+    backgroundColor: temaTotem.superficie,
     borderWidth: 1.5,
-    borderColor: temaTotem.borda,
+    borderColor: temaTotem.bordaTecla,
     alignItems: 'center',
     justifyContent: 'center',
   },
   teclaPressionada: {
-    backgroundColor: temaTotem.roxoSuave,
-    borderColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
+    borderColor: temaTotem.laranjaEscuro,
   },
   textoTecla: { color: temaTotem.texto, fontSize: 26, fontWeight: '800' },
-  teclaLimpar: { backgroundColor: temaTotem.superficieSuave },
+  textoTeclaPressionada: { color: '#FFFFFF' },
+  teclaLimpar: { backgroundColor: temaTotem.superficiePedra },
   textoAcaoTecla: { color: temaTotem.textoSecundario, fontSize: 16, fontWeight: '800' },
   teclaApagar: {
     backgroundColor: temaTotem.laranjaSuave,
-    borderColor: temaTotem.laranja,
+    borderColor: temaTotem.laranjaBorda,
   },
   teclaApagarPressionada: {
     backgroundColor: temaTotem.laranja,
+    borderColor: temaTotem.laranjaEscuro,
   },
-  textoApagar: { color: temaTotem.roxoEscuro, fontSize: 16, fontWeight: '900' },
-  acoes: { flexDirection: 'row', gap: 14, width: '100%', marginTop: 8 },
+  textoApagar: { color: temaTotem.laranjaEscuro, fontSize: 16, fontWeight: '900' },
+  acoes: { flexDirection: 'row', gap: 14, width: '100%', marginTop: 6 },
   botaoCancelar: {
     flex: 1,
-    minHeight: 60,
+    minHeight: 58,
     borderRadius: 16,
     backgroundColor: temaTotem.superficieSuave,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
     alignItems: 'center',
     justifyContent: 'center',
   },
   textoCancelar: { color: temaTotem.texto, fontSize: 18, fontWeight: '800' },
   botaoConfirmar: {
     flex: 1,
-    minHeight: 60,
+    minHeight: 58,
     borderRadius: 16,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
   },

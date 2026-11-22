@@ -31,9 +31,12 @@ export function TotemConfirmado({
       />
 
       <View style={estilos.cartao}>
-        <Text style={estilos.saudacao}>
-          Obrigado, {nomeCliente}! · {rotuloConsumo}
-        </Text>
+        <View style={estilos.seloConfirmado}>
+          <Text style={estilos.saudacao}>
+            Obrigado, {nomeCliente}! · {rotuloConsumo}
+          </Text>
+        </View>
+
         <Text style={estilos.rotulo}>SEU PEDIDO</Text>
         <View style={estilos.caixaNumero}>
           <Text style={estilos.numero}>{aceito.numero}</Text>
@@ -87,17 +90,23 @@ const estilos = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
-  saudacao: { color: temaTotem.azul, fontSize: 20, fontWeight: '800', textAlign: 'center' },
+  seloConfirmado: {
+    backgroundColor: temaTotem.verdeSuave,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  saudacao: { color: temaTotem.verde, fontSize: 19, fontWeight: '800', textAlign: 'center' },
   rotulo: { color: temaTotem.textoFraco, fontSize: 20, fontWeight: '800', letterSpacing: 2 },
   caixaNumero: {
-    backgroundColor: temaTotem.roxoSuave,
-    borderColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranjaSuave,
+    borderColor: temaTotem.laranja,
     borderWidth: 2,
     borderRadius: 24,
     paddingHorizontal: 40,
     paddingVertical: 12,
   },
-  numero: { color: temaTotem.roxoEscuro, fontSize: 88, fontWeight: '900' },
+  numero: { color: temaTotem.laranjaEscuro, fontSize: 88, fontWeight: '900' },
   instrucao: { color: temaTotem.texto, fontSize: 32, fontWeight: '900' },
   total: { color: temaTotem.textoSecundario, fontSize: 24, fontWeight: '800' },
   avisoAmbar: {
@@ -115,9 +124,14 @@ const estilos = StyleSheet.create({
     minWidth: 320,
     paddingHorizontal: 32,
     borderRadius: 16,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: temaTotem.laranjaEscuro,
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   textoBotao: { color: '#FFFFFF', fontSize: 22, fontWeight: '900' },
 });

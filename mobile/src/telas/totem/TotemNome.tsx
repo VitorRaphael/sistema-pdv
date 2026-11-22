@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { temaTotem } from '../../totem/tema';
 import { TecladoNomeTotem } from './TecladoNomeTotem';
 
 const MAX_NOME = 40;
+const LOGO_SCOOBY = require('../../../assets/scooby-logo.png');
 
 type Props = {
   loja: string;
@@ -68,21 +69,43 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
       {/* Metade superior: centraliza o cartão sem nunca encostar ou cortar no topo */}
       <View style={[estilos.zonaCartao, tecladoAberto && estilos.zonaCartaoComTeclado]}>
         <View style={[estilos.cartao, tecladoAberto && estilos.cartaoCompacto]}>
-          <View style={[estilos.seloMarca, tecladoAberto && estilos.seloMarcaCompacto]}>
-            <Text style={[estilos.textoSelo, tecladoAberto && estilos.textoSeloCompacto]}>
-              {loja}
-            </Text>
-          </View>
+          {tecladoAberto ? (
+            <View style={estilos.cabecalhoCompacto}>
+              <View style={estilos.caixaLogoCompacta}>
+                <Image
+                  source={LOGO_SCOOBY}
+                  resizeMode="contain"
+                  accessibilityLabel="Logo Scooby Lanches"
+                  style={estilos.logoCompacta}
+                />
+              </View>
+              <Text style={estilos.tituloCompacto}>Qual é o seu nome?</Text>
+              <View style={estilos.seloMarcaCompacto}>
+                <Text style={estilos.textoSeloCompacto}>{loja}</Text>
+              </View>
+            </View>
+          ) : (
+            <>
+              <View style={estilos.caixaLogo}>
+                <Image
+                  source={LOGO_SCOOBY}
+                  resizeMode="contain"
+                  accessibilityLabel="Logo Scooby Lanches"
+                  style={estilos.logo}
+                />
+              </View>
 
-          <Text style={[estilos.titulo, tecladoAberto && estilos.tituloCompacto]}>
-            Qual é o seu nome?
-          </Text>
+              <View style={estilos.seloMarca}>
+                <Text style={estilos.textoSelo}>{loja}</Text>
+              </View>
 
-          {!tecladoAberto ? (
-            <Text style={estilos.subtitulo}>
-              Vamos usar seu nome para chamar o seu pedido com carinho.
-            </Text>
-          ) : null}
+              <Text style={estilos.titulo}>Qual é o seu nome?</Text>
+
+              <Text style={estilos.subtitulo}>
+                Vamos usar seu nome para chamar o seu pedido com carinho.
+              </Text>
+            </>
+          )}
 
           <View style={[estilos.linhaEntrada, tecladoAberto && estilos.linhaEntradaCompacta]}>
             <Pressable
@@ -125,7 +148,7 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
         </View>
       </View>
 
-      {/* Metade inferior (~46% da tela): teclado próprio proporcional com teclas grandes */}
+      {/* Metade inferior (~54% da tela): teclado próprio largo e confortável */}
       {tecladoAberto ? (
         <View style={estilos.zonaTeclado}>
           <TecladoNomeTotem
@@ -148,10 +171,10 @@ const estilos = StyleSheet.create({
   tela: {
     flex: 1,
     backgroundColor: temaTotem.fundo,
-    paddingHorizontal: 28,
-    paddingTop: 24,
-    paddingBottom: 20,
-    gap: 16,
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 14,
+    gap: 12,
   },
   cantoSecreto: {
     position: 'absolute',
@@ -165,14 +188,14 @@ const estilos = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingBottom: 24,
+    paddingHorizontal: 12,
   },
   zonaCartaoComTeclado: {
-    flex: 52,
-    paddingBottom: 0,
+    flex: 44,
+    paddingHorizontal: 0,
   },
   zonaTeclado: {
-    flex: 48,
+    flex: 56,
     width: '100%',
     alignItems: 'center',
   },
@@ -181,9 +204,10 @@ const estilos = StyleSheet.create({
     maxWidth: 740,
     backgroundColor: temaTotem.superficie,
     borderRadius: 28,
-    padding: 36,
+    paddingVertical: 30,
+    paddingHorizontal: 36,
     alignItems: 'center',
-    gap: 18,
+    gap: 14,
     borderWidth: 1,
     borderColor: temaTotem.borda,
     shadowColor: '#000',
@@ -193,71 +217,128 @@ const estilos = StyleSheet.create({
     elevation: 4,
   },
   cartaoCompacto: {
-    maxWidth: 1180,
-    paddingVertical: 18,
-    paddingHorizontal: 28,
-    gap: 12,
+    maxWidth: 1360,
+    paddingVertical: 14,
+    paddingHorizontal: 22,
+    gap: 10,
+  },
+  cabecalhoCompacto: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  caixaLogo: {
+    width: 92,
+    height: 92,
+    borderRadius: 20,
+    backgroundColor: temaTotem.superficie,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logo: {
+    width: 92,
+    height: 92,
+    borderRadius: 20,
+  },
+  caixaLogoCompacta: {
+    width: 52,
+    height: 52,
+    borderRadius: 13,
+    backgroundColor: temaTotem.superficie,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoCompacta: {
+    width: 52,
+    height: 52,
+    borderRadius: 13,
   },
   seloMarca: {
-    backgroundColor: temaTotem.laranjaSuave,
-    borderColor: temaTotem.laranja,
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxoBorda,
     borderWidth: 1.5,
     paddingHorizontal: 20,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 999,
   },
   seloMarcaCompacto: {
-    paddingHorizontal: 16,
-    paddingVertical: 5,
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxoBorda,
+    borderWidth: 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
   textoSelo: {
     color: temaTotem.roxoEscuro,
-    fontSize: 18,
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  textoSeloCompacto: {
+    color: temaTotem.roxoEscuro,
+    fontSize: 13,
     fontWeight: '900',
     letterSpacing: 0.5,
     textTransform: 'uppercase',
   },
-  textoSeloCompacto: {
-    fontSize: 15,
-  },
   titulo: {
     color: temaTotem.texto,
-    fontSize: 38,
+    fontSize: 36,
     fontWeight: '900',
     textAlign: 'center',
   },
   tituloCompacto: {
-    fontSize: 28,
+    color: temaTotem.texto,
+    fontSize: 26,
+    fontWeight: '900',
   },
   subtitulo: {
     color: temaTotem.textoSecundario,
-    fontSize: 19,
+    fontSize: 18,
     textAlign: 'center',
-    lineHeight: 26,
+    lineHeight: 25,
   },
   linhaEntrada: {
     width: '100%',
-    gap: 16,
+    gap: 14,
+    marginTop: 4,
   },
   linhaEntradaCompacta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 14,
+    marginTop: 0,
   },
   campo: {
     width: '100%',
-    minHeight: 76,
+    minHeight: 72,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: temaTotem.roxo,
+    borderColor: temaTotem.laranjaBorda,
     backgroundColor: temaTotem.fundo,
     paddingHorizontal: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   campoAtivo: {
-    borderWidth: 3,
-    backgroundColor: temaTotem.roxoSuave,
+    minHeight: 64,
+    borderWidth: 2.5,
+    borderColor: temaTotem.laranja,
+    backgroundColor: temaTotem.laranjaSuave,
   },
   campoFlex: {
     flex: 1,
@@ -270,26 +351,32 @@ const estilos = StyleSheet.create({
     textAlign: 'center',
   },
   cursor: {
-    color: temaTotem.roxo,
+    color: temaTotem.laranja,
     fontWeight: '900',
   },
   placeholderCampo: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '600',
     color: temaTotem.textoFraco,
     textAlign: 'center',
   },
   botao: {
     width: '100%',
-    minHeight: 74,
+    minHeight: 72,
     borderRadius: 18,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: temaTotem.laranjaEscuro,
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
   botaoCompacto: {
     width: 'auto',
-    minWidth: 240,
+    minHeight: 64,
+    minWidth: 230,
     paddingHorizontal: 28,
   },
   botaoDesligado: {

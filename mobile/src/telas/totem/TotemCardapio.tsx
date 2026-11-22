@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
@@ -19,6 +18,34 @@ import {
 } from '../../totem/carrinho';
 import { formatarReais } from '../../totem/formato';
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
+import { TecladoNomeTotem } from './TecladoNomeTotem';
+
+const ATALHOS_OBSERVACAO = [
+  'Sem cebola',
+  'Sem tomate',
+  'Sem maionese',
+  'Bem passado',
+  'Molho a parte',
+] as const;
+
+function acrescentarCaractereObservacao(atual: string, caractere: string): string {
+  if (atual.length >= LIMITE_OBSERVACAO_CHARS) return atual;
+  if (caractere === ' ') {
+    if (atual.length === 0 || atual.endsWith(' ')) return atual;
+    return `${atual} `;
+  }
+  if (/^[A-Za-z]$/.test(caractere)) {
+    const letra = atual.length === 0 ? caractere.toUpperCase() : caractere.toLowerCase();
+    return `${atual}${letra}`;
+  }
+  return `${atual}${caractere}`;
+}
+
+function acrescentarAtalhoObservacao(atual: string, atalho: string): string {
+  const limpo = atual.trim();
+  const proximo = limpo ? `${limpo}, ${atalho.toLowerCase()}` : atalho;
+  return proximo.slice(0, LIMITE_OBSERVACAO_CHARS);
+}
 
 type Props = {
   loja: string;
@@ -60,6 +87,7 @@ export function TotemCardapio({
   );
   const [subcategoriaId, setSubcategoriaId] = useState<number | null>(null);
   const [sacolaAberta, setSacolaAberta] = useState(false);
+  const [indiceObsEditando, setIndiceObsEditando] = useState<number | null>(null);
 
   const produtosPorId = useMemo(() => {
     const mapa = new Map<number, ProdutoDoCardapio>();
@@ -97,6 +125,44 @@ export function TotemCardapio({
 
   const totalUnidades = contarItens(carrinho);
   const rotuloConsumo = tipoConsumo === 'LOCAL' ? 'No local' : 'Para levar';
+
+  const linhaObsEditando =
+    indiceObsEditando !== null ? (carrinho[indiceObsEditando] ?? null) : null;
+  const produtoObsEditando = linhaObsEditando
+    ? produtosPorId.get(linhaObsEditando.produto_id)
+    : undefined;
+
+  function fecharSacola() {
+    aoInteragir();
+    setIndiceObsEditando(null);
+    setSacolaAberta(false);
+  }
+
+  function digitarObservacao(caractere: string) {
+    if (indiceObsEditando === null || !linhaObsEditando) return;
+    aoInteragir();
+    const proximo = acrescentarCaractereObservacao(linhaObsEditando.observacao, caractere);
+    aoMudarObservacao(indiceObsEditando, proximo);
+  }
+
+  function apagarObservacao() {
+    if (indiceObsEditando === null || !linhaObsEditando) return;
+    aoInteragir();
+    aoMudarObservacao(indiceObsEditando, linhaObsEditando.observacao.slice(0, -1));
+  }
+
+  function limparObservacao() {
+    if (indiceObsEditando === null) return;
+    aoInteragir();
+    aoMudarObservacao(indiceObsEditando, '');
+  }
+
+  function aplicarAtalhoObservacao(atalho: string) {
+    if (indiceObsEditando === null || !linhaObsEditando) return;
+    aoInteragir();
+    const proximo = acrescentarAtalhoObservacao(linhaObsEditando.observacao, atalho);
+    aoMudarObservacao(indiceObsEditando, proximo);
+  }
 
   return (
     <View style={estilos.tela} onTouchStart={aoInteragir}>
@@ -299,6 +365,7 @@ export function TotemCardapio({
         accessibilityLabel={`Abrir sacola (${totalUnidades} ${totalUnidades === 1 ? 'item' : 'itens'})`}
         onPress={() => {
           aoInteragir();
+          setIndiceObsEditando(null);
           setSacolaAberta(true);
         }}
         style={[
@@ -313,156 +380,269 @@ export function TotemCardapio({
         </View>
       </Pressable>
 
-      {/* Modal da Sacola de itens */}
+      {/* Modal da Sacola de itens (e editor de observação com teclado próprio, sem teclado do sistema) */}
       <Modal
         visible={sacolaAberta}
         animationType="slide"
         transparent
-        onRequestClose={() => setSacolaAberta(false)}
+        onRequestClose={() => {
+          if (indiceObsEditando !== null) {
+            setIndiceObsEditando(null);
+          } else {
+            setSacolaAberta(false);
+          }
+        }}
       >
-        <View style={estilos.fundoModal}>
-          <View style={estilos.painelSacola}>
-            <View style={estilos.topoSacola}>
-              <View>
-                <Text style={estilos.tituloSacola}>
-                  Sua sacola ({totalUnidades} {totalUnidades === 1 ? 'item' : 'itens'})
-                </Text>
-                <Text style={estilos.subtituloSacola}>
-                  {nomeCliente} · {rotuloConsumo}
-                </Text>
-              </View>
-              <View style={estilos.acoesTopoSacola}>
-                {carrinho.length > 0 ? (
+        <View style={estilos.fundoModal} onTouchStart={aoInteragir}>
+          {linhaObsEditando !== null && indiceObsEditando !== null ? (
+            <View style={estilos.painelObservacao}>
+              <View style={estilos.topoObservacao}>
+                <View style={estilos.tituloObservacaoBloco}>
+                  <View style={estilos.seloObs}>
+                    <Text style={estilos.textoSeloObs}>Observação do item</Text>
+                  </View>
+                  <Text style={estilos.tituloObservacao} numberOfLines={1}>
+                    {produtoObsEditando?.nome ?? `#${linhaObsEditando.produto_id}`}
+                  </Text>
+                </View>
+
+                <View style={estilos.acoesTopoObs}>
+                  <Text style={estilos.contadorObs}>
+                    {`${linhaObsEditando.observacao.length}/${LIMITE_OBSERVACAO_CHARS}`}
+                  </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Limpar sacola"
+                    accessibilityLabel="Voltar para sacola"
                     onPress={() => {
                       aoInteragir();
-                      aoLimpar();
+                      setIndiceObsEditando(null);
                     }}
-                    style={estilos.botaoLimpar}
+                    style={estilos.botaoFecharSacola}
                   >
-                    <Text style={estilos.textoLimpar}>Limpar</Text>
+                    <Text style={estilos.textoFecharSacola}>✕</Text>
                   </Pressable>
-                ) : null}
+                </View>
+              </View>
+
+              {/* Campo visual da observação (nunca abre o teclado do sistema do tablet) */}
+              <View
+                accessibilityLabel="Campo de observação"
+                accessibilityValue={{ text: linhaObsEditando.observacao }}
+                style={estilos.visorObservacao}
+              >
+                {linhaObsEditando.observacao ? (
+                  <Text style={estilos.textoVisorObs} numberOfLines={2}>
+                    {linhaObsEditando.observacao}
+                    <Text style={estilos.cursorObs}>|</Text>
+                  </Text>
+                ) : (
+                  <Text style={estilos.placeholderVisorObs} numberOfLines={1}>
+                    Toque nas teclas abaixo ou escolha um atalho (ex.: sem cebola)
+                  </Text>
+                )}
+              </View>
+
+              {/* Atalhos rápidos de observação */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={estilos.linhaAtalhosObs}
+              >
+                {ATALHOS_OBSERVACAO.map((atalho) => (
+                  <Pressable
+                    key={atalho}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Atalho ${atalho}`}
+                    onPress={() => aplicarAtalhoObservacao(atalho)}
+                    style={({ pressed }) => [
+                      estilos.chipAtalhoObs,
+                      pressed && estilos.chipAtalhoObsPressionado,
+                    ]}
+                  >
+                    <Text style={estilos.textoChipAtalhoObs}>+ {atalho}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              {/* Teclado virtual próprio completo (com 123/ABC e pontuação) */}
+              <TecladoNomeTotem
+                aoDigitar={digitarObservacao}
+                aoApagar={apagarObservacao}
+                aoLimpar={limparObservacao}
+                aoFechar={() => {
+                  aoInteragir();
+                  setIndiceObsEditando(null);
+                }}
+                podeLimpar={linhaObsEditando.observacao.length > 0}
+                permitirNumeros
+                textoFechar="Concluir ✓"
+                labelFechar="Concluir observação"
+                labelLimpar="Limpar observação"
+                compacto
+              />
+            </View>
+          ) : (
+            <View style={estilos.painelSacola}>
+              <View style={estilos.topoSacola}>
+                <View>
+                  <Text style={estilos.tituloSacola}>
+                    Sua sacola ({totalUnidades} {totalUnidades === 1 ? 'item' : 'itens'})
+                  </Text>
+                  <Text style={estilos.subtituloSacola}>
+                    {nomeCliente} · {rotuloConsumo}
+                  </Text>
+                </View>
+                <View style={estilos.acoesTopoSacola}>
+                  {carrinho.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Limpar sacola"
+                      onPress={() => {
+                        aoInteragir();
+                        setIndiceObsEditando(null);
+                        aoLimpar();
+                      }}
+                      style={estilos.botaoLimpar}
+                    >
+                      <Text style={estilos.textoLimpar}>Limpar</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Fechar sacola"
+                    onPress={fecharSacola}
+                    style={estilos.botaoFecharSacola}
+                  >
+                    <Text style={estilos.textoFecharSacola}>✕</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {erro ? (
+                <View style={estilos.bannerErro}>
+                  <Text style={estilos.textoErro}>{erro}</Text>
+                </View>
+              ) : null}
+
+              <ScrollView style={estilos.listaSacola} contentContainerStyle={estilos.conteudoSacola}>
+                {carrinho.length === 0 ? (
+                  <View style={estilos.sacolaVazia}>
+                    <Text style={estilos.iconeSacolaVazia}>🛒</Text>
+                    <Text style={estilos.textoSacolaVazia}>
+                      Sua sacola está vazia. Toque em um item do cardápio para adicionar.
+                    </Text>
+                  </View>
+                ) : (
+                  carrinho.map((linha, indice) => {
+                    const prod = produtosPorId.get(linha.produto_id);
+                    const nomeItem = prod?.nome ?? `#${linha.produto_id}`;
+                    return (
+                      <View key={`${linha.produto_id}-${indice}`} style={estilos.itemSacola}>
+                        <View style={estilos.linhaItemTopo}>
+                          <View style={estilos.itemTexto}>
+                            <Text style={estilos.itemNome}>{nomeItem}</Text>
+                            {prod ? (
+                              <Text style={estilos.itemPreco}>
+                                {`${linha.quantidade} × ${formatarReais(prod.preco)}`}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <View style={estilos.controlesQtd}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Diminuir ${prod?.nome ?? 'item'}`}
+                              onPress={() => {
+                                aoInteragir();
+                                aoAlterarQuantidade(indice, -1);
+                              }}
+                              style={estilos.botaoQtd}
+                            >
+                              <Text style={estilos.textoQtd}>−</Text>
+                            </Pressable>
+                            <Text style={estilos.numeroQtd}>{linha.quantidade}</Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Aumentar ${prod?.nome ?? 'item'}`}
+                              onPress={() => {
+                                aoInteragir();
+                                aoAlterarQuantidade(indice, 1);
+                              }}
+                              style={estilos.botaoQtd}
+                            >
+                              <Text style={estilos.textoQtd}>+</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+
+                        {/* Campo clicável que abre o teclado virtual próprio do totem */}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Observação de ${prod?.nome ?? 'item'}`}
+                          accessibilityValue={{ text: linha.observacao }}
+                          onPress={() => {
+                            aoInteragir();
+                            setIndiceObsEditando(indice);
+                          }}
+                          style={({ pressed }) => [
+                            estilos.campoObs,
+                            linha.observacao ? estilos.campoObsPreenchido : null,
+                            pressed && estilos.campoObsPressionado,
+                          ]}
+                        >
+                          <Text
+                            style={
+                              linha.observacao
+                                ? estilos.textoCampoObs
+                                : estilos.placeholderCampoObs
+                            }
+                            numberOfLines={1}
+                          >
+                            {linha.observacao || 'Observação (ex.: sem cebola)'}
+                          </Text>
+                          <View style={estilos.badgeEditarObs}>
+                            <Text style={estilos.textoBadgeEditarObs}>
+                              {linha.observacao ? 'Editar' : '+ Obs'}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      </View>
+                    );
+                  })
+                )}
+              </ScrollView>
+
+              <View style={estilos.rodapeSacola}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Fechar sacola"
+                  accessibilityLabel="Continuar comprando"
+                  onPress={fecharSacola}
+                  style={estilos.botaoSecundario}
+                >
+                  <Text style={estilos.textoSecundario}>Continuar comprando</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Conferir meu pedido"
+                  disabled={carrinho.length === 0 || carregandoPrevia}
                   onPress={() => {
                     aoInteragir();
+                    setIndiceObsEditando(null);
                     setSacolaAberta(false);
+                    aoRevisar();
                   }}
-                  style={estilos.botaoFecharSacola}
+                  style={[
+                    estilos.botaoRevisar,
+                    (carrinho.length === 0 || carregandoPrevia) && estilos.botaoDesligado,
+                  ]}
                 >
-                  <Text style={estilos.textoFecharSacola}>✕</Text>
+                  <Text style={estilos.textoRevisar}>
+                    {carregandoPrevia ? 'Calculando...' : 'Conferir meu pedido →'}
+                  </Text>
                 </Pressable>
               </View>
             </View>
-
-            {erro ? (
-              <View style={estilos.bannerErro}>
-                <Text style={estilos.textoErro}>{erro}</Text>
-              </View>
-            ) : null}
-
-            <ScrollView style={estilos.listaSacola} contentContainerStyle={estilos.conteudoSacola}>
-              {carrinho.length === 0 ? (
-                <View style={estilos.sacolaVazia}>
-                  <Text style={estilos.iconeSacolaVazia}>🛒</Text>
-                  <Text style={estilos.textoSacolaVazia}>
-                    Sua sacola está vazia. Toque em um item do cardápio para adicionar.
-                  </Text>
-                </View>
-              ) : (
-                carrinho.map((linha, indice) => {
-                  const prod = produtosPorId.get(linha.produto_id);
-                  return (
-                    <View key={`${linha.produto_id}-${indice}`} style={estilos.itemSacola}>
-                      <View style={estilos.linhaItemTopo}>
-                        <View style={estilos.itemTexto}>
-                          <Text style={estilos.itemNome}>{prod?.nome ?? `#${linha.produto_id}`}</Text>
-                          {prod ? (
-                            <Text style={estilos.itemPreco}>
-                              {`${linha.quantidade} × ${formatarReais(prod.preco)}`}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <View style={estilos.controlesQtd}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Diminuir ${prod?.nome ?? 'item'}`}
-                            onPress={() => {
-                              aoInteragir();
-                              aoAlterarQuantidade(indice, -1);
-                            }}
-                            style={estilos.botaoQtd}
-                          >
-                            <Text style={estilos.textoQtd}>−</Text>
-                          </Pressable>
-                          <Text style={estilos.numeroQtd}>{linha.quantidade}</Text>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Aumentar ${prod?.nome ?? 'item'}`}
-                            onPress={() => {
-                              aoInteragir();
-                              aoAlterarQuantidade(indice, 1);
-                            }}
-                            style={estilos.botaoQtd}
-                          >
-                            <Text style={estilos.textoQtd}>+</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                      <TextInput
-                        placeholder="Observação (ex.: sem cebola)"
-                        placeholderTextColor={temaTotem.textoFraco}
-                        value={linha.observacao}
-                        maxLength={LIMITE_OBSERVACAO_CHARS}
-                        onChangeText={(texto) => {
-                          aoInteragir();
-                          aoMudarObservacao(indice, texto);
-                        }}
-                        style={estilos.campoObs}
-                      />
-                    </View>
-                  );
-                })
-              )}
-            </ScrollView>
-
-            <View style={estilos.rodapeSacola}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Continuar comprando"
-                onPress={() => {
-                  aoInteragir();
-                  setSacolaAberta(false);
-                }}
-                style={estilos.botaoSecundario}
-              >
-                <Text style={estilos.textoSecundario}>Continuar comprando</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Conferir meu pedido"
-                disabled={carrinho.length === 0 || carregandoPrevia}
-                onPress={() => {
-                  aoInteragir();
-                  setSacolaAberta(false);
-                  aoRevisar();
-                }}
-                style={[
-                  estilos.botaoRevisar,
-                  (carrinho.length === 0 || carregandoPrevia) && estilos.botaoDesligado,
-                ]}
-              >
-                <Text style={estilos.textoRevisar}>
-                  {carregandoPrevia ? 'Calculando...' : 'Conferir meu pedido →'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
+          )}
         </View>
       </Modal>
     </View>
@@ -476,7 +656,7 @@ const estilos = StyleSheet.create({
     backgroundColor: temaTotem.fundo,
   },
   menuLateral: {
-    width: 230,
+    width: 232,
     backgroundColor: temaTotem.superficie,
     borderRightWidth: 1,
     borderRightColor: temaTotem.borda,
@@ -488,20 +668,22 @@ const estilos = StyleSheet.create({
   cabecalhoMarca: {
     padding: 12,
     borderRadius: 16,
-    backgroundColor: temaTotem.laranjaSuave,
+    backgroundColor: temaTotem.roxoSuave,
     borderWidth: 1,
-    borderColor: temaTotem.laranja,
+    borderColor: temaTotem.roxoBorda,
     gap: 6,
   },
   marca: {
     color: temaTotem.roxoEscuro,
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '900',
     textTransform: 'uppercase',
   },
   chipCliente: {
     backgroundColor: temaTotem.superficie,
     borderRadius: 999,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
     paddingHorizontal: 10,
     paddingVertical: 4,
     alignSelf: 'flex-start',
@@ -520,14 +702,14 @@ const estilos = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: 16,
-    backgroundColor: temaTotem.fundo,
+    backgroundColor: temaTotem.superficiePedra,
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: temaTotem.borda,
   },
   itemCategoriaAtiva: {
-    backgroundColor: temaTotem.roxo,
-    borderColor: temaTotem.roxoEscuro,
+    backgroundColor: temaTotem.laranja,
+    borderColor: temaTotem.laranjaEscuro,
   },
   textoCategoria: {
     color: temaTotem.texto,
@@ -566,8 +748,8 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
   },
   pilulaSubAtiva: {
-    backgroundColor: temaTotem.azul,
-    borderColor: temaTotem.azul,
+    backgroundColor: temaTotem.roxo,
+    borderColor: temaTotem.roxoEscuro,
   },
   textoPilulaSub: {
     color: temaTotem.textoSecundario,
@@ -630,12 +812,12 @@ const estilos = StyleSheet.create({
   },
   fotoVazia: {
     flex: 1,
-    backgroundColor: temaTotem.roxoSuave,
+    backgroundColor: temaTotem.laranjaSuave,
     alignItems: 'center',
     justifyContent: 'center',
   },
   inicial: {
-    color: temaTotem.roxo,
+    color: temaTotem.laranja,
     fontSize: 48,
     fontWeight: '900',
   },
@@ -646,7 +828,7 @@ const estilos = StyleSheet.create({
     minWidth: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: temaTotem.amarelo,
+    backgroundColor: temaTotem.roxo,
     borderWidth: 2,
     borderColor: temaTotem.superficie,
     alignItems: 'center',
@@ -654,7 +836,7 @@ const estilos = StyleSheet.create({
     paddingHorizontal: 8,
   },
   textoBadgeProduto: {
-    color: temaTotem.texto,
+    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '900',
   },
@@ -674,7 +856,7 @@ const estilos = StyleSheet.create({
     justifyContent: 'space-between',
   },
   precoProduto: {
-    color: temaTotem.roxoEscuro,
+    color: temaTotem.laranjaTexto,
     fontSize: 20,
     fontWeight: '900',
   },
@@ -682,7 +864,7 @@ const estilos = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -702,12 +884,12 @@ const estilos = StyleSheet.create({
   botaoFinalizar: {
     minHeight: 72,
     borderRadius: 18,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    shadowColor: '#000',
-    shadowOpacity: 0.14,
+    shadowColor: temaTotem.laranjaEscuro,
+    shadowOpacity: 0.24,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 5,
@@ -724,7 +906,9 @@ const estilos = StyleSheet.create({
     minHeight: 72,
     paddingHorizontal: 24,
     borderRadius: 999,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
+    borderWidth: 2,
+    borderColor: temaTotem.laranjaEscuro,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -749,31 +933,35 @@ const estilos = StyleSheet.create({
     minWidth: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: temaTotem.amarelo,
+    backgroundColor: temaTotem.roxo,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
   numeroBadgeCarrinho: {
-    color: temaTotem.texto,
+    color: '#FFFFFF',
     fontSize: 18,
     fontWeight: '900',
   },
   fundoModal: {
     flex: 1,
-    backgroundColor: 'rgba(17, 24, 39, 0.5)',
+    backgroundColor: 'rgba(21, 24, 33, 0.52)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 28,
+    padding: 20,
   },
   painelSacola: {
     width: '100%',
-    maxWidth: 760,
+    maxWidth: 780,
     maxHeight: '90%',
     backgroundColor: temaTotem.superficie,
     borderRadius: 28,
     padding: 24,
     gap: 16,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
   },
   topoSacola: {
     flexDirection: 'row',
@@ -810,6 +998,8 @@ const estilos = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     backgroundColor: temaTotem.superficieSuave,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -861,7 +1051,7 @@ const estilos = StyleSheet.create({
     fontWeight: '800',
   },
   itemPreco: {
-    color: temaTotem.roxoEscuro,
+    color: temaTotem.laranjaTexto,
     fontSize: 16,
     fontWeight: '700',
   },
@@ -876,7 +1066,7 @@ const estilos = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: temaTotem.superficie,
     borderWidth: 1.5,
-    borderColor: temaTotem.borda,
+    borderColor: temaTotem.bordaTecla,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -893,14 +1083,51 @@ const estilos = StyleSheet.create({
     textAlign: 'center',
   },
   campoObs: {
-    minHeight: 46,
+    minHeight: 50,
     borderRadius: 12,
-    paddingHorizontal: 14,
+    paddingLeft: 14,
+    paddingRight: 10,
+    paddingVertical: 8,
     backgroundColor: temaTotem.superficie,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: temaTotem.borda,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  campoObsPreenchido: {
+    borderColor: temaTotem.roxoBorda,
+    backgroundColor: temaTotem.roxoSuave,
+  },
+  campoObsPressionado: {
+    borderColor: temaTotem.laranja,
+    backgroundColor: temaTotem.laranjaSuave,
+  },
+  textoCampoObs: {
+    flex: 1,
     color: temaTotem.texto,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  placeholderCampoObs: {
+    flex: 1,
+    color: temaTotem.textoFraco,
     fontSize: 15,
+    fontWeight: '600',
+  },
+  badgeEditarObs: {
+    backgroundColor: temaTotem.laranjaSuave,
+    borderWidth: 1,
+    borderColor: temaTotem.laranjaBorda,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  textoBadgeEditarObs: {
+    color: temaTotem.laranjaTexto,
+    fontSize: 13,
+    fontWeight: '800',
   },
   rodapeSacola: {
     flexDirection: 'row',
@@ -914,6 +1141,8 @@ const estilos = StyleSheet.create({
     minHeight: 64,
     borderRadius: 16,
     backgroundColor: temaTotem.superficieSuave,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -926,7 +1155,7 @@ const estilos = StyleSheet.create({
     flex: 2,
     minHeight: 64,
     borderRadius: 16,
-    backgroundColor: temaTotem.roxo,
+    backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -937,5 +1166,106 @@ const estilos = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 21,
     fontWeight: '900',
+  },
+
+  /* Painel do editor de observação com teclado próprio do totem */
+  painelObservacao: {
+    width: '100%',
+    maxWidth: 1220,
+    backgroundColor: temaTotem.superficie,
+    borderRadius: 28,
+    padding: 18,
+    gap: 12,
+    borderWidth: 1.5,
+    borderColor: temaTotem.borda,
+  },
+  topoObservacao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  tituloObservacaoBloco: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  seloObs: {
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxoBorda,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  textoSeloObs: {
+    color: temaTotem.roxoEscuro,
+    fontSize: 13,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  tituloObservacao: {
+    flex: 1,
+    color: temaTotem.texto,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  acoesTopoObs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  contadorObs: {
+    color: temaTotem.textoFraco,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  visorObservacao: {
+    minHeight: 62,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: temaTotem.laranja,
+    backgroundColor: temaTotem.laranjaSuave,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    justifyContent: 'center',
+  },
+  textoVisorObs: {
+    color: temaTotem.texto,
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  cursorObs: {
+    color: temaTotem.laranja,
+    fontWeight: '900',
+  },
+  placeholderVisorObs: {
+    color: temaTotem.textoFraco,
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  linhaAtalhosObs: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  chipAtalhoObs: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: temaTotem.fundo,
+    borderWidth: 1.5,
+    borderColor: temaTotem.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipAtalhoObsPressionado: {
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxo,
+  },
+  textoChipAtalhoObs: {
+    color: temaTotem.textoSecundario,
+    fontSize: 15,
+    fontWeight: '800',
   },
 });

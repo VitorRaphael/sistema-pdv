@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { temaTotem } from '../../totem/tema';
+
+const LOGO_SCOOBY = require('../../../assets/scooby-logo.png');
 
 type Props = {
   loja: string;
@@ -17,6 +19,14 @@ export function TotemFechado({ loja, aoPedirSaida }: Props) {
         style={estilos.cantoSecreto}
       />
       <View style={estilos.cartao}>
+        <View style={estilos.caixaLogo}>
+          <Image
+            source={LOGO_SCOOBY}
+            resizeMode="contain"
+            accessibilityLabel="Logo Scooby Lanches"
+            style={estilos.logo}
+          />
+        </View>
         <View style={estilos.selo}>
           <Text style={estilos.loja}>{loja}</Text>
         </View>
@@ -54,18 +64,41 @@ const estilos = StyleSheet.create({
     gap: 18,
     borderWidth: 1,
     borderColor: temaTotem.borda,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  caixaLogo: {
+    width: 84,
+    height: 84,
+    borderRadius: 18,
+    backgroundColor: temaTotem.superficie,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logo: {
+    width: 84,
+    height: 84,
+    borderRadius: 18,
   },
   selo: {
-    backgroundColor: temaTotem.laranjaSuave,
-    borderColor: temaTotem.laranja,
+    backgroundColor: temaTotem.roxoSuave,
+    borderColor: temaTotem.roxoBorda,
     borderWidth: 1.5,
     paddingHorizontal: 20,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 999,
   },
   loja: {
     color: temaTotem.roxoEscuro,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '900',
     letterSpacing: 1,
     textTransform: 'uppercase',

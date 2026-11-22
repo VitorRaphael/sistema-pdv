@@ -462,4 +462,63 @@ describe('FluxoDoTotem', () => {
     expect(screen.getByText('Confirmar e pagar no caixa')).toBeTruthy();
     expect(screen.getByText('Depois de confirmar, leve seu número ao caixa para pagar.')).toBeTruthy();
   });
+
+  it('exibe a logo oficial da Scooby Lanches na tela inicial (fechado e com teclado aberto)', async () => {
+    await montar();
+    const campoNome = await screen.findByLabelText('Digite seu nome');
+    expect(screen.getByLabelText('Logo Scooby Lanches')).toBeTruthy();
+
+    await fireEvent.press(campoNome);
+    expect(screen.getByLabelText('Logo Scooby Lanches')).toBeTruthy();
+    expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
+  });
+
+  it('permite digitar observação do item 100% pelo teclado virtual próprio (letras, números e atalhos) e envia ao Núcleo', async () => {
+    await montar();
+    await irParaCardapio('Ana', 'Consumir no local');
+
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
+    await fireEvent.press(screen.getByLabelText('Abrir sacola (1 item)'));
+
+    const campoObs = await screen.findByLabelText('Observação de X-Salada');
+    await fireEvent.press(campoObs);
+
+    // Abre o teclado virtual próprio (sem TextInput nativo)
+    expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
+    await digitarNoTecladoDoTotem('Sem cebola');
+    await fireEvent.press(screen.getByLabelText('Tecla ,'));
+    await fireEvent.press(screen.getByLabelText('Espaço'));
+
+    // Alterna para números (123) e volta para letras (ABC)
+    await fireEvent.press(screen.getByLabelText('Alternar para números'));
+    await fireEvent.press(screen.getByLabelText('Tecla 2'));
+    await fireEvent.press(screen.getByLabelText('Alternar para letras'));
+    await digitarNoTecladoDoTotem(' molhos');
+
+    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe(
+      'Sem cebola, 2 molhos',
+    );
+
+    // Testa apagar e limpar observação, e depois usar atalho rápido
+    await fireEvent.press(screen.getByLabelText('Apagar letra'));
+    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe(
+      'Sem cebola, 2 molho',
+    );
+    await fireEvent.press(screen.getByLabelText('Limpar observação'));
+    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe('');
+
+    await fireEvent.press(screen.getByLabelText('Atalho Sem cebola'));
+    await fireEvent.press(screen.getByLabelText('Concluir observação'));
+
+    // De volta à sacola, a observação aparece no item e vai para /totem/previa
+    expect(screen.getByLabelText('Observação de X-Salada').props.accessibilityValue?.text).toBe(
+      'Sem cebola',
+    );
+    await fireEvent.press(screen.getByLabelText('Conferir meu pedido'));
+
+    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
+      { produto_id: 10, quantidade: 1, observacao: 'Sem cebola' },
+    ]);
+  });
 });
