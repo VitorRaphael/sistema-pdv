@@ -1,10 +1,10 @@
 /**
- * O seletor de período das telas navegáveis (2026-11-01): navegar entre meses
- * (◀ Novembro 2026 ▶) e escolher um dia, um intervalo de dias ou o mês inteiro.
+ * O seletor de período das telas navegáveis (Fase D, 2026-11-22): **Dia / Semana / Mês**.
  *
- * Só escolhe; quem lê os dados e soma é a tela. Dia de mês futuro não existe
- * para o dono: a seta de avançar para no mês corrente, e os dias que ainda não
- * aconteceram ficam apagados.
+ * Dia e Mês navegam entre meses (◀ Novembro 2026 ▶) e Dia escolhe na fita de dias; Semana
+ * navega de semana ISO em semana (◀ 26 out a 1 nov 2026 ▶). Cada escolha é UM documento que o
+ * PDV publica pronto — só escolhe; quem lê é a tela. Futuro não existe para o dono: a seta de
+ * avançar para no mês (ou na semana) corrente, e os dias que ainda não aconteceram ficam apagados.
  */
 
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -13,11 +13,14 @@ import {
   Selecao,
   diaDaSemana,
   diaEmTexto,
+  diasDoMes,
   mesDeHoje,
   moverMes,
+  moverSemana,
   numeroDoDia,
+  rotuloDaSemana,
   rotuloDoMes,
-  diasDoMes,
+  segundaDaSemana,
 } from '../dono/periodos';
 import { cores } from '../dono/tema';
 import { Toque } from '../ui';
@@ -26,7 +29,7 @@ import { Segmentado, sombraSuave } from './PecasDoDono';
 
 export type ModoDePeriodo = Selecao['tipo'];
 
-const ROTULO_DO_MODO: Record<ModoDePeriodo, string> = { dia: 'Dia', intervalo: 'Período', mes: 'Mês' };
+const ROTULO_DO_MODO: Record<ModoDePeriodo, string> = { dia: 'Dia', semana: 'Semana', mes: 'Mês' };
 
 type Props = {
   modos: readonly ModoDePeriodo[];
@@ -39,49 +42,46 @@ type Props = {
   diasComDados?: ReadonlySet<string>;
 };
 
+/** A escolha inicial de cada modo dentro do mês que está na tela (até hoje). */
 export function seleciona(modo: ModoDePeriodo, mes: string, hoje: Date): Selecao {
   const ultimo = diasDoMes(mes).filter((d) => d <= diaEmTexto(hoje)).pop() ?? `${mes}-01`;
   if (modo === 'dia') return { tipo: 'dia', dia: ultimo };
-  if (modo === 'intervalo') return { tipo: 'intervalo', de: `${mes}-01`, ate: ultimo };
+  if (modo === 'semana') return { tipo: 'semana', segunda: segundaDaSemana(ultimo) };
   return { tipo: 'mes' };
 }
 
 export function EscolhaDePeriodo({ modos, mes, aoMudarMes, selecao, aoSelecionar, hoje, diasComDados }: Props) {
-  const noMesAtual = mes >= mesDeHoje(hoje);
   const limite = diaEmTexto(hoje);
-
-  const tocarNoDia = (dia: string) => {
-    if (selecao.tipo === 'dia') return aoSelecionar({ tipo: 'dia', dia });
-    if (selecao.tipo !== 'intervalo') return;
-    // Dois toques fecham o intervalo; um terceiro recomeça.
-    if (selecao.de !== selecao.ate) return aoSelecionar({ tipo: 'intervalo', de: dia, ate: dia });
-    aoSelecionar(dia >= selecao.de ? { tipo: 'intervalo', de: selecao.de, ate: dia } : { tipo: 'intervalo', de: dia, ate: selecao.de });
-  };
-
-  const dentro = (dia: string) =>
-    selecao.tipo === 'dia'
-      ? dia === selecao.dia
-      : selecao.tipo === 'intervalo'
-        ? dia >= selecao.de && dia <= selecao.ate
-        : true;
+  const semana = selecao.tipo === 'semana' ? selecao.segunda : null;
+  const noFim = semana !== null ? semana >= segundaDaSemana(limite) : mes >= mesDeHoje(hoje);
+  const voltar = () =>
+    semana !== null ? aoSelecionar({ tipo: 'semana', segunda: moverSemana(semana, -1) }) : aoMudarMes(moverMes(mes, -1));
+  const avancar = () =>
+    semana !== null ? aoSelecionar({ tipo: 'semana', segunda: moverSemana(semana, 1) }) : aoMudarMes(moverMes(mes, 1));
 
   return (
     <View style={estilos.bloco}>
       <View style={estilos.mes}>
-        <Toque accessibilityRole="button" accessibilityLabel="Mês anterior" onPress={() => aoMudarMes(moverMes(mes, -1))} hitSlop={10} style={[estilos.seta, sombraSuave]}>
+        <Toque
+          accessibilityRole="button"
+          accessibilityLabel={semana !== null ? 'Semana anterior' : 'Mês anterior'}
+          onPress={voltar}
+          hitSlop={10}
+          style={[estilos.seta, sombraSuave]}
+        >
           <Icone nome="voltar" cor={cores.texto} tamanho={18} espessura={2} />
         </Toque>
         <Text style={estilos.mesTexto} accessibilityRole="header">
-          {rotuloDoMes(mes)}
+          {semana !== null ? rotuloDaSemana(semana) : rotuloDoMes(mes)}
         </Text>
         <Toque
           accessibilityRole="button"
-          accessibilityLabel="Próximo mês"
-          accessibilityState={{ disabled: noMesAtual }}
-          disabled={noMesAtual}
-          onPress={() => aoMudarMes(moverMes(mes, 1))}
+          accessibilityLabel={semana !== null ? 'Próxima semana' : 'Próximo mês'}
+          accessibilityState={{ disabled: noFim }}
+          disabled={noFim}
+          onPress={avancar}
           hitSlop={10}
-          style={[estilos.seta, sombraSuave, noMesAtual && estilos.apagado]}
+          style={[estilos.seta, sombraSuave, noFim && estilos.apagado]}
         >
           <Icone nome="seta" cor={cores.texto} tamanho={18} espessura={2} />
         </Toque>
@@ -95,11 +95,11 @@ export function EscolhaDePeriodo({ modos, mes, aoMudarMes, selecao, aoSelecionar
         />
       ) : null}
 
-      {selecao.tipo !== 'mes' ? (
+      {selecao.tipo === 'dia' ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={estilos.dias}>
           {diasDoMes(mes).map((dia) => {
             const futuro = dia > limite;
-            const ativo = !futuro && dentro(dia);
+            const ativo = !futuro && dia === selecao.dia;
             return (
               <Toque
                 key={dia}
@@ -107,7 +107,7 @@ export function EscolhaDePeriodo({ modos, mes, aoMudarMes, selecao, aoSelecionar
                 accessibilityLabel={`Dia ${numeroDoDia(dia)}`}
                 accessibilityState={{ selected: ativo, disabled: futuro }}
                 disabled={futuro}
-                onPress={() => tocarNoDia(dia)}
+                onPress={() => aoSelecionar({ tipo: 'dia', dia })}
                 style={[estilos.dia, ativo && estilos.diaAtivo, futuro && estilos.apagado]}
               >
                 <Text style={[estilos.diaSemana, ativo && estilos.diaTextoAtivo]}>{diaDaSemana(dia)}</Text>

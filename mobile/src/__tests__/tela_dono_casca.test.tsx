@@ -10,7 +10,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ConsumoEmAberto } from '../dono/consumo';
-import { EstadoDasMetricas, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
+import { EstadoDasMetricas, MetricasDoDia, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
+import { lerPrevisao } from '../dono/previsao';
 import { ABAS_DA_BARRA, FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import { cores } from '../dono/tema';
 import { DonoCasca, EstadoDoInicio } from '../telas/DonoCasca';
@@ -96,6 +97,8 @@ const COMPARATIVO = lerComparativo({
   gerado_em: '2026-11-21T11:23:00',
   mes: '2026-11',
   ate_dia: 21,
+  dias_do_mes: 30,
+  andamento_pct: 70,
   metricas: [
     {
       id: 'faturamento',
@@ -138,6 +141,42 @@ const CONSUMO: ConsumoEmAberto = {
   funcionarios: [{ funcionarioId: 7, nome: 'Zé da Chapa', ativo: true, saldo: '55.00', retiradas: [], retiradasOmitidas: 0 }],
 };
 
+// O mês corrente como o PDV publica (`mes-2026-11`): a aba Produtos lê a fatia pronta dele.
+const MES = lerMetricasDoDia({
+  inicio: '2026-11-01',
+  fim: '2026-11-30',
+  faturamento: '1398.00',
+  vendas_fechadas: 49,
+  dias_com_venda: 1,
+  por_produto: [
+    {
+      produto: 'X-Bacon', categoria: 'Lanches', quantidade: 42, faturamento: '1050.00', participacao_pct: '75.1',
+      pos_faturamento: 1, pos_quantidade: 2, barra_quantidade: 72,
+    },
+    {
+      produto: 'Refrigerante lata', categoria: 'Bebidas', quantidade: 58, faturamento: '348.00', participacao_pct: '24.9',
+      pos_faturamento: 2, pos_quantidade: 1, barra_quantidade: 100,
+    },
+  ],
+});
+
+// A aba Desempenho lê `metricas/previsao`, calculada no PDV.
+const PREVISAO = lerPrevisao({
+  modelo: { dias_de_historico: 30, feriados_vistos: 0, fator_de_feriado: '1.20' },
+  proximos_dias: [
+    { dia: '2026-11-02', dia_da_semana: 'segunda', feriado: 'Finados', fechado: false, previsto: '480.00', minimo: '400.00', maximo: '560.00', barra: 100 },
+  ],
+  mes: { mes: '2026-11', realizado: '994.00', previsto: '12000.00', minimo: '11000.00', maximo: '13000.00', dias_restantes: 29 },
+  ranking_da_semana: [{ dia: 'sábado', media: '400.00', amostras: 4, barra: 100 }],
+  melhores_dias_pct: null,
+  ultimos_30_dias: {
+    faturamento: '12000.00', lucro: '5000.00', margem_pct: '41.7',
+    mais_vendido: { produto: 'X-Bacon', quantidade: 42, participacao_pct: '75.1' },
+    mais_lucro: { produto: 'X-Bacon', lucro: '504.00' },
+    algum_sem_custo: false,
+  },
+});
+
 function metricas(extra: Partial<Extract<EstadoDasMetricas, { nome: 'pronto' }>> = {}): EstadoDasMetricas {
   return {
     nome: 'pronto',
@@ -152,6 +191,7 @@ function metricas(extra: Partial<Extract<EstadoDasMetricas, { nome: 'pronto' }>>
     tendencias: null,
     consumo: CONSUMO,
     pedidosPendentes: [],
+    previsao: PREVISAO,
     ...extra,
   };
 }
@@ -179,6 +219,9 @@ async function montar(m: EstadoDasMetricas = metricas(), estado: EstadoDoInicio 
               d === '2026-11-01' ? HOJE : lerMetricasDoDia({ dia: d, faturamento: '400.00', vendas_fechadas: 8, por_produto: [] }),
             ]),
           ),
+        )}
+        carregarMetrica={jest.fn().mockImplementation(async (id: string) =>
+          (({ 'mes-2026-11': MES, 'dia-2026-11-01': HOJE }) as Record<string, MetricasDoDia | null>)[id] ?? null,
         )}
         canalDaQuitacao={{ enviar: jest.fn(), acompanhar: jest.fn() }}
         aoRecarregar={jest.fn()}
@@ -224,6 +267,14 @@ describe('Dashboard', () => {
     expect(screen.getByText('▲ 25,2%')).toBeTruthy();
     expect(screen.getByText('Ago')).toBeTruthy();
     expect(screen.getByText('▲ 19,7%')).toBeTruthy();
+  });
+
+  it('comparativo antigo, sem o andamento do PDV: não mostra "% do mês" nem NaN (Fase D)', async () => {
+    const antigo = lerComparativo({ mes: '2026-11', ate_dia: 21, metricas: [] });
+    await montar(metricas({ comparativo: antigo }));
+    expect(screen.getByText('Dia 21 de 30')).toBeTruthy();
+    expect(screen.queryByText(/% do mês/)).toBeNull();
+    expect(screen.queryByText(/NaN|undefined/)).toBeNull();
   });
 
   it('exibe os cartões de Análise de Hoje e Contexto e Insights', async () => {

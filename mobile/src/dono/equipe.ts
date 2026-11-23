@@ -79,12 +79,64 @@ export type RetiradaDoMes = {
   itens: ItemDaRetirada[];
 };
 
-export type ConsumoDoMes = {
-  mes: string;
+/** O total e o em aberto de um funcionário no período, somados pelo PDV. */
+export type TotalDoFuncionario = {
+  funcionarioId: number;
+  nome: string;
+  retiradas: number;
   total: string;
   emAberto: string;
+  /** 1 = quem mais consumiu no período (a ordem é do PDV). */
+  pos: number;
+};
+
+export type TotaisDoDia = { total: string | null; emAberto: string | null; funcionarios: TotalDoFuncionario[] };
+
+/**
+ * Um documento `consumo/mes-AAAA-MM` ou `consumo/semana-AAAA-Www` (Fase D, 2026-11-22). Os
+ * totais vêm prontos: `porFuncionario` para Semana e Mês, `porDia` para Dia; `null` nos
+ * documentos que o PDV publicou antes disso (a tela mostra "—", nunca soma).
+ */
+export type ConsumoDoMes = {
+  /** `AAAA-MM` no mês; o primeiro dia (`AAAA-MM-DD`) na semana. */
+  mes: string;
+  total: string | null;
+  emAberto: string | null;
+  porFuncionario: TotalDoFuncionario[] | null;
+  porDia: Record<string, TotaisDoDia> | null;
   retiradas: RetiradaDoMes[];
 };
+
+function lerTotais(bruto: unknown): TotalDoFuncionario[] {
+  if (!Array.isArray(bruto)) return [];
+  const saida: TotalDoFuncionario[] = [];
+  for (const b of bruto) {
+    const f = (b ?? {}) as Record<string, unknown>;
+    const nome = texto(f.nome);
+    const total = texto(f.total);
+    const emAberto = texto(f.em_aberto);
+    if (typeof f.funcionario_id !== 'number' || nome === null || total === null || emAberto === null) continue;
+    saida.push({
+      funcionarioId: f.funcionario_id,
+      nome,
+      retiradas: typeof f.retiradas === 'number' ? f.retiradas : 0,
+      total,
+      emAberto,
+      pos: typeof f.pos === 'number' ? f.pos : 0,
+    });
+  }
+  return saida;
+}
+
+function lerPorDia(bruto: unknown): Record<string, TotaisDoDia> | null {
+  if (typeof bruto !== 'object' || bruto === null || Array.isArray(bruto)) return null;
+  const saida: Record<string, TotaisDoDia> = {};
+  for (const [dia, valor] of Object.entries(bruto)) {
+    const d = (valor ?? {}) as Record<string, unknown>;
+    saida[dia] = { total: texto(d.total), emAberto: texto(d.em_aberto), funcionarios: lerTotais(d.funcionarios) };
+  }
+  return saida;
+}
 
 /** Item malformado é descartado; nunca derruba a leitura do mês inteiro. */
 function lerItensDaRetirada(bruto: unknown): ItemDaRetirada[] {
@@ -103,7 +155,7 @@ function lerItensDaRetirada(bruto: unknown): ItemDaRetirada[] {
 
 export function lerConsumoDoMes(dados: unknown): ConsumoDoMes | null {
   const t = (dados ?? {}) as Record<string, unknown>;
-  const mes = texto(t.mes);
+  const mes = texto(t.mes) ?? texto(t.inicio);
   if (mes === null || !Array.isArray(t.retiradas)) return null;
   const retiradas: RetiradaDoMes[] = [];
   for (const bruto of t.retiradas) {
@@ -126,22 +178,20 @@ export function lerConsumoDoMes(dados: unknown): ConsumoDoMes | null {
       itens: lerItensDaRetirada(r.itens),
     });
   }
-  return { mes, total: texto(t.total) ?? '0.00', emAberto: texto(t.em_aberto) ?? '0.00', retiradas };
+  return {
+    mes,
+    total: texto(t.total),
+    emAberto: texto(t.em_aberto),
+    porFuncionario: Array.isArray(t.por_funcionario) ? lerTotais(t.por_funcionario) : null,
+    porDia: lerPorDia(t.por_dia),
+    retiradas,
+  };
 }
 
-/** Um documento por mês; mês sem documento é `null` (sem consumo, ou ainda não espelhado). */
-export async function consumoDosMeses(
-  banco: Firestore,
-  restauranteId: string,
-  meses: string[],
-): Promise<Record<string, ConsumoDoMes | null>> {
-  const lidos = await Promise.all(
-    meses.map(async (mes) => {
-      const s = await getDoc(doc(banco, 'restaurantes', restauranteId, 'consumo', `mes-${mes}`));
-      return [mes, s.exists() ? lerConsumoDoMes(s.data()) : null] as const;
-    }),
-  );
-  return Object.fromEntries(lidos);
+/** Um documento de consumo pelo id (`mes-AAAA-MM` ou `semana-AAAA-Www`); ausente é `null` (sem consumo, ou ainda não espelhado). */
+export async function consumoPorId(banco: Firestore, restauranteId: string, id: string): Promise<ConsumoDoMes | null> {
+  const s = await getDoc(doc(banco, 'restaurantes', restauranteId, 'consumo', id));
+  return s.exists() ? lerConsumoDoMes(s.data()) : null;
 }
 
 // ---------------------------------------------------------------------------

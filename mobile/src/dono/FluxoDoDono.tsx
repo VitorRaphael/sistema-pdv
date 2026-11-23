@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { cores } from './tema';
-import { consumoDosMeses, lerEquipeDaLoja } from './equipe';
+import { consumoPorId, lerEquipeDaLoja } from './equipe';
 import { FotosDoCardapio, lerFotosDoCardapio } from './fotos';
 import { DonoCasca } from '../telas/DonoCasca';
 import { SenhaDoDonoTela } from '../telas/SenhaDoDonoTela';
@@ -44,6 +44,7 @@ import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
 import { ResumoDoEspelho, resumoDoEspelho, vinculoDoDono, mensagemDoErroDaNuvem } from './nuvem';
 import { funcionariosComPedidoPendente, lerConsumoDaLoja } from './consumo';
+import { lerPrevisaoDaLoja } from './previsao';
 import { acompanharPedido, enviarPedido } from './quitacao';
 import { esquecer, tamanhoCadastrado } from './senha';
 import { DonoLogado, entrar, observarSessao, sair } from './sessao';
@@ -108,7 +109,7 @@ function FluxoSemTema({ aoVoltar }: Props) {
       try {
         const dias = ultimosDias(new Date(), 7);
         const hoje = new Date();
-        const [lidas, semana, mes, painel, comparativo, equipe, tendencias, consumo, pedidosPendentes] = await Promise.all([
+        const [lidas, semana, mes, painel, comparativo, equipe, tendencias, consumo, pedidosPendentes, previsao] = await Promise.all([
           metricasDosDias(banco, vinculo.restauranteId, dias),
           metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
           metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
@@ -120,6 +121,8 @@ function FluxoSemTema({ aoVoltar }: Props) {
           // publicada, as métricas e as demais abas continuam carregando.
           lerConsumoDaLoja(banco, vinculo.restauranteId).catch(() => null),
           funcionariosComPedidoPendente(banco, vinculo.restauranteId).catch(() => [] as number[]),
+          // A previsão do Desempenho (calculada no PDV) também falha sozinha: a aba diz "sem histórico".
+          lerPrevisaoDaLoja(banco, vinculo.restauranteId).catch(() => null),
         ]);
         setMetricas({
           nome: 'pronto',
@@ -132,6 +135,7 @@ function FluxoSemTema({ aoVoltar }: Props) {
           tendencias,
           consumo,
           pedidosPendentes,
+          previsao,
         });
       } catch (erro) {
         setMetricas({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });
@@ -184,6 +188,15 @@ function FluxoSemTema({ aoVoltar }: Props) {
     [ligacao, restauranteId],
   );
 
+  // UM documento de métricas pelo id: o dia, a semana ou o mês que a tela escolheu (Fase D).
+  const carregarMetrica = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : (id: string) => metricasPorId(ligacao.banco, restauranteId, id),
+    [ligacao, restauranteId],
+  );
+
   // Os documentos `dia-*` de qualquer conjunto de dias (Caixa, Vendas, Produtos, Funcionários).
   const carregarDias = useMemo(
     () =>
@@ -193,12 +206,12 @@ function FluxoSemTema({ aoVoltar }: Props) {
     [ligacao, restauranteId],
   );
 
-  // O consumo de funcionário, mês a mês (aba Funcionários → Consumo).
+  // O consumo de funcionário, por mês ou por semana (aba Funcionários → Consumo).
   const carregarConsumo = useMemo(
     () =>
       ligacao === null || restauranteId === null
         ? null
-        : (meses: string[]) => consumoDosMeses(ligacao.banco, restauranteId, meses),
+        : (id: string) => consumoPorId(ligacao.banco, restauranteId, id),
     [ligacao, restauranteId],
   );
 
@@ -274,6 +287,7 @@ function FluxoSemTema({ aoVoltar }: Props) {
       carregarVendas={carregarVendas}
       fotos={fotos}
       carregarDias={carregarDias}
+      carregarMetrica={carregarMetrica}
       carregarConsumo={carregarConsumo}
       canalDaQuitacao={canalDaQuitacao}
       aoRecarregar={() => {

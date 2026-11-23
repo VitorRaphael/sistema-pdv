@@ -1,46 +1,61 @@
 /**
- * Funcionários → Atendentes (2026-11-01): quem vendeu quanto no período escolhido
- * (dia, intervalo ou mês, com os meses passados), incluindo o caixa. Cada pessoa
- * mostra o valor vendido e a fatia (%) do total do período.
+ * Funcionários → Atendentes: quem vendeu quanto no período escolhido (Dia, Semana ou Mês, com os
+ * meses e semanas passados), incluindo o caixa, e o ritmo de cada atendente.
+ *
+ * Desde a Fase D (2026-11-22) o período é UM documento do PDV e as pessoas vêm prontas dele
+ * (`pessoas.atendentes` / `pessoas.operadores`: valor, vendas, fatia e barra em `Decimal`).
+ * A tendência — cada atendente contra ele mesmo, SUBINDO/ESTAVEL/CAINDO — vem de
+ * `metricas/tendencias` (`nuvem/tendencias.py`); aqui só se escolhem as palavras
+ * (`leituraDaTendencia`). O app não compara nem calcula.
  */
 
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { formatarReais } from '../dono/metricas';
-import { PessoaSomada, Selecao, diasAteHoje, diasDaSelecao, mesDeHoje, somarDias } from '../dono/periodos';
+import { TendenciasDoPeriodo, formatarReais } from '../dono/metricas';
+import { Selecao, idDoDocumento, mesDeHoje } from '../dono/periodos';
+import { leituraDaTendencia } from '../dono/pessoas';
 import { mostrarPorcentagem } from '../dono/produtos';
 import { cores } from '../dono/tema';
 import { EscolhaDePeriodo, seleciona } from './EscolhaDePeriodo';
-import { Avatar, Barra, Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, Secao, Vazio, textos } from './PecasDoDono';
+import { Avatar, Barra, Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, Secao, SemDadosNoPeriodo, Vazio, textos } from './PecasDoDono';
 import { CarregarDias, useDiasDoMes } from './useDiasDoMes';
+import { CarregarMetrica, useMetricaDoPeriodo } from './useMetricaDoPeriodo';
 
-export function AtendentesAba({ carregarDias, hoje, versao }: { carregarDias: CarregarDias | null; hoje: Date; versao: number }) {
+type PessoaDaLista = { nome: string; faturamento: string; vendas: number; participacaoPct: string | null; barra: number };
+
+type Props = {
+  carregarDias: CarregarDias | null;
+  carregarMetrica: CarregarMetrica | null;
+  /** O documento `metricas/tendencias`; `null` enquanto o PDV não publicou. */
+  tendencias: TendenciasDoPeriodo | null;
+  hoje: Date;
+  versao: number;
+};
+
+export function AtendentesAba({ carregarDias, carregarMetrica, tendencias, hoje, versao }: Props) {
   const [mes, setMes] = useState(() => mesDeHoje(hoje));
   const [selecao, setSelecao] = useState<Selecao>({ tipo: 'mes' });
-  const doMes = useDiasDoMes(carregarDias, mes, hoje, versao);
+  const doMes = useDiasDoMes(selecao.tipo === 'dia' ? carregarDias : null, mes, hoje, versao);
+  const periodo = useMetricaDoPeriodo(carregarMetrica, idDoDocumento(selecao, mes), versao);
 
   const comDados = useMemo(
     () => new Set(doMes.nome === 'pronto' ? Object.entries(doMes.docs).filter(([, v]) => v !== null).map(([k]) => k) : []),
     [doMes],
   );
-  const somado = useMemo(
-    () => (doMes.nome === 'pronto' ? somarDias(diasDaSelecao(selecao, mes, hoje).map((d) => doMes.docs[d])) : null),
-    [doMes, selecao, mes, hoje],
-  );
   const mudarMes = (novo: string) => {
     setMes(novo);
-    setSelecao((s) => (s.tipo === 'mes' ? s : seleciona(s.tipo, novo, hoje)));
+    setSelecao((s) => (s.tipo === 'dia' ? seleciona('dia', novo, hoje) : s));
   };
-  void diasAteHoje;
 
-  const atendentes = somado?.pessoas.filter((p) => p.papel === 'Atendente') ?? [];
-  const caixas = somado?.pessoas.filter((p) => p.papel === 'Caixa') ?? [];
+  const doc = periodo.nome === 'pronto' ? periodo.doc : null;
+  const atendentes: PessoaDaLista[] = (doc?.pessoas.atendentes ?? []).map((a) => ({ ...a, barra: a.barraFaturamento }));
+  const caixas: PessoaDaLista[] = doc?.pessoas.operadores ?? [];
 
   return (
     <>
       <EscolhaDePeriodo
-        modos={['dia', 'intervalo', 'mes']}
+        modos={['dia', 'semana', 'mes']}
         mes={mes}
         aoMudarMes={mudarMes}
         selecao={selecao}
@@ -48,31 +63,38 @@ export function AtendentesAba({ carregarDias, hoje, versao }: { carregarDias: Ca
         hoje={hoje}
         diasComDados={comDados}
       />
-      {doMes.nome === 'carregando' ? <Carregando /> : null}
-      {doMes.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler as vendas" mensagem={doMes.mensagem} /> : null}
-      {somado && somado.pessoas.length === 0 ? <Vazio titulo="Sem vendas no período" texto="Ninguém vendeu nos dias escolhidos." /> : null}
-      {somado && atendentes.length > 0 ? (
+      {periodo.nome === 'carregando' ? <Carregando /> : null}
+      {periodo.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler as vendas" mensagem={periodo.mensagem} /> : null}
+      {periodo.nome === 'pronto' && doc === null ? <SemDadosNoPeriodo /> : null}
+      {doc !== null && atendentes.length === 0 && caixas.length === 0 ? (
+        <Vazio titulo="Sem vendas no período" texto="Ninguém vendeu nos dias escolhidos." />
+      ) : null}
+      {atendentes.length > 0 ? (
         <Secao titulo="Atendentes">
-          <Lista pessoas={atendentes} />
+          <Lista pessoas={atendentes} papel="Atendente" />
         </Secao>
       ) : null}
-      {somado && caixas.length > 0 ? (
+      {caixas.length > 0 ? (
         <Secao titulo="Caixa">
-          <Lista pessoas={caixas} />
+          <Lista pessoas={caixas} papel="Caixa" />
         </Secao>
       ) : null}
-      {somado && somado.pessoas.length > 0 ? (
-        <Text style={textos.fraco}>{`Total vendido no período: ${formatarReais(somado.faturamento)}. A % é a fatia desse total (atendente e caixa são vistas separadas, e cada uma soma 100%).`}</Text>
+      {doc !== null && (atendentes.length > 0 || caixas.length > 0) ? (
+        <Text style={textos.fraco}>{`Total vendido no período: ${formatarReais(doc.faturamento)}. A % é a fatia desse total (atendente e caixa são vistas separadas, e cada uma soma 100%).`}</Text>
       ) : null}
+
+      <Secao titulo="Ritmo de cada atendente">
+        <Tendencias tendencias={tendencias} />
+      </Secao>
     </>
   );
 }
 
-function Lista({ pessoas }: { pessoas: PessoaSomada[] }) {
+function Lista({ pessoas, papel }: { pessoas: PessoaDaLista[]; papel: string }) {
   return (
     <CartaoBranco semRecheio>
       {pessoas.map((p, i) => (
-        <LinhaDaLista key={`${p.papel}-${p.nome}`} ultima={i === pessoas.length - 1}>
+        <LinhaDaLista key={`${papel}-${p.nome}`} ultima={i === pessoas.length - 1}>
           <View style={estilos.linha} accessible accessibilityLabel={`${p.nome}, ${formatarReais(p.faturamento)}, ${mostrarPorcentagem(p.participacaoPct)} do total`}>
             <Avatar nome={p.nome} tamanho={40} />
             <View style={estilos.meio}>
@@ -97,10 +119,64 @@ function Lista({ pessoas }: { pessoas: PessoaSomada[] }) {
   );
 }
 
+/** Um selo por atendente com a direção e o texto, tudo como o PDV mandou (`leituraDaTendencia` só escreve). */
+function Tendencias({ tendencias }: { tendencias: TendenciasDoPeriodo | null }) {
+  if (tendencias === null || tendencias.pessoas.length === 0) {
+    return (
+      <CartaoBranco>
+        <Text style={textos.fraco}>
+          O PDV ainda não publicou a tendência dos atendentes. Ela aparece depois de algumas semanas de vendas com o atendente registrado.
+        </Text>
+      </CartaoBranco>
+    );
+  }
+  return (
+    <>
+      <CartaoBranco semRecheio>
+        {tendencias.pessoas.map((t, i) => {
+          const leitura = leituraDaTendencia(t);
+          const comBase = leitura.tom === 'comBase';
+          return (
+            <LinhaDaLista key={t.nome} ultima={i === tendencias.pessoas.length - 1}>
+              <View style={estilos.linha}>
+                <Avatar nome={t.nome} tamanho={40} />
+                <View style={estilos.meio}>
+                  <View style={estilos.topo}>
+                    <Text style={[textos.nome, estilos.flex]} numberOfLines={1}>
+                      {t.nome}
+                    </Text>
+                    <View style={[estilos.selo, comBase ? estilos.seloComBase : estilos.seloSemBase]}>
+                      <Text style={[estilos.seloTexto, comBase ? estilos.seloTextoComBase : estilos.seloTextoSemBase]}>{leitura.titulo}</Text>
+                    </View>
+                  </View>
+                  {leitura.frases.map((f) => (
+                    <Text key={f} style={textos.fraquissimo}>
+                      {f}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            </LinhaDaLista>
+          );
+        })}
+      </CartaoBranco>
+      <Text style={textos.fraco}>
+        {`Cada atendente contra ele mesmo, por dia trabalhado, até ${tendencias.ate ? `${tendencias.ate.slice(8, 10)}/${tendencias.ate.slice(5, 7)}` : 'ontem'}. Não depende do período escolhido acima.`}
+      </Text>
+    </>
+  );
+}
+
 const estilos = StyleSheet.create({
   flex: { flex: 1 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   meio: { flex: 1, gap: 4 },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pct: { width: 52, textAlign: 'right', color: cores.texto, fontSize: 13, fontWeight: '700' },
+  selo: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  seloComBase: { backgroundColor: cores.lavandaFundo },
+  seloSemBase: { backgroundColor: cores.superficie2 },
+  seloTexto: { fontSize: 11.5, fontWeight: '700' },
+  seloTextoComBase: { color: cores.destaque },
+  seloTextoSemBase: { color: cores.textoFraco },
 });

@@ -132,3 +132,16 @@ def test_nome_do_arquivo_e_o_nome_do_produto_sem_ambiguidade():
     assert nome_do_arquivo("Pão de Alho!", 2, usados) == "Pao_de_Alho.jpg"
     assert nome_do_arquivo("pão de alho", 3, usados) == "pao_de_alho-3.jpg"  # igual ao anterior, sem caixa: leva o id
     assert nome_do_arquivo("???", 4, usados) == "produto.jpg"
+
+
+def test_o_andamento_do_mes_sai_pronto_em_inteiro_de_0_a_100():
+    """Fase D: o "X% do mês" do Início era dia ÷ dias do mês arredondado no app."""
+    docs = {date(2026, 11, 1): _dia("100.00", 1)}
+    doc, _ = _comparar(docs, date(2026, 11, 21))
+    assert (doc["dias_do_mes"], doc["andamento_pct"]) == (30, 70)
+    doc, _ = _comparar(docs, date(2026, 11, 1))
+    assert doc["andamento_pct"] == 3  # 1/30 = 3,33%
+    doc, _ = _comparar({date(2028, 2, 1): _dia("1.00", 1)}, date(2028, 2, 29))
+    assert (doc["dias_do_mes"], doc["andamento_pct"]) == (29, 100)
+    doc, _ = _comparar({date(2026, 12, 1): _dia("1.00", 1)}, date(2026, 12, 16))
+    assert doc["andamento_pct"] == 52  # 16/31 = 51,6% sobe para 52

@@ -12,6 +12,7 @@ import type { FuncionarioDaEquipe } from './equipe';
 import { Firestore, doc, getDoc } from 'firebase/firestore';
 
 import type { ConsumoEmAberto } from './consumo';
+import type { PrevisaoDaLoja } from './previsao';
 
 export type SituacaoDoTurno = 'EXATO' | 'FALTA' | 'SOBRA' | 'NAO_CONFERIDO';
 
@@ -272,6 +273,9 @@ export type ComparativoDoMes = {
   /** `AAAA-MM` do mês corrente e até que dia ele vai. */
   mes: string;
   ateDia: number;
+  /** Quantos dias o mês tem e o "X% do mês" (0 a 100), prontos do PDV; `null` em documento antigo. */
+  diasDoMes: number | null;
+  andamentoPct: number | null;
   metricas: MetricaDoComparativo[];
 };
 
@@ -297,7 +301,14 @@ export function lerComparativo(dados: unknown): ComparativoDoMes | null {
       }),
     };
   });
-  return { geradoEm: texto(t.gerado_em), mes, ateDia: inteiro(t.ate_dia), metricas };
+  return {
+    geradoEm: texto(t.gerado_em),
+    mes,
+    ateDia: inteiro(t.ate_dia),
+    diasDoMes: typeof t.dias_do_mes === 'number' && Number.isFinite(t.dias_do_mes) ? t.dias_do_mes : null,
+    andamentoPct: typeof t.andamento_pct === 'number' ? barra(t.andamento_pct) : null,
+    metricas,
+  };
 }
 
 export async function lerComparativoDaLoja(
@@ -330,6 +341,8 @@ export type EstadoDasMetricas =
       tendencias: TendenciasDoPeriodo | null;
       /** O que cada funcionário deve do consumo (`null` enquanto o PDV não publicou). */
       consumo: ConsumoEmAberto | null;
+      /** A previsão e os campeões da aba Desempenho (`metricas/previsao`; `null` enquanto o PDV não publicou). */
+      previsao?: PrevisaoDaLoja | null;
       /** Funcionários com um pedido de quitação ainda esperando o PDV. */
       pedidosPendentes: number[];
     };
@@ -359,6 +372,8 @@ export type MetricasDoDia = {
   geradoEm: string | null;
   vendasFechadas: number;
   vendasCanceladas: number;
+  /** Dias distintos com venda fechada no período, contados pelo PDV; `null` em documento anterior à Fase D. */
+  diasComVenda: number | null;
   /** Vendas fechadas em mesa (balcão fora); 0 em documento anterior a 2026-11-01. */
   mesasAtendidas: number;
   faturamento: string;
@@ -426,6 +441,7 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     geradoEm: texto(t.gerado_em),
     vendasFechadas: inteiro(t.vendas_fechadas),
     vendasCanceladas: inteiro(t.vendas_canceladas),
+    diasComVenda: typeof t.dias_com_venda === 'number' && Number.isFinite(t.dias_com_venda) ? t.dias_com_venda : null,
     mesasAtendidas: inteiro(t.mesas_atendidas),
     faturamento,
     ticketMedio: texto(t.ticket_medio),

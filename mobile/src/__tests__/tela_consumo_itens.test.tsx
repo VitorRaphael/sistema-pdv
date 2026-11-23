@@ -10,8 +10,10 @@ import { ConsumoAba } from '../telas/ConsumoAba';
 
 const MES: ConsumoDoMes = {
   mes: '2026-11',
-  total: '24.00',
-  emAberto: '24.00',
+  total: '30.00',
+  emAberto: '30.00',
+  porFuncionario: null,
+  porDia: null,
   retiradas: [
     {
       id: 1,
@@ -45,7 +47,7 @@ const MES: ConsumoDoMes = {
 async function montar() {
   await render(
     <ConsumoAba
-      carregar={async () => ({ '2026-11': MES })}
+      carregar={async () => MES}
       emAberto={null}
       pedidosPendentes={[]}
       aoQuitar={null}

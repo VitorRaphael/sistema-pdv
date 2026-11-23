@@ -61,6 +61,7 @@ from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.consumo import (
     MESES_DE_HISTORICO,
     id_do_consumo_do_mes,
+    montar_consumo_da_semana,
     montar_consumo_do_mes,
     montar_consumo_em_aberto,
 )
@@ -71,6 +72,7 @@ from gestor_comercial.nuvem.comparativo import ID_DO_COMPARATIVO, MESES_COMPARAD
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
 from gestor_comercial.nuvem.horarios import montar_dias_da_semana, montar_horarios
 from gestor_comercial.nuvem.pessoas import montar_atendentes, montar_consumo, montar_operadores
+from gestor_comercial.nuvem.previsao import DIAS_DE_HISTORICO, montar_previsao
 from gestor_comercial.nuvem.tendencias import JANELA_MINIMA, dias_necessarios, montar_tendencias
 from gestor_comercial.nuvem.produtos import montar_categorias, montar_ranking
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
@@ -109,6 +111,7 @@ ZERO = Decimal("0")
 
 ID_DO_PAINEL = "painel"
 ID_DAS_TENDENCIAS = "tendencias"
+ID_DA_PREVISAO = "previsao"
 COLECAO_DO_CONSUMO = "consumo"
 ID_DO_CONSUMO = "em_aberto"
 
@@ -269,6 +272,9 @@ def montar_metricas_do_periodo(
         "gerado_em": gerado_em.isoformat(timespec="seconds"),
         "vendas_fechadas": n,
         "vendas_canceladas": len(canceladas),
+        # Dias distintos com venda FECHADA no período (dia só de cancelamento não conta): o
+        # "N dias com venda" da aba Produtos, que o app deixou de contar somando dias (Fase D).
+        "dias_com_venda": len({_quando(v["fechada_em"]).date() for v in fechadas}),  # type: ignore[union-attr]
         # Vendas fechadas em MESA (as de balcão ficam de fora): o "número de mesas" do dono.
         "mesas_atendidas": mesas,
         "faturamento": reais(faturamento),
@@ -441,6 +447,10 @@ class PublicadorDeMetricas:
         self._resumos_do_consumo_mensal: dict[str, str] = {}
         self._resumo_da_equipe: str | None = None
         self._resumo_das_fotos: str | None = None
+        self._resumo_da_previsao: str | None = None
+        # Os documentos de HOJE e ONTEM calculados neste ciclo (`agora` → dia → documento). Painel,
+        # comparativo e previsão pedem os mesmos dois dias: sem isto cada um voltava ao banco.
+        self._do_ciclo: tuple[datetime | None, dict[date, dict]] = (None, {})
         self._colecao_do_cardapio = f"restaurantes/{restaurante_id}/cardapio"
         self._colecao_do_consumo = f"restaurantes/{restaurante_id}/{COLECAO_DO_CONSUMO}"
         # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
@@ -483,6 +493,7 @@ class PublicadorDeMetricas:
             + self._publicar_consumo_mensal(agora)
             + self._publicar_equipe(agora)
             + self._publicar_fotos_do_cardapio(agora)
+            + self._publicar_previsao(agora)
         )
 
     def _publicar_periodos(self, agora: datetime) -> int:
@@ -543,10 +554,11 @@ class PublicadorDeMetricas:
         return 1
 
     def _publicar_consumo_mensal(self, agora: datetime) -> int:
-        """Todas as retiradas de consumo, mês a mês, com assinatura e situação.
+        """Todas as retiradas de consumo, mês a mês e semana a semana, com assinatura e situação.
 
-        Um documento por mês (`consumo/mes-AAAA-MM`), só dos últimos 13 meses, e só
-        sobe o que mudou: quitar uma retirada muda o resumo do mês dela.
+        Um documento por mês (`consumo/mes-AAAA-MM`) e um por semana ISO
+        (`consumo/semana-AAAA-Www`), só dos últimos 13 meses, e só sobe o que mudou:
+        quitar uma retirada muda o resumo do mês e da semana dela.
         """
         corte = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         for _ in range(MESES_DE_HISTORICO - 1):
@@ -597,10 +609,19 @@ class PublicadorDeMetricas:
             for c in consumos
         ]
         meses = sorted({(r["em"].year, r["em"].month) for r in retiradas}, reverse=True)
+        # A semana ISO de cada retirada (Fase D): as mesmas linhas, sem consulta nova. A semana
+        # que começa antes do corte dos 13 meses fica de fora: sairia com a parte de antes faltando.
+        segundas = sorted({semana_de(r["em"].date())[0] for r in retiradas}, reverse=True)
+        documentos = [
+            (id_do_consumo_do_mes(ano, mes), montar_consumo_do_mes(retiradas, ano, mes, agora))
+            for ano, mes in meses
+        ] + [
+            (id_da_semana(segunda), montar_consumo_da_semana(retiradas, segunda, agora))
+            for segunda in segundas
+            if segunda >= corte.date()
+        ]
         enviados = 0
-        for ano, mes in meses:
-            doc_id = id_do_consumo_do_mes(ano, mes)
-            documento = montar_consumo_do_mes(retiradas, ano, mes, agora)
+        for doc_id, documento in documentos:
             resumo = _resumo(documento)
             if self._resumos_do_consumo_mensal.get(doc_id) == resumo:
                 continue
@@ -691,6 +712,34 @@ class PublicadorDeMetricas:
             logger_do_app().info("Tendências não subiram: %s", erro)
             return 0
         self._tendencias_de = hoje
+        return 1
+
+    def _publicar_previsao(self, agora: datetime) -> int:
+        """A previsão e os campeões da aba Desempenho (`nuvem/previsao.py`), um documento só.
+
+        Lê os mesmos documentos de dia que o painel e o comparativo: os antigos vêm do cache de
+        `_cru` e hoje/ontem do próprio ciclo, então não acrescenta consulta ao banco
+        (`test_a_previsao_nao_acrescenta_consulta_ao_ciclo`). Sem nenhum dia passado com venda
+        não sobe um documento de zeros: o app já diz "ainda sem histórico".
+        """
+        hoje = agora.date()
+        docs: dict[date, dict | None] = {}
+        for i in range(DIAS_DE_HISTORICO + 1):
+            dia = hoje - timedelta(days=i)
+            doc = self._cru(dia, dia, TIPO, agora, usar_cache=True)
+            docs[dia] = None if _vazio(doc) else doc  # dia vazio nunca subiu: para o app, não existia
+        previsao = montar_previsao(docs, hoje, agora)
+        if previsao["modelo"]["dias_de_historico"] == 0 and self._resumo_da_previsao is None:
+            return 0
+        resumo = _resumo(previsao)
+        if resumo == self._resumo_da_previsao:
+            return 0
+        try:
+            self._cliente.enviar(self._colecao, ID_DA_PREVISAO, previsao)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("A previsão não subiu: %s", erro)
+            return 0
+        self._resumo_da_previsao = resumo
         return 1
 
     def _primeiras_vendas(self, ontem: date) -> dict[str, date]:
@@ -788,9 +837,17 @@ class PublicadorDeMetricas:
         antigo = tipo == TIPO and primeiro < agora.date() - timedelta(days=1)
         if usar_cache and antigo and primeiro in self._dias_crus:
             return self._dias_crus[primeiro]
+        # Hoje e ontem mudam, mas não DENTRO de um ciclo: calculados uma vez por `agora`.
+        recente = tipo == TIPO and not antigo
+        if recente and self._do_ciclo[0] != agora:
+            self._do_ciclo = (agora, {})
+        if recente and primeiro in self._do_ciclo[1]:
+            return self._do_ciclo[1][primeiro]
         documento = self._calcular_cru(primeiro, ultimo, tipo, agora)
         if tipo == TIPO and antigo:
             self._dias_crus[primeiro] = documento
+        elif recente:
+            self._do_ciclo[1][primeiro] = documento
         return documento
 
     def _calcular_cru(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:

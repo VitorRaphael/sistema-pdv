@@ -38,6 +38,7 @@ from gestor_comercial.nuvem.consultor import (
     _formatar,
     variacao_percentual,
 )
+from gestor_comercial.nuvem.produtos import _barra
 
 ID_DO_COMPARATIVO = "comparativo"
 MESES_COMPARADOS = 4  # o corrente e os 3 anteriores
@@ -90,6 +91,7 @@ def montar_comparativo(docs: dict[date, dict], hoje: date, gerado_em: datetime) 
     atual = somas[corrente]
 
     projecao, ritmo = _projecao(docs, corrente, hoje)
+    dias_do_mes = calendar.monthrange(corrente.year, corrente.month)[1]
 
     def linha(m: date, antes: Decimal | None, depois: Decimal | None) -> dict:
         pct = variacao_percentual(depois, antes)
@@ -123,5 +125,9 @@ def montar_comparativo(docs: dict[date, dict], hoje: date, gerado_em: datetime) 
         "gerado_em": gerado_em.isoformat(timespec="seconds"),
         "mes": f"{corrente.year}-{corrente.month:02d}",
         "ate_dia": hoje.day,
+        # O "X% do mês" do Início (Fase D): o app não divide o dia pelo tamanho do mês.
+        # Inteiro de 0 a 100, arredondado como a barra dos produtos (`produtos._barra`).
+        "dias_do_mes": dias_do_mes,
+        "andamento_pct": _barra(Decimal(hoje.day), Decimal(dias_do_mes)),
         "metricas": metricas,
     }

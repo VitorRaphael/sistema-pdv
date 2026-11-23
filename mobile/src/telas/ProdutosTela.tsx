@@ -1,44 +1,53 @@
 /**
- * A aba Produtos (2026-11-01): o ranking do período escolhido, do mais vendido
- * ao menos vendido. Cada linha traz o nome, a quantidade, uma barra e a fatia
- * (%) que o item representa nas vendas do período.
+ * A aba Produtos: o ranking do período escolhido, do mais vendido ao menos vendido. Cada linha
+ * traz o nome, a quantidade, uma barra e a fatia (%) que o item representa nas vendas do período.
  *
- * O período é um dia, um intervalo de dias ou o mês inteiro, e dá para navegar
- * pelos meses passados. A fatia se recalcula conforme o período — ela vem da
- * soma dos documentos dos dias (`dono/periodos.ts`), em centavos inteiros.
+ * O período é um Dia, uma Semana (segunda a domingo) ou um Mês, navegando para trás. Desde a
+ * Fase D (2026-11-22) cada escolha lê UM documento do PDV (`dia-…`, `semana-…`, `mes-…`) e a
+ * posição, a barra e a fatia vêm prontas dele (`pos_quantidade`, `barra_quantidade`,
+ * `participacao_pct`, em `Decimal`): o app não soma dias nem divide dinheiro.
  *
  * A leitura de classes (estrela, rever…), as categorias e o ranking por lucro
- * foram para a aba Desempenho, que é onde o dono decide o que fazer com cada item.
+ * ficam na aba Desempenho, que é onde o dono decide o que fazer com cada item.
  */
 
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { formatarReais } from '../dono/metricas';
-import { Selecao, diasAteHoje, diasDaSelecao, mesDeHoje, somarDias } from '../dono/periodos';
-import { mostrarPorcentagem } from '../dono/produtos';
+import { Selecao, diasAteHoje, idDoDocumento, mesDeHoje } from '../dono/periodos';
+import { mostrarPorcentagem, ordenarPor } from '../dono/produtos';
 import { cores } from '../dono/tema';
 import { EscolhaDePeriodo } from './EscolhaDePeriodo';
-import { AvatarDeProduto, Barra, Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, TituloDaTela, Vazio, textos } from './PecasDoDono';
+import { AvatarDeProduto, Barra, Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, SemDadosNoPeriodo, TituloDaTela, Vazio, textos } from './PecasDoDono';
 import { CarregarDias, useDiasDoMes } from './useDiasDoMes';
+import { CarregarMetrica, useMetricaDoPeriodo } from './useMetricaDoPeriodo';
 
 const TAMANHO_DA_LISTA = 15;
 
-export function ProdutosTela({ carregarDias, hoje }: { carregarDias: CarregarDias | null; hoje: Date }) {
+type Props = {
+  /** Os documentos `dia-*` do mês: só acendem o ponto dos dias com venda na fita do modo Dia. */
+  carregarDias: CarregarDias | null;
+  /** Um documento de `metricas` pelo id (`dia-…`, `semana-…`, `mes-…`). */
+  carregarMetrica: CarregarMetrica | null;
+  hoje: Date;
+};
+
+export function ProdutosTela({ carregarDias, carregarMetrica, hoje }: Props) {
   const [mes, setMes] = useState(() => mesDeHoje(hoje));
   const [selecao, setSelecao] = useState<Selecao>({ tipo: 'mes' });
   const [verTodos, setVerTodos] = useState(false);
-  const doMes = useDiasDoMes(carregarDias, mes, hoje);
+  const doMes = useDiasDoMes(selecao.tipo === 'dia' ? carregarDias : null, mes, hoje);
+  const periodo = useMetricaDoPeriodo(carregarMetrica, idDoDocumento(selecao, mes));
 
   const mudarMes = (novo: string) => {
     setMes(novo);
     setVerTodos(false);
-    // Dia e intervalo pertencem ao mês antigo: volta para o último dia do novo.
+    // O dia pertence ao mês antigo: volta para o último dia do novo.
     setSelecao((s) => {
-      if (s.tipo === 'mes') return s;
+      if (s.tipo !== 'dia') return s;
       const dias = diasAteHoje(novo, hoje);
-      const ultimo = dias[dias.length - 1] ?? `${novo}-01`;
-      return s.tipo === 'dia' ? { tipo: 'dia', dia: ultimo } : { tipo: 'intervalo', de: `${novo}-01`, ate: ultimo };
+      return { tipo: 'dia', dia: dias[dias.length - 1] ?? `${novo}-01` };
     });
   };
 
@@ -46,19 +55,16 @@ export function ProdutosTela({ carregarDias, hoje }: { carregarDias: CarregarDia
     () => new Set(doMes.nome === 'pronto' ? Object.entries(doMes.docs).filter(([, v]) => v !== null).map(([k]) => k) : []),
     [doMes],
   );
-  const somado = useMemo(() => {
-    if (doMes.nome !== 'pronto') return null;
-    return somarDias(diasDaSelecao(selecao, mes, hoje).map((d) => doMes.docs[d]));
-  }, [doMes, selecao, mes, hoje]);
-
-  const produtos = somado?.produtos ?? [];
+  const doc = periodo.nome === 'pronto' ? periodo.doc : null;
+  // Ordena pela POSIÇÃO inteira que o PDV mandou (`pos_quantidade`), nunca por dinheiro.
+  const produtos = doc ? ordenarPor(doc.produtos, 'quantidade') : [];
   const lista = verTodos ? produtos : produtos.slice(0, TAMANHO_DA_LISTA);
 
   return (
     <ScrollView contentContainerStyle={estilos.rolagem}>
       <TituloDaTela titulo="Produtos" apoio="O que mais vende, do primeiro ao último" />
       <EscolhaDePeriodo
-        modos={['dia', 'intervalo', 'mes']}
+        modos={['dia', 'semana', 'mes']}
         mes={mes}
         aoMudarMes={mudarMes}
         selecao={selecao}
@@ -69,9 +75,10 @@ export function ProdutosTela({ carregarDias, hoje }: { carregarDias: CarregarDia
         hoje={hoje}
         diasComDados={comDados}
       />
-      {doMes.nome === 'carregando' ? <Carregando /> : null}
-      {doMes.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler os produtos" mensagem={doMes.mensagem} /> : null}
-      {doMes.nome === 'pronto' && produtos.length === 0 ? (
+      {periodo.nome === 'carregando' ? <Carregando /> : null}
+      {periodo.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler os produtos" mensagem={periodo.mensagem} /> : null}
+      {periodo.nome === 'pronto' && doc === null ? <SemDadosNoPeriodo /> : null}
+      {doc !== null && produtos.length === 0 ? (
         <Vazio titulo="Nenhum produto vendido" texto="Não há itens vendidos no período escolhido." />
       ) : null}
       {lista.length > 0 ? (
@@ -90,7 +97,7 @@ export function ProdutosTela({ carregarDias, hoje }: { carregarDias: CarregarDia
                   </View>
                   <View style={estilos.barraLinha}>
                     <View style={estilos.flex}>
-                      <Barra largura={p.barra} altura={6} />
+                      <Barra largura={p.barraQuantidade} altura={6} />
                     </View>
                     <Text style={estilos.pct}>{mostrarPorcentagem(p.participacaoPct)}</Text>
                   </View>
@@ -106,9 +113,9 @@ export function ProdutosTela({ carregarDias, hoje }: { carregarDias: CarregarDia
           ) : null}
         </CartaoBranco>
       ) : null}
-      {somado && produtos.length > 0 ? (
+      {doc !== null && produtos.length > 0 ? (
         <Text style={textos.fraco}>
-          {`${somado.diasComVenda} ${somado.diasComVenda === 1 ? 'dia' : 'dias'} com venda · a % é a fatia de cada item no faturamento dos itens do período.`}
+          {`${doc.diasComVenda !== null ? `${doc.diasComVenda} ${doc.diasComVenda === 1 ? 'dia' : 'dias'} com venda · ` : ''}a % é a fatia de cada item no faturamento dos itens do período.`}
         </Text>
       ) : null}
     </ScrollView>

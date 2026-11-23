@@ -20,12 +20,51 @@ do Núcleo, envia ao Firebase Firestore:
   dia, sobrescrito a cada ciclo em que o dia muda. Existe porque o app do dono
   **não soma dinheiro**: ele só exibe o que já veio pronto. Não passa pela fila
   (a fila guarda retrato imutável; métrica de hoje muda a cada venda).
-  Também sobem `metricas/semana-AAAA-Www` e `metricas/mes-AAAA-MM`, com os
-  mesmos campos mais `inicio`/`fim`, refeitos só quando um dia dentro deles muda.
+  Também sobem `metricas/semana-AAAA-Www` (semana ISO, segunda a domingo) e
+  `metricas/mes-AAAA-MM`, com os mesmos campos mais `inicio`/`fim`, refeitos só
+  quando um dia dentro deles muda. Desde a Fase D (2026-11-22) são **a única
+  fonte** das visões Semana e Mês do app do dono: o app não soma documentos de
+  dia. Por isso todo documento de período (dia, semana, mês) leva também
+  `dias_com_venda` — quantos dias distintos tiveram venda FECHADA (dia só de
+  cancelamento não conta); documento anterior a isso não tem o campo, e o app
+  omite a contagem em vez de inventá-la.
   Todos levam `caixa` (turnos, conferidos, com diferença, `faltas` e `sobras` —
   separadas e positivas, para uma não anular a outra); o documento do DIA leva
   também `turnos`, cada um com esperado, contado, diferença e a `situacao`
   (EXATO, FALTA, SOBRA ou NAO_CONFERIDO) vindos do `CaixaService.resumo`.
+
+- `restaurantes/{id}/metricas/comparativo` — o mês até hoje contra os 3 anteriores
+  no mesmo recorte de dias (`nuvem/comparativo.py`): `mes`, `ate_dia` e as
+  métricas com `%` e situação prontos. Desde a Fase D leva também `dias_do_mes`
+  e `andamento_pct` (inteiro de 0 a 100: `ate_dia` ÷ `dias_do_mes`, arredondado
+  como a barra dos produtos), o "X% do mês" do Início; documento antigo sem o
+  campo faz o app omitir a porcentagem.
+- `restaurantes/{id}/metricas/previsao` — tudo o que a aba Desempenho mostra,
+  calculado no PDV desde a Fase D (`nuvem/previsao.py`, tradução fiel do antigo
+  `mobile/src/dono/previsao.ts`, em `Decimal`). Campos: `tipo` (`PREVISAO`),
+  `gerado_em`, `hoje`; `modelo` (`dias_de_historico`, `feriados_vistos`,
+  `fator_de_feriado` em texto `"1.20"`, `semanas_de_historico`);
+  `proximos_dias` (7 linhas: `dia`, `dia_da_semana`, `feriado`, `fechado`,
+  `previsto`/`minimo`/`maximo` em texto ou `null`, `barra` 0 a 100 relativa ao
+  maior previsto); `mes` (`mes`, `realizado`, `previsto`, `minimo`, `maximo`,
+  `dias_restantes`); `ranking_da_semana` (`dia`, `media`, `amostras`, `barra`);
+  `melhores_dias_pct` (a fatia dos dois melhores dias na soma das médias, ou
+  `null`); `ultimos_30_dias` (`faturamento`, `lucro`, `margem_pct`,
+  `mais_vendido` `{produto, quantidade, participacao_pct}`, `mais_lucro`
+  `{produto, lucro}`, `algum_sem_custo`). Recalculado a cada ciclo a partir dos
+  mesmos documentos de dia que o painel e o comparativo já usam (cache dos dias
+  antigos; hoje e ontem uma vez por ciclo), sem consulta nova ao banco; só sobe
+  quando muda. Sem nenhum dia passado com venda não sobe (o app diz "ainda sem
+  histórico").
+- `restaurantes/{id}/consumo` — o consumo de funcionário (`nuvem/consumo.py`):
+  `em_aberto` (quem deve quanto agora), `mes-AAAA-MM` (todas as retiradas do
+  mês, com assinatura, itens e a situação ABERTO/PARCIAL/PAGO) e, desde a Fase D,
+  `semana-AAAA-Www` (o mesmo documento para a semana ISO, com `inicio`/`fim`).
+  Mês e semana levam `total` e `em_aberto` do período, `por_funcionario` (um por
+  pessoa, do maior consumo para o menor, com `total`, `em_aberto`, `retiradas` e
+  `pos`) e `por_dia` (`AAAA-MM-DD` → `total`, `em_aberto` e `funcionarios`, na
+  mesma forma). É o que deixa a aba Consumo do app mostrar Dia, Semana e Mês sem
+  somar centavo nenhum. Só os últimos 13 meses; só sobe o documento que mudou.
 
 Autenticação centralizada do dono pelo Firebase Auth.
 

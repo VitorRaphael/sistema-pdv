@@ -1,7 +1,7 @@
 /**
  * A aba Funcionários (2026-11-01), com três abas internas: Consumo, Funcionários e
- * Atendentes. Todas seguem o mesmo padrão: período escolhido (dia, intervalo ou mês,
- * com os meses passados) e uma caixa central com o que importa.
+ * Atendentes. Todas seguem o mesmo padrão: período escolhido (Dia, Semana ou Mês,
+ * navegando para trás) e uma caixa central com o que importa, lida pronta do PDV.
  */
 
 import { useState } from 'react';
@@ -15,6 +15,7 @@ import { EquipeAba } from './EquipeAba';
 import { Segmentado, TituloDaTela } from './PecasDoDono';
 import { CanalDaQuitacao, QuitarTela } from './QuitarTela';
 import type { CarregarDias } from './useDiasDoMes';
+import type { CarregarMetrica } from './useMetricaDoPeriodo';
 
 type Aba = 'consumo' | 'funcionarios' | 'atendentes';
 const ABAS: readonly { id: Aba; rotulo: string }[] = [
@@ -26,6 +27,7 @@ const ABAS: readonly { id: Aba; rotulo: string }[] = [
 type Props = {
   metricas: EstadoDasMetricas;
   carregarDias: CarregarDias | null;
+  carregarMetrica?: CarregarMetrica | null;
   carregarConsumo: CarregarConsumo | null;
   uid: string;
   email: string;
@@ -35,7 +37,7 @@ type Props = {
   abaInicial?: Aba;
 };
 
-export function FuncionariosTela({ metricas, carregarDias, carregarConsumo, uid, email, canal, aoAtualizar, hoje, abaInicial = 'consumo' }: Props) {
+export function FuncionariosTela({ metricas, carregarDias, carregarMetrica = null, carregarConsumo, uid, email, canal, aoAtualizar, hoje, abaInicial = 'consumo' }: Props) {
   const [aba, setAba] = useState<Aba>(abaInicial);
   const [quitando, setQuitando] = useState<FuncionarioEmAberto | null>(null);
   const [versao, setVersao] = useState(0);
@@ -76,7 +78,15 @@ export function FuncionariosTela({ metricas, carregarDias, carregarConsumo, uid,
       {aba === 'funcionarios' ? (
         <EquipeAba equipe={pronto?.equipe ?? null} uid={uid} email={email} canal={canal} aoAtualizar={aoAtualizar} />
       ) : null}
-      {aba === 'atendentes' ? <AtendentesAba carregarDias={carregarDias} hoje={hoje} versao={versao} /> : null}
+      {aba === 'atendentes' ? (
+        <AtendentesAba
+          carregarDias={carregarDias}
+          carregarMetrica={carregarMetrica}
+          tendencias={pronto?.tendencias ?? null}
+          hoje={hoje}
+          versao={versao}
+        />
+      ) : null}
     </ScrollView>
   );
 }
