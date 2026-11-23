@@ -21,7 +21,7 @@ Mostrar, de relance, **quanto a loja já vendeu no mês**, **como está o avanç
 ### O que aparece
 - O título com o mês atual (por exemplo, **Vendas (Novembro)**) e o valor grande em destaque (a partir de dez mil, abreviado como **R$ 30,1 mil**). A abreviação só corta os dígitos, sem arredondar: R$ 30.199,99 aparece como **R$ 30,1 mil**, nunca como R$ 30,2 mil, porque o app não faz conta com dinheiro.
 - A linha de acompanhamento: quanto já foi alcançado frente à **projeção do mês** calculada pelo PDV e a porcentagem de avanço do mês (por exemplo: *"R$ 30,1 mil alcançados de R$ 43,0 mil projetados (70% do mês)"*).
-- Uma **barra de progresso laranja** acompanhando o andamento do mês.
+- Uma **barra de progresso laranja** acompanhando o andamento do mês. A porcentagem do mês (dia de hoje sobre os dias do mês: dia 21 de 30 dá 70%) também vem pronta do PDV, arredondada como as barras dos produtos.
 - Três pílulas lado a lado com os 3 meses anteriores (**Out**, **Set**, **Ago**) e a porcentagem de variação: **seta verde ▲** quando está acima, **seta vermelha ▼** quando está abaixo. Sem faixa de tolerância: qualquer diferença ganha cor.
 
 ### Como é calculado (com um exemplo)
@@ -40,6 +40,7 @@ Os dias em que a loja fecha (segunda-feira) entram igualmente na conta dos dois 
 ### Regras e casos especiais
 - **Mês sem venda naquele recorte**: aparece "—" no lugar da porcentagem.
 - **Sem venda no mês ainda**: aparece apenas o andamento dos dias ("Dia X de Y"), sem inventar valor nem meta.
+- **PDV ainda sem a versão nova**: sem a porcentagem do mês no documento, aparece só "Dia X de Y", sem "% do mês".
 - **Diferença exatamente zero**: o texto fica cinza neutro.
 - **Variações dos 4 cartões de Análise**: em **Pedidos**, o selo mostra a diferença direta de pedidos (ex.: `+4 vs. último dom`); nos cartões em dinheiro (**Faturamento**, **Lucro estimado**, **Ticket Médio**), a porcentagem de variação vem pronta do PDV (enquanto o período ainda está em andamento, aparece o valor do período anterior sem afirmar queda).
 
