@@ -203,9 +203,17 @@ comandos; aqui só se diz quando fazer.
    obrigatório: o esquema `gestorcomercial://` (`scheme` em `mobile/app.json`) é
    nativo e o APK antigo (`411c3980-1e62-417d-8d7e-96bbd1a86141`) não o tem; o QR
    novo não abre nele.
+   Instale também no **celular do dono**: o app do dono é o mesmo aplicativo, e
+   desde a Fase D ele só lê o que o PDV publica pronto (Dia, Semana e Mês, previsão
+   e tendências); o APK antigo ainda faria as contas por conta própria.
 8. **Parear de novo pelo QR** (Configurações → Atendimento pelo Celular), em cada
    aparelho.
 9. **Cada garçom escolhe o próprio nome** na tela "Quem está atendendo".
+10. **Avisar o dono que o histórico chega aos poucos.** O `.exe` novo reenvia os
+    dias para a nuvem, 10 por ciclo (cerca de 2 minutos). Com um ano de histórico,
+    as semanas e os meses antigos levam por volta de **1 hora** para aparecer no
+    app do dono; até lá a tela diz "Sem dados neste período" (nunca zero). O dia
+    de hoje aparece no primeiro ciclo.
 
 ### O que mudou desde o último APK e o último `.exe`
 
