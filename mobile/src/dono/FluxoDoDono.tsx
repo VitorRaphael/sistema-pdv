@@ -44,6 +44,7 @@ import { configuracaoDoApp } from './configuracao';
 import { Ligacao, ligar } from './firebase';
 import { ResumoDoEspelho, resumoDoEspelho, vinculoDoDono, mensagemDoErroDaNuvem } from './nuvem';
 import { funcionariosComPedidoPendente, lerConsumoDaLoja } from './consumo';
+import { lerPrevisaoDaLoja } from './previsao';
 import { acompanharPedido, enviarPedido } from './quitacao';
 import { esquecer, tamanhoCadastrado } from './senha';
 import { DonoLogado, entrar, observarSessao, sair } from './sessao';
@@ -108,7 +109,7 @@ function FluxoSemTema({ aoVoltar }: Props) {
       try {
         const dias = ultimosDias(new Date(), 7);
         const hoje = new Date();
-        const [lidas, semana, mes, painel, comparativo, equipe, tendencias, consumo, pedidosPendentes] = await Promise.all([
+        const [lidas, semana, mes, painel, comparativo, equipe, tendencias, consumo, pedidosPendentes, previsao] = await Promise.all([
           metricasDosDias(banco, vinculo.restauranteId, dias),
           metricasPorId(banco, vinculo.restauranteId, idDaSemana(hoje)),
           metricasPorId(banco, vinculo.restauranteId, idDoMes(hoje)),
@@ -120,6 +121,8 @@ function FluxoSemTema({ aoVoltar }: Props) {
           // publicada, as métricas e as demais abas continuam carregando.
           lerConsumoDaLoja(banco, vinculo.restauranteId).catch(() => null),
           funcionariosComPedidoPendente(banco, vinculo.restauranteId).catch(() => [] as number[]),
+          // A previsão do Desempenho (calculada no PDV) também falha sozinha: a aba diz "sem histórico".
+          lerPrevisaoDaLoja(banco, vinculo.restauranteId).catch(() => null),
         ]);
         setMetricas({
           nome: 'pronto',
@@ -132,6 +135,7 @@ function FluxoSemTema({ aoVoltar }: Props) {
           tendencias,
           consumo,
           pedidosPendentes,
+          previsao,
         });
       } catch (erro) {
         setMetricas({ nome: 'erro', mensagem: mensagemDoErroDaNuvem(erro) });

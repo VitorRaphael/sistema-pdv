@@ -141,8 +141,7 @@ export function DonoCasca({
             {aberta.tela === 'desempenho' ? (
               <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
                 <DesempenhoTela
-                  carregarDias={carregarDias}
-                  hoje={hoje}
+                  metricas={metricas}
                   aoAbrirHorarios={() => abrir('horarios', { tela: 'desempenho', rotulo: 'Desempenho' })}
                 />
               </ComVoltar>

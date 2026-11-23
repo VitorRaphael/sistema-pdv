@@ -12,6 +12,7 @@ import type { FuncionarioDaEquipe } from './equipe';
 import { Firestore, doc, getDoc } from 'firebase/firestore';
 
 import type { ConsumoEmAberto } from './consumo';
+import type { PrevisaoDaLoja } from './previsao';
 
 export type SituacaoDoTurno = 'EXATO' | 'FALTA' | 'SOBRA' | 'NAO_CONFERIDO';
 
@@ -330,6 +331,8 @@ export type EstadoDasMetricas =
       tendencias: TendenciasDoPeriodo | null;
       /** O que cada funcionário deve do consumo (`null` enquanto o PDV não publicou). */
       consumo: ConsumoEmAberto | null;
+      /** A previsão e os campeões da aba Desempenho (`metricas/previsao`; `null` enquanto o PDV não publicou). */
+      previsao?: PrevisaoDaLoja | null;
       /** Funcionários com um pedido de quitação ainda esperando o PDV. */
       pedidosPendentes: number[];
     };

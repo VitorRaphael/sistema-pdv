@@ -11,6 +11,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ConsumoEmAberto } from '../dono/consumo';
 import { EstadoDasMetricas, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
+import { lerPrevisao } from '../dono/previsao';
 import { ABAS_DA_BARRA, FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import { cores } from '../dono/tema';
 import { DonoCasca, EstadoDoInicio } from '../telas/DonoCasca';
@@ -138,6 +139,24 @@ const CONSUMO: ConsumoEmAberto = {
   funcionarios: [{ funcionarioId: 7, nome: 'Zé da Chapa', ativo: true, saldo: '55.00', retiradas: [], retiradasOmitidas: 0 }],
 };
 
+// A aba Desempenho lê `metricas/previsao`, calculada no PDV.
+const PREVISAO = lerPrevisao({
+  modelo: { dias_de_historico: 30, feriados_vistos: 0, fator_de_feriado: '1.20' },
+  proximos_dias: [
+    { dia: '2026-11-02', dia_da_semana: 'segunda', feriado: 'Finados', fechado: false, previsto: '480.00', minimo: '400.00', maximo: '560.00', barra: 100 },
+  ],
+  mes: { mes: '2026-11', realizado: '994.00', previsto: '12000.00', minimo: '11000.00', maximo: '13000.00', dias_restantes: 29 },
+  ranking_da_semana: [{ dia: 'sábado', media: '400.00', amostras: 4, barra: 100 }],
+  melhores_dias_pct: null,
+  ultimos_30_dias: {
+    faturamento: '12000.00', lucro: '5000.00', margem_pct: '41.7',
+    mais_vendido: { produto: 'X-Bacon', quantidade: 42, participacao_pct: '75.1' },
+    mais_lucro: { produto: 'X-Bacon', lucro: '504.00' },
+    algum_sem_custo: false,
+  },
+});
+
+
 function metricas(extra: Partial<Extract<EstadoDasMetricas, { nome: 'pronto' }>> = {}): EstadoDasMetricas {
   return {
     nome: 'pronto',
@@ -152,6 +171,7 @@ function metricas(extra: Partial<Extract<EstadoDasMetricas, { nome: 'pronto' }>>
     tendencias: null,
     consumo: CONSUMO,
     pedidosPendentes: [],
+    previsao: PREVISAO,
     ...extra,
   };
 }
