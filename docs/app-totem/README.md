@@ -2,7 +2,7 @@
 
 > Parte do [[Projeto Turing]]. É o terceiro cliente do Núcleo, ao lado do
 > [[docs/mobile/contrato-da-api|app do atendente]] e do [[docs/app-dono/README|app do dono]].
-> Estado: **Modo A implementado, validado em ensaio físico e unificado no tema claro Scooby Lanches (bege/laranja/roxo + logo oficial + teclado virtual próprio em todas as entradas de texto, 2026-11-22), publicado no APK de release EAS (`411c3980-1e62-417d-8d7e-96bbd1a86141`); Modos B (Pix) e C (maquininha) ficam para fases futuras.**
+> Estado: **Modo A implementado, validado em ensaio físico e unificado no tema claro Scooby Lanches (bege/laranja/roxo + logo oficial + teclado virtual próprio em todas as entradas de texto, 2026-11-22), publicado no APK de release EAS v1.1.0 (`46f982b7-28c1-40f0-944b-d6f7dcdc821f`), já com o painel "Totem · N aguardando" no app do atendente e o pedido do totem cobrado sem pré-conta; Modos B (Pix) e C (maquininha) ficam para fases futuras.**
 > A origem e as restrições estão em [[docs/ideia-maquininha/auditoria-2026-11-18]]; o diário de implementação está em [[docs/V2]] (§"Fase 5, o totem implementado").
 
 ## O que é

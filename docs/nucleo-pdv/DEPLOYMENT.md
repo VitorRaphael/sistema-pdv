@@ -199,9 +199,10 @@ comandos; aqui só se diz quando fazer.
 6. **Publicar as regras do Firestore.** Console Firebase → Firestore Database →
    Regras → apagar o conteúdo, colar o arquivo **inteiro** `docs/nuvem/firestore.rules`
    → Publicar. (Detalhes em `docs/nuvem/configurar-firebase.md`.)
-7. **Instalar o APK novo** no celular do garçom e no tablet do totem. É
+7. **Instalar o APK novo (1.1.0, EAS Build `46f982b7-28c1-40f0-944b-d6f7dcdc821f`;
+   baixar em https://expo.dev/accounts/vitor0703/projects/projeto-turing-atendente/builds/46f982b7-28c1-40f0-944b-d6f7dcdc821f)** no celular do garçom e no tablet do totem. É
    obrigatório: o esquema `gestorcomercial://` (`scheme` em `mobile/app.json`) é
-   nativo e o APK antigo (`411c3980-1e62-417d-8d7e-96bbd1a86141`) não o tem; o QR
+   nativo e o APK antigo (`411c3980-…`) não o tem; o QR
    novo não abre nele.
    Instale também no **celular do dono**: o app do dono é o mesmo aplicativo, e
    desde a Fase D ele só lê o que o PDV publica pronto (Dia, Semana e Mês, previsão
