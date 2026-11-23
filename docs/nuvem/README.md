@@ -33,6 +33,12 @@ do Núcleo, envia ao Firebase Firestore:
   também `turnos`, cada um com esperado, contado, diferença e a `situacao`
   (EXATO, FALTA, SOBRA ou NAO_CONFERIDO) vindos do `CaixaService.resumo`.
 
+- `restaurantes/{id}/metricas/comparativo` — o mês até hoje contra os 3 anteriores
+  no mesmo recorte de dias (`nuvem/comparativo.py`): `mes`, `ate_dia` e as
+  métricas com `%` e situação prontos. Desde a Fase D leva também `dias_do_mes`
+  e `andamento_pct` (inteiro de 0 a 100: `ate_dia` ÷ `dias_do_mes`, arredondado
+  como a barra dos produtos), o "X% do mês" do Início; documento antigo sem o
+  campo faz o app omitir a porcentagem.
 - `restaurantes/{id}/consumo` — o consumo de funcionário (`nuvem/consumo.py`):
   `em_aberto` (quem deve quanto agora), `mes-AAAA-MM` (todas as retiradas do
   mês, com assinatura, itens e a situação ABERTO/PARCIAL/PAGO) e, desde a Fase D,
