@@ -140,3 +140,32 @@ def test_sem_senha_padrao_nao_abre_dialogo_no_login(
 
     assert abriu == []
     assert janela._pilha_raiz.currentIndex() == 1
+
+
+def test_no_pvd_teste_a_senha_de_fabrica_nao_abre_dialogo_no_login(
+    qapp, auth, comandas, cardapio, caixas_service, pagamentos, impressao, funcionarios, gerente,
+    monkeypatch,
+):
+    """Pedido do Vitor (2026-11-23): no PVD teste as senhas de fábrica valem, e o
+    login segue direto para o PDV em vez de obrigar a troca."""
+    from gestor_comercial.services import loja_config_service as modulo
+
+    monkeypatch.setattr(modulo, "pasta_de_teste", lambda: True)
+    assert auth.loja_config.tem_senha_padrao() is True
+
+    janela = MainWindow(
+        auth, comandas, cardapio, caixas_service, pagamentos, impressao, funcionarios
+    )
+    abriu = []
+
+    def checar() -> None:
+        for dialogo in janela.findChildren(TrocaSenhaPadraoDialog):
+            abriu.append(dialogo)
+            dialogo.done(0)  # sem isto, o vermelho travaria a suíte no exec()
+
+    QTimer.singleShot(0, checar)
+    janela._login_view.autenticado.emit(gerente)
+    qapp.processEvents()
+
+    assert abriu == []
+    assert janela._pilha_raiz.currentIndex() == 1

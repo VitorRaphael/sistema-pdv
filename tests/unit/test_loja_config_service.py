@@ -147,3 +147,48 @@ def test_recusa_nova_senha_igual_a_padrao_em_qualquer_nivel(loja_config):
 
     with pytest.raises(RegraDeNegocioError, match="padrão"):
         loja_config.alterar_senha_master("12345678901", SENHA_MASTER_PADRAO)
+
+
+# ---------------------------------------------------------------------------
+# PVD teste: as senhas de fábrica valem (pedido do Vitor, 2026-11-23)
+# ---------------------------------------------------------------------------
+
+
+def _no_pvd_teste(monkeypatch, sim: bool = True) -> None:
+    from gestor_comercial.services import loja_config_service as modulo
+
+    monkeypatch.setattr(modulo, "pasta_de_teste", lambda: sim)
+
+
+def test_no_pvd_teste_as_senhas_podem_voltar_para_as_de_fabrica(loja_config, monkeypatch):
+    """No PVD teste (pasta de dados terminada em `_teste`) as senhas de fábrica
+    servem para demonstrar e testar: trocar e voltar para elas tem que funcionar."""
+    _no_pvd_teste(monkeypatch)
+    loja_config.definir_ou_alterar_cpf_dono(None, "12345678901")
+    loja_config.alterar_senha_master("12345678901", "11112222")
+    loja_config.alterar_senha_master("12345678901", SENHA_MASTER_PADRAO)
+    loja_config.alterar_senha_operacional(SENHA_MASTER_PADRAO, "33334444")
+    loja_config.alterar_senha_operacional(SENHA_MASTER_PADRAO, SENHA_OPERACIONAL_PADRAO)
+    loja_config.alterar_senha_login(SENHA_OPERACIONAL_PADRAO, "55556666")
+    loja_config.alterar_senha_login(SENHA_OPERACIONAL_PADRAO, SENHA_LOGIN_PADRAO)
+
+    assert loja_config.senha_master_confere(SENHA_MASTER_PADRAO)
+    assert loja_config.senha_operacional_confere(SENHA_OPERACIONAL_PADRAO)
+    assert loja_config.senha_login_confere(SENHA_LOGIN_PADRAO)
+
+
+def test_no_pvd_teste_a_senha_de_fabrica_nao_obriga_troca_no_login(loja_config, monkeypatch):
+    """Sem isto, voltar para a de fábrica no PVD teste prenderia todo login no
+    diálogo obrigatório de troca (que é como a loja detecta "nunca trocou")."""
+    _no_pvd_teste(monkeypatch)
+
+    assert loja_config.tem_senha_padrao() is True
+    assert loja_config.exige_troca_de_senha_de_fabrica() is False
+
+
+def test_na_loja_a_senha_de_fabrica_continua_recusada_e_obrigatoria(loja_config, monkeypatch):
+    _no_pvd_teste(monkeypatch, sim=False)
+
+    assert loja_config.exige_troca_de_senha_de_fabrica() is True
+    with pytest.raises(RegraDeNegocioError, match="padrão de fábrica"):
+        loja_config.alterar_senha_login(SENHA_OPERACIONAL_PADRAO, SENHA_LOGIN_PADRAO)

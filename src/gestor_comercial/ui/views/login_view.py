@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gestor_comercial.core.caminhos import pasta_de_dados
+from gestor_comercial.core.caminhos import pasta_de_dados, pasta_de_teste
 from gestor_comercial.core.resilience import nao_deixa_escapar
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.services.auth_service import AuthService, PIN_MAX_DIGITOS
@@ -75,7 +75,7 @@ def texto_do_selo(pasta: Path | None = None) -> str:
     desenvolvimento nunca terminam assim, então lá o selo segue sem a marca.
     """
     pasta = pasta if pasta is not None else pasta_de_dados()
-    return SELO_DA_MARCA + (MARCA_DE_TESTE if pasta.name.endswith("_teste") else "")
+    return SELO_DA_MARCA + (MARCA_DE_TESTE if pasta_de_teste(pasta) else "")
 
 
 def _interpolar_cor(a: QColor, b: QColor, fator: float) -> QColor:

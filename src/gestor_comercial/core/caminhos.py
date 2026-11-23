@@ -106,6 +106,19 @@ def pasta_de_dados() -> Path:
     return Path.home() / NOME_DA_PASTA_DE_DESENVOLVIMENTO
 
 
+def pasta_de_teste(pasta: Path | None = None) -> bool:
+    """`True` quando o PDV roda num banco de teste: pasta de dados terminada em `_teste`.
+
+    `~/.gestor_comercial_apresentacao_teste` é o "PVD teste". A máquina do pai
+    (`%APPDATA%\\GestorComercial_V2`, ou a pasta do `.exe` no portátil) e a pasta
+    de desenvolvimento nunca terminam assim — e no `.exe` a variável do banco é
+    ignorada, então a loja não vira "teste" por acidente. É a regra do selo
+    "-TESTE-" do login e a de `tools/ambiente_de_teste.py`, num lugar só.
+    """
+    pasta = pasta if pasta is not None else pasta_de_dados()
+    return pasta.name.endswith("_teste")
+
+
 def caminho_do_banco() -> Path:
     """O arquivo SQLite do app."""
     if empacotado():

@@ -542,11 +542,13 @@ class MainWindow(QMainWindow):
         self._funcionarios_view.definir_usuario(maiusculo)
 
     def _ao_logar(self, usuario: Usuario) -> None:
-        if self._auth.loja_config.tem_senha_padrao():
+        # Só na loja: no PVD teste as senhas de fábrica valem (ver
+        # `LojaConfigService.exige_troca_de_senha_de_fabrica`).
+        if self._auth.loja_config.exige_troca_de_senha_de_fabrica():
             dialogo = TrocaSenhaPadraoDialog(self._auth.loja_config, self)
             executar_modal(dialogo)
             self._configuracoes_view._atualizar_secao_senhas()
-            if self._auth.loja_config.tem_senha_padrao():
+            if self._auth.loja_config.exige_troca_de_senha_de_fabrica():
                 self._auth.logout()
                 self._pilha_raiz.setCurrentIndex(0)
                 return

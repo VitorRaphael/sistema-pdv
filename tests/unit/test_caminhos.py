@@ -202,3 +202,18 @@ def test_trava_da_suite_bloqueia_pastas_de_banco_da_loja(pasta_proibida):
     with pytest.raises(RuntimeError, match="pasta protegida"):
         conftest_raiz.garantir_banco_de_teste_seguro(caminho_proibido)
 
+
+
+@pytest.mark.parametrize(
+    "nome, esperado",
+    [
+        (".gestor_comercial_apresentacao_teste", True),  # o "PVD teste"
+        (".gestor_comercial_teste", True),
+        ("GestorComercial_V2", False),  # a máquina do pai (%APPDATA%)
+        (".gestor_comercial", False),  # o banco de trabalho do Vitor
+        ("gestor_comercial_pytest_ab12cd", False),  # a pasta da própria suíte
+    ],
+)
+def test_pasta_de_teste_e_a_pasta_de_dados_terminada_em_teste(tmp_path, nome, esperado):
+    """A mesma regra do selo "-TESTE-" do login, num lugar só."""
+    assert caminhos.pasta_de_teste(tmp_path / nome) is esperado

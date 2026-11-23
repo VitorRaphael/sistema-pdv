@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import re
 
+from gestor_comercial.core.caminhos import pasta_de_teste
 from gestor_comercial.domain.loja_config import LojaConfig
 from gestor_comercial.repository.preferencia_repository import CHAVE_DE_EXIBICAO
 from gestor_comercial.repository.unit_of_work import UnitOfWork
@@ -283,6 +284,28 @@ class LojaConfigService:
         """`True` se qualquer uma das três senhas da loja ainda for a de fábrica."""
         return bool(self.senhas_padrao_pendentes())
 
+    @staticmethod
+    def aceita_senha_de_fabrica() -> bool:
+        """No PVD teste as senhas de fábrica valem (pedido do Vitor, 2026-11-23).
+
+        Elas servem para demonstrar e testar. Na loja continuam recusadas: estão
+        escritas no código e dentro do `.exe`, e todo garçom que passou por lá
+        conhece a de cancelamento. Ver `caminhos.pasta_de_teste`.
+        """
+        return pasta_de_teste()
+
+    def exige_troca_de_senha_de_fabrica(self) -> bool:
+        """O login obriga a trocar? Só na loja, e só enquanto houver senha de fábrica.
+
+        No PVD teste, voltar para a de fábrica é permitido — e por isso não pode
+        disparar a troca obrigatória, que prenderia todo login no diálogo.
+        """
+        return not self.aceita_senha_de_fabrica() and self.tem_senha_padrao()
+
+    def _padrao_recusado(self, padrao: str) -> str | None:
+        """A senha de fábrica que a troca recusa — nenhuma, no PVD teste."""
+        return None if self.aceita_senha_de_fabrica() else padrao
+
     def tamanho_da_senha(self, nivel: int) -> int | None:
         """Quantos caracteres tem a senha DAQUELE nível — nunca qual é ela.
 
@@ -385,7 +408,9 @@ class LojaConfigService:
         """
         if not (self.senha_operacional_confere(senha_nivel_2_ou_3) or self.senha_master_confere(senha_nivel_2_ou_3)):
             raise AcessoNegadoError("Senha Operacional (Caixa) ou Senha Master (Dono) incorreta.")
-        self._validar_formato(nova_senha, "Senha de Login", SENHA_LOGIN_PADRAO)
+        self._validar_formato(
+            nova_senha, "Senha de Login", self._padrao_recusado(SENHA_LOGIN_PADRAO)
+        )
         config = self.obter_ou_criar()
         salt = AuthService.gerar_salt()
         config.senha_login_salt = salt
@@ -397,7 +422,9 @@ class LojaConfigService:
 
     def alterar_senha_operacional(self, senha_master_atual: str, nova_senha: str) -> None:
         self.validar_senha_master(senha_master_atual)
-        self._validar_formato(nova_senha, "Senha Operacional", SENHA_OPERACIONAL_PADRAO)
+        self._validar_formato(
+            nova_senha, "Senha Operacional", self._padrao_recusado(SENHA_OPERACIONAL_PADRAO)
+        )
         config = self.obter_ou_criar()
         salt = AuthService.gerar_salt()
         config.senha_operacional_salt = salt
@@ -409,7 +436,9 @@ class LojaConfigService:
 
     def alterar_senha_master(self, cpf_dono_atual: str, nova_senha: str) -> None:
         self.validar_cpf_dono(cpf_dono_atual)
-        self._validar_formato(nova_senha, "Senha Master", SENHA_MASTER_PADRAO)
+        self._validar_formato(
+            nova_senha, "Senha Master", self._padrao_recusado(SENHA_MASTER_PADRAO)
+        )
         config = self.obter_ou_criar()
         salt = AuthService.gerar_salt()
         config.senha_master_salt = salt
