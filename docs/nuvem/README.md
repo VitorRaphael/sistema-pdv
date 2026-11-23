@@ -39,6 +39,23 @@ do Núcleo, envia ao Firebase Firestore:
   e `andamento_pct` (inteiro de 0 a 100: `ate_dia` ÷ `dias_do_mes`, arredondado
   como a barra dos produtos), o "X% do mês" do Início; documento antigo sem o
   campo faz o app omitir a porcentagem.
+- `restaurantes/{id}/metricas/previsao` — tudo o que a aba Desempenho mostra,
+  calculado no PDV desde a Fase D (`nuvem/previsao.py`, tradução fiel do antigo
+  `mobile/src/dono/previsao.ts`, em `Decimal`). Campos: `tipo` (`PREVISAO`),
+  `gerado_em`, `hoje`; `modelo` (`dias_de_historico`, `feriados_vistos`,
+  `fator_de_feriado` em texto `"1.20"`, `semanas_de_historico`);
+  `proximos_dias` (7 linhas: `dia`, `dia_da_semana`, `feriado`, `fechado`,
+  `previsto`/`minimo`/`maximo` em texto ou `null`, `barra` 0 a 100 relativa ao
+  maior previsto); `mes` (`mes`, `realizado`, `previsto`, `minimo`, `maximo`,
+  `dias_restantes`); `ranking_da_semana` (`dia`, `media`, `amostras`, `barra`);
+  `melhores_dias_pct` (a fatia dos dois melhores dias na soma das médias, ou
+  `null`); `ultimos_30_dias` (`faturamento`, `lucro`, `margem_pct`,
+  `mais_vendido` `{produto, quantidade, participacao_pct}`, `mais_lucro`
+  `{produto, lucro}`, `algum_sem_custo`). Recalculado a cada ciclo a partir dos
+  mesmos documentos de dia que o painel e o comparativo já usam (cache dos dias
+  antigos; hoje e ontem uma vez por ciclo), sem consulta nova ao banco; só sobe
+  quando muda. Sem nenhum dia passado com venda não sobe (o app diz "ainda sem
+  histórico").
 - `restaurantes/{id}/consumo` — o consumo de funcionário (`nuvem/consumo.py`):
   `em_aberto` (quem deve quanto agora), `mes-AAAA-MM` (todas as retiradas do
   mês, com assinatura, itens e a situação ABERTO/PARCIAL/PAGO) e, desde a Fase D,

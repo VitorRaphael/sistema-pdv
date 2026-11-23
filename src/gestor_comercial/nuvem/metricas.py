@@ -72,6 +72,7 @@ from gestor_comercial.nuvem.comparativo import ID_DO_COMPARATIVO, MESES_COMPARAD
 from gestor_comercial.nuvem.consultor import comparar, montar_painel
 from gestor_comercial.nuvem.horarios import montar_dias_da_semana, montar_horarios
 from gestor_comercial.nuvem.pessoas import montar_atendentes, montar_consumo, montar_operadores
+from gestor_comercial.nuvem.previsao import DIAS_DE_HISTORICO, montar_previsao
 from gestor_comercial.nuvem.tendencias import JANELA_MINIMA, dias_necessarios, montar_tendencias
 from gestor_comercial.nuvem.produtos import montar_categorias, montar_ranking
 from gestor_comercial.nuvem.documentos import documento_da_venda, instante, reais
@@ -110,6 +111,7 @@ ZERO = Decimal("0")
 
 ID_DO_PAINEL = "painel"
 ID_DAS_TENDENCIAS = "tendencias"
+ID_DA_PREVISAO = "previsao"
 COLECAO_DO_CONSUMO = "consumo"
 ID_DO_CONSUMO = "em_aberto"
 
@@ -445,6 +447,10 @@ class PublicadorDeMetricas:
         self._resumos_do_consumo_mensal: dict[str, str] = {}
         self._resumo_da_equipe: str | None = None
         self._resumo_das_fotos: str | None = None
+        self._resumo_da_previsao: str | None = None
+        # Os documentos de HOJE e ONTEM calculados neste ciclo (`agora` → dia → documento). Painel,
+        # comparativo e previsão pedem os mesmos dois dias: sem isto cada um voltava ao banco.
+        self._do_ciclo: tuple[datetime | None, dict[date, dict]] = (None, {})
         self._colecao_do_cardapio = f"restaurantes/{restaurante_id}/cardapio"
         self._colecao_do_consumo = f"restaurantes/{restaurante_id}/{COLECAO_DO_CONSUMO}"
         # (id do documento, tipo, primeiro dia, último dia) de semana/mês a refazer.
@@ -487,6 +493,7 @@ class PublicadorDeMetricas:
             + self._publicar_consumo_mensal(agora)
             + self._publicar_equipe(agora)
             + self._publicar_fotos_do_cardapio(agora)
+            + self._publicar_previsao(agora)
         )
 
     def _publicar_periodos(self, agora: datetime) -> int:
@@ -707,6 +714,34 @@ class PublicadorDeMetricas:
         self._tendencias_de = hoje
         return 1
 
+    def _publicar_previsao(self, agora: datetime) -> int:
+        """A previsão e os campeões da aba Desempenho (`nuvem/previsao.py`), um documento só.
+
+        Lê os mesmos documentos de dia que o painel e o comparativo: os antigos vêm do cache de
+        `_cru` e hoje/ontem do próprio ciclo, então não acrescenta consulta ao banco
+        (`test_a_previsao_nao_acrescenta_consulta_ao_ciclo`). Sem nenhum dia passado com venda
+        não sobe um documento de zeros: o app já diz "ainda sem histórico".
+        """
+        hoje = agora.date()
+        docs: dict[date, dict | None] = {}
+        for i in range(DIAS_DE_HISTORICO + 1):
+            dia = hoje - timedelta(days=i)
+            doc = self._cru(dia, dia, TIPO, agora, usar_cache=True)
+            docs[dia] = None if _vazio(doc) else doc  # dia vazio nunca subiu: para o app, não existia
+        previsao = montar_previsao(docs, hoje, agora)
+        if previsao["modelo"]["dias_de_historico"] == 0 and self._resumo_da_previsao is None:
+            return 0
+        resumo = _resumo(previsao)
+        if resumo == self._resumo_da_previsao:
+            return 0
+        try:
+            self._cliente.enviar(self._colecao, ID_DA_PREVISAO, previsao)
+        except ErroDaNuvem as erro:
+            logger_do_app().info("A previsão não subiu: %s", erro)
+            return 0
+        self._resumo_da_previsao = resumo
+        return 1
+
     def _primeiras_vendas(self, ontem: date) -> dict[str, date]:
         """Nome → data da primeira venda fechada, de quem vendeu nas últimas duas
         semanas. Quem saiu da loja não ganha tendência: "caindo" para alguém que
@@ -802,9 +837,17 @@ class PublicadorDeMetricas:
         antigo = tipo == TIPO and primeiro < agora.date() - timedelta(days=1)
         if usar_cache and antigo and primeiro in self._dias_crus:
             return self._dias_crus[primeiro]
+        # Hoje e ontem mudam, mas não DENTRO de um ciclo: calculados uma vez por `agora`.
+        recente = tipo == TIPO and not antigo
+        if recente and self._do_ciclo[0] != agora:
+            self._do_ciclo = (agora, {})
+        if recente and primeiro in self._do_ciclo[1]:
+            return self._do_ciclo[1][primeiro]
         documento = self._calcular_cru(primeiro, ultimo, tipo, agora)
         if tipo == TIPO and antigo:
             self._dias_crus[primeiro] = documento
+        elif recente:
+            self._do_ciclo[1][primeiro] = documento
         return documento
 
     def _calcular_cru(self, primeiro: date, ultimo: date, tipo: str, agora: datetime) -> dict:
