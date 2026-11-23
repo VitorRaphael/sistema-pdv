@@ -242,7 +242,7 @@ def test_a_tela_comeca_toda_mascarada(tela_com_cpf):
 def test_sem_cpf_cadastrado_o_olho_nao_abre_cartao_nenhum(qapp, tela):
     """Abrir um teclado que só pode terminar em erro é pior que a mensagem."""
     assert _revelar(qapp, tela, CAMPO_SENHA_MASTER, CPF_DO_DONO) is False
-    assert "Cadastre o CPF do Dono primeiro" in tela._label_erro.text()
+    assert "Cadastre o CPF do Dono primeiro" in tela._erro_senhas.text()
     assert tela._valores[CAMPO_SENHA_MASTER].text() == MASCARA
 
 
@@ -345,3 +345,60 @@ def test_o_service_e_quem_decide_e_nao_a_tela(tela_com_cpf, auth):
     """A tela não compara CPF nenhum: ela entrega os dígitos e obedece."""
     with pytest.raises((AcessoNegadoError, RegraDeNegocioError)):
         auth.loja_config.revelar(CAMPO_SENHA_MASTER, CPF_ERRADO)
+
+
+# ---------------------------------------------------------------------------
+# A resposta da troca aparece no cartão de senhas (relato do Vitor, 2026-11-23:
+# "eu tento mudar as senhas do PVD e elas não atualizam")
+# ---------------------------------------------------------------------------
+
+
+def _trocar(monkeypatch, tela, botao, credencial, novo):
+    """Opera a troca como o usuário: o modal devolve o que foi digitado nele.
+
+    `exec()` de verdade trava a suíte (ver `_ao_clicar_olho`), então o modal é
+    respondido por fora — o resto do caminho, do clique ao service, é o real.
+    """
+    from PySide6.QtWidgets import QDialog
+
+    from gestor_comercial.ui.views import configuracoes_view as cv
+
+    monkeypatch.setattr(cv, "executar_modal", lambda _modal: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(cv._AlterarSegredoDialog, "resultado", lambda _self: (credencial, novo))
+    botao.click()
+
+
+def test_trocar_a_senha_de_login_confirma_dentro_do_cartao_de_senhas(monkeypatch, tela, auth):
+    """A troca dava certo e a tela ficava idêntica — a máscara é sempre a mesma
+    e não havia aviso nenhum —, e quem trocava achava que a senha não mudou."""
+    _trocar(monkeypatch, tela, tela._botao_senha_login, SENHA_OPERACIONAL_PADRAO, "4321")
+
+    assert auth.loja_config.senha_login_confere("4321")
+    assert tela._aviso_senhas.text() == "Senha de Login alterada."
+    assert tela._erro_senhas.text() == ""
+
+
+def test_troca_recusada_avisa_no_cartao_de_senhas_e_nao_no_topo(monkeypatch, tela, auth):
+    """A recusa ia para o rótulo do TOPO da página, fora da vista de quem rolou
+    até o cartão de senhas: a troca falhava calada."""
+    _trocar(monkeypatch, tela, tela._botao_senha_operacional, "0000", "4321")
+
+    assert not auth.loja_config.senha_operacional_confere("4321")
+    assert "incorreta" in tela._erro_senhas.text()
+    assert tela._aviso_senhas.text() == ""
+    assert tela._label_erro.text() == ""
+
+
+def test_trocar_a_master_tambem_confirma_dentro_do_cartao(monkeypatch, tela_com_cpf, auth):
+    _trocar(monkeypatch, tela_com_cpf, tela_com_cpf._botao_senha_master, CPF_DO_DONO, "98765432")
+
+    assert auth.loja_config.senha_master_confere("98765432")
+    assert tela_com_cpf._aviso_senhas.text() == "Senha Master alterada."
+
+
+def test_um_erro_depois_de_um_sucesso_nao_deixa_o_aviso_antigo(monkeypatch, tela, auth):
+    _trocar(monkeypatch, tela, tela._botao_senha_login, SENHA_OPERACIONAL_PADRAO, "4321")
+    _trocar(monkeypatch, tela, tela._botao_senha_operacional, "0000", "5555")
+
+    assert tela._aviso_senhas.text() == ""
+    assert "incorreta" in tela._erro_senhas.text()

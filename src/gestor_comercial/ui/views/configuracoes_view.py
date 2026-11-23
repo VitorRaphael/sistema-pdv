@@ -500,9 +500,30 @@ class ConfiguracoesView(QWidget):
         )
         self._valor_cpf_dono = self._valores[CAMPO_CPF_DONO]
 
+        # A resposta de toda ação deste cartão aparece AQUI, e não no rótulo de
+        # erro do topo da página: quem rola até as senhas não vê o topo, e os
+        # valores são sempre a mesma máscara. Sem isto, uma troca bem-sucedida
+        # não mudava nada na tela e uma recusa aparecia fora da vista — "eu
+        # tento mudar as senhas e elas não atualizam" (Vitor, 2026-11-23).
+        cartao_layout.addSpacing(8)
+        self._erro_senhas = QLabel("")
+        self._erro_senhas.setObjectName("labelErro")
+        self._erro_senhas.setWordWrap(True)
+        cartao_layout.addWidget(self._erro_senhas)
+        self._aviso_senhas = QLabel("")
+        self._aviso_senhas.setProperty("variante", "fraco")
+        self._aviso_senhas.setWordWrap(True)
+        cartao_layout.addWidget(self._aviso_senhas)
+
         bloco_layout.addWidget(cartao)
         self._atualizar_secao_senhas()
         return bloco
+
+    def _responder_nas_senhas(self, *, erro: str = "", aviso: str = "") -> None:
+        """Mostra no cartão de senhas o resultado da última ação, e só ele."""
+        self._label_erro.setText("")
+        self._erro_senhas.setText(erro)
+        self._aviso_senhas.setText(aviso)
 
     def _criar_linha_segredo(
         self, grade: QGridLayout, linha: int, campo: str, ao_alterar: Callable[[], None]
@@ -577,10 +598,10 @@ class ConfiguracoesView(QWidget):
         Público porque é por onde a suíte entra: percorrer o clique do olho
         exigiria abrir o modal de verdade, e `exec()` dentro de um teste trava.
         """
-        self._label_erro.setText("")
+        self._responder_nas_senhas()
         if not self._loja_config.cpf_dono_definido():
-            self._label_erro.setText(
-                "Cadastre o CPF do Dono primeiro — é ele que libera a visualização."
+            self._responder_nas_senhas(
+                erro="Cadastre o CPF do Dono primeiro — é ele que libera a visualização."
             )
             return
 
@@ -673,13 +694,14 @@ class ConfiguracoesView(QWidget):
             return
         senha_nivel_2_ou_3, nova_senha = modal.resultado()
 
-        self._label_erro.setText("")
+        self._responder_nas_senhas()
         try:
             self._loja_config.alterar_senha_login(senha_nivel_2_ou_3, nova_senha)
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._responder_nas_senhas(erro=str(erro))
             return
         self._atualizar_secao_senhas()
+        self._responder_nas_senhas(aviso="Senha de Login alterada.")
 
     def _alterar_senha_operacional(self) -> None:
         modal = _AlterarSegredoDialog(
@@ -692,13 +714,14 @@ class ConfiguracoesView(QWidget):
             return
         senha_master, nova_senha = modal.resultado()
 
-        self._label_erro.setText("")
+        self._responder_nas_senhas()
         try:
             self._loja_config.alterar_senha_operacional(senha_master, nova_senha)
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._responder_nas_senhas(erro=str(erro))
             return
         self._atualizar_secao_senhas()
+        self._responder_nas_senhas(aviso="Senha Operacional alterada.")
 
     def _alterar_senha_master(self) -> None:
         modal = _AlterarSegredoDialog(
@@ -712,13 +735,14 @@ class ConfiguracoesView(QWidget):
             return
         cpf_atual, nova_senha = modal.resultado()
 
-        self._label_erro.setText("")
+        self._responder_nas_senhas()
         try:
             self._loja_config.alterar_senha_master(cpf_atual, nova_senha)
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._responder_nas_senhas(erro=str(erro))
             return
         self._atualizar_secao_senhas()
+        self._responder_nas_senhas(aviso="Senha Master alterada.")
 
     def _alterar_cpf_dono(self) -> None:
         ja_cadastrado = self._loja_config.cpf_dono_definido()
@@ -735,13 +759,16 @@ class ConfiguracoesView(QWidget):
             return
         cpf_atual, novo_cpf = modal.resultado()
 
-        self._label_erro.setText("")
+        self._responder_nas_senhas()
         try:
             self._loja_config.definir_ou_alterar_cpf_dono(cpf_atual, novo_cpf)
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._responder_nas_senhas(erro=str(erro))
             return
         self._atualizar_secao_senhas()
+        self._responder_nas_senhas(
+            aviso="CPF do Dono alterado." if ja_cadastrado else "CPF do Dono cadastrado."
+        )
 
 
 class _AlterarSegredoDialog(QDialog):
