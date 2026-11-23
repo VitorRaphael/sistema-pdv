@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { MetricasDoDia, lerMetricasDoDia } from '../dono/metricas';
+import { MetricasDoDia, TendenciasDoPeriodo, lerMetricasDoDia, lerTendencias } from '../dono/metricas';
 import { AtendentesAba } from '../telas/AtendentesAba';
 import { ProdutosTela } from '../telas/ProdutosTela';
 import { VendasTela } from '../telas/VendasTela';
@@ -110,10 +110,28 @@ describe('Produtos: um documento por escolha', () => {
   });
 });
 
+const TENDENCIAS: TendenciasDoPeriodo = lerTendencias({
+  gerado_em: '2026-11-04T06:00:00',
+  ate: '2026-11-03',
+  pessoas: [
+    {
+      nome: 'Ana', dias_de_casa: 90, janela_dias: 30, situacao: 'COM_BASE', motivo: null, faltam_dias: null,
+      direcao: 'SUBINDO',
+      atual: { dias_trabalhados: 20, vendas: 100, faturamento: '4000.00' },
+      anterior: { dias_trabalhados: 18, vendas: 90, faturamento: '3000.00' },
+      metricas: [{ id: 'ticket_medio', unidade: 'REAIS', atual: '40.00', anterior: '33.33', variacao_pct: '+20.0', situacao: 'MELHOROU' }],
+    },
+    {
+      nome: 'Bia', dias_de_casa: 18, janela_dias: null, situacao: 'SEM_BASE', motivo: 'POUCO_TEMPO', faltam_dias: 10,
+      direcao: null, atual: null, anterior: null, metricas: [],
+    },
+  ],
+})!;
+
 describe('Funcionários → Atendentes', () => {
   it('lê pessoas do documento do período: atendentes e caixa com o que o PDV mandou', async () => {
     await render(
-      <AtendentesAba carregarDias={null} carregarMetrica={carregador({ 'mes-2026-11': MES })} hoje={HOJE} versao={0} />,
+      <AtendentesAba carregarDias={null} carregarMetrica={carregador({ 'mes-2026-11': MES })} tendencias={null} hoje={HOJE} versao={0} />,
     );
     expect(await screen.findByText('Bia')).toBeTruthy();
     expect(screen.getAllByText('R$ 94,45').length).toBeGreaterThan(0);
@@ -121,6 +139,27 @@ describe('Funcionários → Atendentes', () => {
     expect(screen.getByText('Caixa 1')).toBeTruthy();
     expect(screen.getByText(/Total vendido no período: R\$ 100,00/)).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Período' })).toBeNull();
+  });
+
+  it('cada atendente ganha o selo da tendência com o texto que vem do PDV', async () => {
+    await render(
+      <AtendentesAba carregarDias={null} carregarMetrica={carregador({ 'mes-2026-11': MES })} tendencias={TENDENCIAS} hoje={HOJE} versao={0} />,
+    );
+    await screen.findByText('Caixa 1');
+    expect(screen.getByText('Ritmo maior')).toBeTruthy();
+    expect(screen.getByText('Últimos 30 dias contra os 30 anteriores, por dia trabalhado.')).toBeTruthy();
+    expect(screen.getByText('Ticket médio: R$ 40,00 (antes R$ 33,33, +20,0%)')).toBeTruthy();
+    expect(screen.getByText('Ainda sem base para comparar')).toBeTruthy();
+    expect(screen.getByText('18 dias de casa. A comparação começa com 28 (faltam 10).')).toBeTruthy();
+  });
+
+  it('sem o documento de tendências, diz que ainda não chegou e não quebra', async () => {
+    await render(
+      <AtendentesAba carregarDias={null} carregarMetrica={carregador({ 'mes-2026-11': MES })} tendencias={null} hoje={HOJE} versao={0} />,
+    );
+    await screen.findByText('Caixa 1');
+    expect(screen.getByText(/O PDV ainda não publicou a tendência/)).toBeTruthy();
+    expect(screen.queryByText(/NaN|undefined/)).toBeNull();
   });
 });
 

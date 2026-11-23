@@ -82,6 +82,7 @@ export function FuncionariosTela({ metricas, carregarDias, carregarMetrica = nul
         <AtendentesAba
           carregarDias={carregarDias}
           carregarMetrica={carregarMetrica}
+          tendencias={pronto?.tendencias ?? null}
           hoje={hoje}
           versao={versao}
         />
