@@ -1,26 +1,29 @@
 /**
- * Funcionários → Consumo (2026-11-01): tudo o que cada funcionário retirou no período
- * escolhido (dia, intervalo ou mês, navegando pelos meses passados), com a assinatura
- * de cada retirada e a situação Aberto → Parcial → Pago. "Quitar" abre o fluxo de
- * quitação de sempre (senha do app, pedido ao PDV).
+ * Funcionários → Consumo: tudo o que cada funcionário retirou no período escolhido (Dia, Semana
+ * ou Mês, navegando para trás), com a assinatura de cada retirada e a situação Aberto → Parcial
+ * → Pago. "Quitar" abre o fluxo de quitação de sempre (senha do app, pedido ao PDV).
  *
- * A situação vem pronta do PDV. O total do período é somado aqui em centavos inteiros.
+ * Desde a Fase D (2026-11-22) o app não soma centavo: Mês lê `consumo/mes-AAAA-MM`, Semana lê
+ * `consumo/semana-AAAA-Www`, e os totais de cada um vêm prontos do PDV (`por_funcionario`; no
+ * Dia, `por_dia`). Documento antigo, sem esses campos, mostra "—".
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ConsumoDoMes, ItemDaRetirada, RetiradaDoMes, SituacaoDaRetirada } from '../dono/equipe';
+import { ehZero } from '../dono/consultor';
+import { ConsumoDoMes, ItemDaRetirada, RetiradaDoMes, SituacaoDaRetirada, TotalDoFuncionario } from '../dono/equipe';
 import { ConsumoEmAberto, FuncionarioEmAberto } from '../dono/consumo';
-import { formatarReais } from '../dono/metricas';
-import { Selecao, centavos, diasDaSelecao, emDecimal, mesDeHoje } from '../dono/periodos';
+import { formatarReais, idDaSemana } from '../dono/metricas';
+import { Selecao, dataDoDia, mesDeHoje } from '../dono/periodos';
 import { cores } from '../dono/tema';
 import { Toque } from '../ui';
 import { Assinatura } from './Assinatura';
 import { EscolhaDePeriodo, seleciona } from './EscolhaDePeriodo';
 import { Carregando, CartaoBranco, ErroDeLeitura, LinhaDaLista, Vazio, sombraSuave, textos } from './PecasDoDono';
 
-export type CarregarConsumo = (meses: string[]) => Promise<Record<string, ConsumoDoMes | null>>;
+/** Um documento da coleção `consumo` pelo id (`mes-AAAA-MM` ou `semana-AAAA-Www`). */
+export type CarregarConsumo = (id: string) => Promise<ConsumoDoMes | null>;
 
 const COR: Record<SituacaoDaRetirada, string> = { ABERTO: cores.perigo, PARCIAL: cores.aviso, PAGO: cores.sucesso };
 const FUNDO_SELO: Record<SituacaoDaRetirada, string> = {
@@ -30,7 +33,7 @@ const FUNDO_SELO: Record<SituacaoDaRetirada, string> = {
 };
 const ROTULO: Record<SituacaoDaRetirada, string> = { ABERTO: 'Aberto', PARCIAL: 'Parcial', PAGO: 'Pago' };
 
-type Carga = { nome: 'carregando' } | { nome: 'erro'; mensagem: string } | { nome: 'pronto'; mes: ConsumoDoMes | null };
+type Carga = { nome: 'carregando' } | { nome: 'erro'; mensagem: string } | { nome: 'pronto'; doc: ConsumoDoMes | null };
 
 type Props = {
   carregar: CarregarConsumo | null;
@@ -39,27 +42,33 @@ type Props = {
   pedidosPendentes: number[];
   aoQuitar: ((f: FuncionarioEmAberto) => void) | null;
   hoje: Date;
-  /** Sobe a cada atualização geral; força reler o mês. */
+  /** Sobe a cada atualização geral; força reler o documento. */
   versao: number;
 };
+
+type Totais = { total: string | null; emAberto: string | null; funcionarios: TotalDoFuncionario[] | null };
 
 export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoje, versao }: Props) {
   const [mes, setMes] = useState(() => mesDeHoje(hoje));
   const [selecao, setSelecao] = useState<Selecao>({ tipo: 'mes' });
   const [aberta, setAberta] = useState<number | null>(null);
   const [carga, setCarga] = useState<{ chave: string; valor: Carga }>({ chave: '', valor: { nome: 'carregando' } });
-  const chave = `${mes}|${versao}`;
+  // Dia e Mês leem o documento do mês; Semana, o da semana (que pode atravessar dois meses).
+  const id = selecao.tipo === 'semana' ? idDaSemana(dataDoDia(selecao.segunda)) : `mes-${mes}`;
+  const chave = `${id}|${versao}`;
 
   useEffect(() => {
     let ativo = true;
     if (carregar === null) return;
-    carregar([mes])
-      .then((r) => ativo && setCarga({ chave, valor: { nome: 'pronto', mes: r[mes] ?? null } }))
-      .catch(() => ativo && setCarga({ chave, valor: { nome: 'erro', mensagem: 'Não foi possível ler o consumo deste mês agora.' } }));
+    carregar(id)
+      .then((doc) => ativo && setCarga({ chave, valor: { nome: 'pronto', doc } }))
+      .catch(() => ativo && setCarga({ chave, valor: { nome: 'erro', mensagem: 'Não foi possível ler o consumo deste período agora.' } }));
     return () => {
       ativo = false;
     };
-  }, [carregar, chave, mes]);
+    // `chave` já carrega o id e a versão.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carregar, chave]);
 
   const atual: Carga = useMemo(
     () =>
@@ -74,38 +83,45 @@ export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoj
   const mudarMes = (novo: string) => {
     setMes(novo);
     setAberta(null);
-    setSelecao((s) => (s.tipo === 'mes' ? s : seleciona(s.tipo, novo, hoje)));
+    setSelecao((s) => (s.tipo === 'dia' ? seleciona('dia', novo, hoje) : s));
   };
 
-  const dias = useMemo(() => new Set(diasDaSelecao(selecao, mes, hoje)), [selecao, mes, hoje]);
+  const doc = atual.nome === 'pronto' ? atual.doc : null;
   const retiradas = useMemo(
-    () => (atual.nome === 'pronto' && atual.mes ? atual.mes.retiradas.filter((r) => dias.has(r.em.slice(0, 10))) : []),
-    [atual, dias],
+    () => (doc === null ? [] : selecao.tipo === 'dia' ? doc.retiradas.filter((r) => r.em.slice(0, 10) === selecao.dia) : doc.retiradas),
+    [doc, selecao],
   );
-  const comDados = useMemo(
-    () => new Set(atual.nome === 'pronto' && atual.mes ? atual.mes.retiradas.map((r) => r.em.slice(0, 10)) : []),
-    [atual],
+  const comDados = useMemo(() => new Set(doc ? doc.retiradas.map((r) => r.em.slice(0, 10)) : []), [doc]);
+
+  // Os totais como o PDV mandou: do dia (`por_dia`) ou do período inteiro (`por_funcionario`).
+  const totais: Totais | null = useMemo(
+    () =>
+      doc === null
+        ? null
+        : selecao.tipo === 'dia'
+          ? doc.porDia === null
+            ? { total: null, emAberto: null, funcionarios: null }
+            : (doc.porDia[selecao.dia] ?? { total: null, emAberto: null, funcionarios: [] })
+          : { total: doc.total, emAberto: doc.emAberto, funcionarios: doc.porFuncionario },
+    [doc, selecao],
   );
 
+  // Agrupa as retiradas por funcionário (só agrupar, sem somar), na ordem do PDV quando ela veio.
   const grupos = useMemo(() => {
-    const por = new Map<number, { nome: string; itens: RetiradaDoMes[]; total: number; pendente: number }>();
+    const por = new Map<number, { nome: string; itens: RetiradaDoMes[] }>();
+    for (const f of totais?.funcionarios ?? []) por.set(f.funcionarioId, { nome: f.nome, itens: [] });
     for (const r of retiradas) {
-      const g = por.get(r.funcionarioId) ?? { nome: r.nome, itens: [], total: 0, pendente: 0 };
+      const g = por.get(r.funcionarioId) ?? { nome: r.nome, itens: [] };
       g.itens.push(r);
-      g.total += centavos(r.valor);
-      g.pendente += centavos(r.pendente);
       por.set(r.funcionarioId, g);
     }
-    return [...por.entries()].sort((a, b) => b[1].total - a[1].total);
-  }, [retiradas]);
-
-  const total = grupos.reduce((s, [, g]) => s + g.total, 0);
-  const pendente = grupos.reduce((s, [, g]) => s + g.pendente, 0);
+    return [...por.entries()].filter(([, g]) => g.itens.length > 0);
+  }, [retiradas, totais]);
 
   return (
     <>
       <EscolhaDePeriodo
-        modos={['dia', 'intervalo', 'mes']}
+        modos={['dia', 'semana', 'mes']}
         mes={mes}
         aoMudarMes={mudarMes}
         selecao={selecao}
@@ -126,25 +142,30 @@ export function ConsumoAba({ carregar, emAberto, pedidosPendentes, aoQuitar, hoj
         <View style={estilos.resumo}>
           <View style={[estilos.resumoCaixa, sombraSuave]}>
             <Text style={estilos.resumoRotulo}>Consumido</Text>
-            <Text style={estilos.resumoValor}>{formatarReais(emDecimal(total))}</Text>
+            <Text style={estilos.resumoValor}>{formatarReais(totais?.total ?? null)}</Text>
           </View>
           <View style={[estilos.resumoCaixa, sombraSuave]}>
             <Text style={estilos.resumoRotulo}>Em aberto</Text>
-            <Text style={[estilos.resumoValor, pendente > 0 && { color: cores.perigo }]}>{formatarReais(emDecimal(pendente))}</Text>
+            <Text style={[estilos.resumoValor, !ehZero(totais?.emAberto ?? '0') && { color: cores.perigo }]}>
+              {formatarReais(totais?.emAberto ?? null)}
+            </Text>
           </View>
         </View>
       ) : null}
 
-      {grupos.map(([id, g]) => {
-        const devendo = emAberto?.funcionarios.find((f) => f.funcionarioId === id) ?? null;
-        const esperando = pedidosPendentes.includes(id);
+      {grupos.map(([funcionarioId, g]) => {
+        const devendo = emAberto?.funcionarios.find((f) => f.funcionarioId === funcionarioId) ?? null;
+        const esperando = pedidosPendentes.includes(funcionarioId);
+        const doFuncionario = totais?.funcionarios?.find((f) => f.funcionarioId === funcionarioId) ?? null;
         return (
-          <CartaoBranco key={id} semRecheio>
+          <CartaoBranco key={funcionarioId} semRecheio>
             <View style={estilos.grupoTopo}>
               <View style={estilos.flex}>
                 <Text style={textos.nome}>{g.nome}</Text>
                 <Text style={textos.fraco}>
-                  {formatarReais(emDecimal(g.total))} no período · {g.pendente > 0 ? `${formatarReais(emDecimal(g.pendente))} em aberto` : 'tudo pago'}
+                  {doFuncionario === null
+                    ? '— no período'
+                    : `${formatarReais(doFuncionario.total)} no período · ${ehZero(doFuncionario.emAberto) ? 'tudo pago' : `${formatarReais(doFuncionario.emAberto)} em aberto`}`}
                 </Text>
               </View>
               {devendo && aoQuitar ? (

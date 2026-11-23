@@ -10,7 +10,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ConsumoEmAberto } from '../dono/consumo';
-import { EstadoDasMetricas, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
+import { EstadoDasMetricas, MetricasDoDia, lerComparativo, lerMetricasDoDia, lerPainel } from '../dono/metricas';
 import { lerPrevisao } from '../dono/previsao';
 import { ABAS_DA_BARRA, FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import { cores } from '../dono/tema';
@@ -141,6 +141,25 @@ const CONSUMO: ConsumoEmAberto = {
   funcionarios: [{ funcionarioId: 7, nome: 'Zé da Chapa', ativo: true, saldo: '55.00', retiradas: [], retiradasOmitidas: 0 }],
 };
 
+// O mês corrente como o PDV publica (`mes-2026-11`): a aba Produtos lê a fatia pronta dele.
+const MES = lerMetricasDoDia({
+  inicio: '2026-11-01',
+  fim: '2026-11-30',
+  faturamento: '1398.00',
+  vendas_fechadas: 49,
+  dias_com_venda: 1,
+  por_produto: [
+    {
+      produto: 'X-Bacon', categoria: 'Lanches', quantidade: 42, faturamento: '1050.00', participacao_pct: '75.1',
+      pos_faturamento: 1, pos_quantidade: 2, barra_quantidade: 72,
+    },
+    {
+      produto: 'Refrigerante lata', categoria: 'Bebidas', quantidade: 58, faturamento: '348.00', participacao_pct: '24.9',
+      pos_faturamento: 2, pos_quantidade: 1, barra_quantidade: 100,
+    },
+  ],
+});
+
 // A aba Desempenho lê `metricas/previsao`, calculada no PDV.
 const PREVISAO = lerPrevisao({
   modelo: { dias_de_historico: 30, feriados_vistos: 0, fator_de_feriado: '1.20' },
@@ -157,7 +176,6 @@ const PREVISAO = lerPrevisao({
     algum_sem_custo: false,
   },
 });
-
 
 function metricas(extra: Partial<Extract<EstadoDasMetricas, { nome: 'pronto' }>> = {}): EstadoDasMetricas {
   return {
@@ -201,6 +219,9 @@ async function montar(m: EstadoDasMetricas = metricas(), estado: EstadoDoInicio 
               d === '2026-11-01' ? HOJE : lerMetricasDoDia({ dia: d, faturamento: '400.00', vendas_fechadas: 8, por_produto: [] }),
             ]),
           ),
+        )}
+        carregarMetrica={jest.fn().mockImplementation(async (id: string) =>
+          (({ 'mes-2026-11': MES, 'dia-2026-11-01': HOJE }) as Record<string, MetricasDoDia | null>)[id] ?? null,
         )}
         canalDaQuitacao={{ enviar: jest.fn(), acompanhar: jest.fn() }}
         aoRecarregar={jest.fn()}

@@ -372,6 +372,8 @@ export type MetricasDoDia = {
   geradoEm: string | null;
   vendasFechadas: number;
   vendasCanceladas: number;
+  /** Dias distintos com venda fechada no período, contados pelo PDV; `null` em documento anterior à Fase D. */
+  diasComVenda: number | null;
   /** Vendas fechadas em mesa (balcão fora); 0 em documento anterior a 2026-11-01. */
   mesasAtendidas: number;
   faturamento: string;
@@ -439,6 +441,7 @@ export function lerMetricasDoDia(dados: unknown): MetricasDoDia | null {
     geradoEm: texto(t.gerado_em),
     vendasFechadas: inteiro(t.vendas_fechadas),
     vendasCanceladas: inteiro(t.vendas_canceladas),
+    diasComVenda: typeof t.dias_com_venda === 'number' && Number.isFinite(t.dias_com_venda) ? t.dias_com_venda : null,
     mesasAtendidas: inteiro(t.mesas_atendidas),
     faturamento,
     ticketMedio: texto(t.ticket_medio),

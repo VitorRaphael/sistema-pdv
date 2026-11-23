@@ -2,12 +2,17 @@
  * A caixa/tabela da aba Vendas (2026-11-01): uma linha por dia do mês com valor
  * vendido, mesas, ticket médio, cancelamentos e consumo, e o total do mês no
  * rodapé. Tocar numa linha escolhe o dia (quem desenha as vendas dele é a tela).
+ *
+ * Cada linha é o documento `dia-…` e o rodapé é o documento `mes-AAAA-MM`, ambos
+ * prontos do PDV (Fase D, 2026-11-22): a tabela não soma os dias nem divide para
+ * achar o ticket. Sem o documento do mês, o rodapé diz "—".
  */
 
 import { StyleSheet, Text, View } from 'react-native';
 
+import { ehZero } from '../dono/consultor';
 import { formatarReais, MetricasDoDia } from '../dono/metricas';
-import { Somado, centavos, diaDaSemana, numeroDoDia, somarDias } from '../dono/periodos';
+import { diaDaSemana, numeroDoDia } from '../dono/periodos';
 import { cores } from '../dono/tema';
 import { LinhaDaLista, sombraSuave } from './PecasDoDono';
 
@@ -16,12 +21,13 @@ const sem = (v: string | null) => (v === null ? '—' : formatarReais(v).replace
 type Props = {
   dias: string[];
   docs: Record<string, MetricasDoDia | null>;
+  /** O documento `mes-AAAA-MM` do PDV; `null` enquanto não publicou (o rodapé mostra "—"). */
+  totalDoMes: MetricasDoDia | null;
   escolhido: string | null;
   aoEscolher: (dia: string) => void;
 };
 
-export function TabelaDosDias({ dias, docs, escolhido, aoEscolher }: Props) {
-  const total = somarDias(dias.map((d) => docs[d]));
+export function TabelaDosDias({ dias, docs, totalDoMes, escolhido, aoEscolher }: Props) {
   const ordem = [...dias].sort().reverse();
   return (
     <View style={[estilos.tabela, sombraSuave]}>
@@ -29,7 +35,7 @@ export function TabelaDosDias({ dias, docs, escolhido, aoEscolher }: Props) {
       {ordem.map((dia, i) => (
         <Linha key={dia} dia={dia} m={docs[dia] ?? null} ativo={dia === escolhido} ultima={false} aoTocar={() => aoEscolher(dia)} indice={i} />
       ))}
-      <Rodape total={total} />
+      <Rodape total={totalDoMes} />
     </View>
   );
 }
@@ -66,21 +72,26 @@ function Linha({ dia, m, ativo, aoTocar }: { dia: string; m: MetricasDoDia | nul
         <Text style={[estilos.cel, estilos.pequeno, !vazio && m.vendasCanceladas > 0 && estilos.alerta, vazio && estilos.apagado]}>
           {vazio ? '—' : m.vendasCanceladas}
         </Text>
-        <Text style={[estilos.cel, estilos.valor, vazio && estilos.apagado]}>{vazio || consumo === null || centavos(consumo) === 0 ? '—' : sem(consumo)}</Text>
+        <Text style={[estilos.cel, estilos.valor, vazio && estilos.apagado]}>{vazio || consumo === null || ehZero(consumo) ? '—' : sem(consumo)}</Text>
       </View>
     </LinhaDaLista>
   );
 }
 
-function Rodape({ total }: { total: Somado }) {
+function Rodape({ total }: { total: MetricasDoDia | null }) {
+  const consumo = total ? total.pagamentos.CONSUMO_INTERNO ?? null : null;
   return (
-    <View style={[estilos.linha, estilos.rodape]}>
+    <View
+      style={[estilos.linha, estilos.rodape]}
+      accessible
+      accessibilityLabel={total === null ? 'Total do mês: sem documento do PDV' : `Total do mês: ${formatarReais(total.faturamento)}`}
+    >
       <Text style={[estilos.cel, estilos.dia, estilos.forte]}>Mês</Text>
-      <Text style={[estilos.cel, estilos.valor, estilos.forte]}>{sem(total.faturamento)}</Text>
-      <Text style={[estilos.cel, estilos.pequeno, estilos.forte]}>{total.mesas}</Text>
-      <Text style={[estilos.cel, estilos.valor, estilos.forte]}>{sem(total.ticketMedio)}</Text>
-      <Text style={[estilos.cel, estilos.pequeno, estilos.forte]}>{total.canceladas}</Text>
-      <Text style={[estilos.cel, estilos.valor, estilos.forte]}>{sem(total.consumoInterno)}</Text>
+      <Text style={[estilos.cel, estilos.valor, estilos.forte]}>{total ? sem(total.faturamento) : '—'}</Text>
+      <Text style={[estilos.cel, estilos.pequeno, estilos.forte]}>{total ? total.mesasAtendidas : '—'}</Text>
+      <Text style={[estilos.cel, estilos.valor, estilos.forte]}>{total ? sem(total.ticketMedio) : '—'}</Text>
+      <Text style={[estilos.cel, estilos.pequeno, estilos.forte]}>{total ? total.vendasCanceladas : '—'}</Text>
+      <Text style={[estilos.cel, estilos.valor, estilos.forte]}>{consumo === null || ehZero(consumo) ? '—' : sem(consumo)}</Text>
     </View>
   );
 }

@@ -31,6 +31,7 @@ import { diasAteHoje, mesDeHoje } from '../dono/periodos';
 import { EscolhaDePeriodo } from './EscolhaDePeriodo';
 import { TabelaDosDias } from './TabelaDosDias';
 import { CarregarDias, useDiasDoMes } from './useDiasDoMes';
+import { CarregarMetrica, useMetricaDoPeriodo } from './useMetricaDoPeriodo';
 import {
 
   AvatarDeProduto,
@@ -49,8 +50,10 @@ type FiltroDaLista = 'todas' | 'canceladas';
 type Props = {
   /** Dia (`AAAA-MM-DD`) → vendas. `null` enquanto a conta não está ligada a uma loja. */
   carregar: ((dia: string) => Promise<ResultadoDasVendas>) | null;
-  /** Os documentos `dia-*` de vários dias; alimenta a tabela do mês. */
+  /** Os documentos `dia-*` de vários dias; alimenta as linhas da tabela do mês. */
   carregarDias: CarregarDias | null;
+  /** Um documento de métricas pelo id: o `mes-AAAA-MM` do rodapé da tabela. */
+  carregarMetrica?: CarregarMetrica | null;
   hoje: Date;
 };
 
@@ -59,7 +62,7 @@ type Estado =
   | { nome: 'erro'; mensagem: string }
   | { nome: 'pronto'; vendas: VendaDoEspelho[]; cortou: boolean };
 
-export function VendasTela({ carregar, carregarDias, hoje }: Props) {
+export function VendasTela({ carregar, carregarDias, carregarMetrica = null, hoje }: Props) {
   const [mes, setMes] = useState(() => mesDeHoje(hoje));
   const [dia, setDia] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<FiltroDaLista>('todas');
@@ -110,6 +113,7 @@ export function VendasTela({ carregar, carregarDias, hoje }: Props) {
   const lista = filtro === 'canceladas' ? vendas.filter((v) => v.cancelada) : vendas;
 
   const doMes = useDiasDoMes(carregarDias, mes, hoje);
+  const totalDoMes = useMetricaDoPeriodo(carregarMetrica, `mes-${mes}`);
   const diasDoMesAteHoje = useMemo(() => diasAteHoje(mes, hoje), [mes, hoje]);
   const comDados = useMemo(
     () => new Set(doMes.nome === 'pronto' ? Object.entries(doMes.docs).filter(([, v]) => v !== null).map(([k]) => k) : []),
@@ -141,7 +145,13 @@ export function VendasTela({ carregar, carregarDias, hoje }: Props) {
       {doMes.nome === 'carregando' ? <Carregando texto="Carregando o mês…" /> : null}
       {doMes.nome === 'erro' ? <ErroDeLeitura titulo="Não deu para ler o mês" mensagem={doMes.mensagem} /> : null}
       {doMes.nome === 'pronto' ? (
-        <TabelaDosDias dias={diasDoMesAteHoje} docs={doMes.docs} escolhido={dia} aoEscolher={escolherDia} />
+        <TabelaDosDias
+          dias={diasDoMesAteHoje}
+          docs={doMes.docs}
+          totalDoMes={totalDoMes.nome === 'pronto' ? totalDoMes.doc : null}
+          escolhido={dia}
+          aoEscolher={escolherDia}
+        />
       ) : null}
 
       {dia === null ? (

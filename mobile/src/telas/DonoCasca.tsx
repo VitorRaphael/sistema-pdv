@@ -33,6 +33,7 @@ import { MaisTela } from './MaisTela';
 import { ProdutosTela } from './ProdutosTela';
 import type { CanalDaQuitacao } from './QuitarTela';
 import type { CarregarDias } from './useDiasDoMes';
+import type { CarregarMetrica } from './useMetricaDoPeriodo';
 import { VendasTela } from './VendasTela';
 import { EstadoDoInicio, VisaoGeralTela } from './VisaoGeralTela';
 
@@ -48,6 +49,8 @@ type Props = {
   carregarVendas: ((dia: string) => Promise<ResultadoDasVendas>) | null;
   /** Lê os documentos de métricas de vários dias; `null` enquanto a conta não está ligada a uma loja. */
   carregarDias?: CarregarDias | null;
+  /** Lê UM documento de métricas pelo id (`dia-…`, `semana-…`, `mes-…`); `null` enquanto a conta não está ligada a uma loja. */
+  carregarMetrica?: CarregarMetrica | null;
   /** Lê o consumo de funcionário de vários meses; `null` enquanto a conta não está ligada a uma loja. */
   carregarConsumo?: CarregarConsumo | null;
   /** Enviar e acompanhar pedidos de quitação; `null` enquanto a conta não está ligada a uma loja. */
@@ -78,6 +81,7 @@ export function DonoCasca({
   metricas,
   carregarVendas,
   carregarDias = null,
+  carregarMetrica = null,
   carregarConsumo = null,
   canalDaQuitacao,
   aoRecarregar,
@@ -117,10 +121,10 @@ export function DonoCasca({
               />
             ) : null}
             {aberta.tela === 'caixa' ? <CaixaTela carregarDias={carregarDias} hoje={hoje} /> : null}
-            {aberta.tela === 'vendas' ? <VendasTela carregar={carregarVendas} carregarDias={carregarDias} hoje={hoje} /> : null}
+            {aberta.tela === 'vendas' ? <VendasTela carregar={carregarVendas} carregarDias={carregarDias} carregarMetrica={carregarMetrica} hoje={hoje} /> : null}
             {aberta.tela === 'produtos' ? (
               <ComVoltar aoVoltar={() => abrir(destinoVoltar.tela)} rotulo={destinoVoltar.rotulo}>
-                <ProdutosTela carregarDias={carregarDias} hoje={hoje} />
+                <ProdutosTela carregarDias={carregarDias} carregarMetrica={carregarMetrica} hoje={hoje} />
               </ComVoltar>
             ) : null}
             {aberta.tela === 'funcionarios' ? (
@@ -128,6 +132,7 @@ export function DonoCasca({
                 <FuncionariosTela
                   metricas={metricas}
                   carregarDias={carregarDias}
+                  carregarMetrica={carregarMetrica}
                   carregarConsumo={carregarConsumo}
                   uid={uid}
                   email={email}

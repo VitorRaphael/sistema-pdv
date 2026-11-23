@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { cores } from './tema';
-import { consumoDosMeses, lerEquipeDaLoja } from './equipe';
+import { consumoPorId, lerEquipeDaLoja } from './equipe';
 import { FotosDoCardapio, lerFotosDoCardapio } from './fotos';
 import { DonoCasca } from '../telas/DonoCasca';
 import { SenhaDoDonoTela } from '../telas/SenhaDoDonoTela';
@@ -188,6 +188,15 @@ function FluxoSemTema({ aoVoltar }: Props) {
     [ligacao, restauranteId],
   );
 
+  // UM documento de métricas pelo id: o dia, a semana ou o mês que a tela escolheu (Fase D).
+  const carregarMetrica = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : (id: string) => metricasPorId(ligacao.banco, restauranteId, id),
+    [ligacao, restauranteId],
+  );
+
   // Os documentos `dia-*` de qualquer conjunto de dias (Caixa, Vendas, Produtos, Funcionários).
   const carregarDias = useMemo(
     () =>
@@ -197,12 +206,12 @@ function FluxoSemTema({ aoVoltar }: Props) {
     [ligacao, restauranteId],
   );
 
-  // O consumo de funcionário, mês a mês (aba Funcionários → Consumo).
+  // O consumo de funcionário, por mês ou por semana (aba Funcionários → Consumo).
   const carregarConsumo = useMemo(
     () =>
       ligacao === null || restauranteId === null
         ? null
-        : (meses: string[]) => consumoDosMeses(ligacao.banco, restauranteId, meses),
+        : (id: string) => consumoPorId(ligacao.banco, restauranteId, id),
     [ligacao, restauranteId],
   );
 
@@ -278,6 +287,7 @@ function FluxoSemTema({ aoVoltar }: Props) {
       carregarVendas={carregarVendas}
       fotos={fotos}
       carregarDias={carregarDias}
+      carregarMetrica={carregarMetrica}
       carregarConsumo={carregarConsumo}
       canalDaQuitacao={canalDaQuitacao}
       aoRecarregar={() => {
