@@ -36,6 +36,12 @@ dependencies = [
     # o token. Ver `nuvem/firestore.py`. O PDV abre igual sem ele instalado:
     # `nuvem/firestore.abrir()` devolve `None` e registra no log.
     "google-auth>=2.30",
+    # Pisos de segurança (auditoria Fase E, 2026-11-22): ambos chegam como
+    # dependência de terceiros (`pyasn1` pelo google-auth; `opentelemetry-api`
+    # pelo fastapi >= 0.142) e as versões abaixo corrigem CVEs. Não são
+    # dependências diretas do código; só impedem resolver uma versão vulnerável.
+    "pyasn1>=0.6.5",
+    "opentelemetry-api>=1.45.2",
 ]
 
 [project.scripts]

@@ -179,6 +179,57 @@ roteando) a API do caixa ficaria aberta para quem estiver na mesma rede.
 
 ---
 
+## Roteiro da próxima instalação na loja (pós-auditoria, 2026-11)
+
+Faça nesta ordem, com o Vitor presente. A seção do firewall (acima) já traz os
+comandos; aqui só se diz quando fazer.
+
+1. **Backup do banco.** Feche o PDV e use Configurações → Cópia de Segurança;
+   guarde também uma cópia de `%APPDATA%\GestorComercial_V2\gestor_comercial.db`
+   (ou da pasta do modo portátil) fora do computador.
+2. **Instalar o `.exe` novo.** No primeiro boot ele roda sozinho a migration
+   `b8c4e1a92d05` (remove o desconto da comanda do banco). Não há volta: por isso
+   o backup do passo 1.
+3. **Primeiro login com o Vitor presente.** O PDV obriga trocar as 3 senhas de
+   fábrica e definir o CPF do dono. Enquanto a senha Master for a de fábrica,
+   quem logar primeiro define o CPF e a Master: tem que ser o Vitor ou o dono.
+4. **Avisar os garçons** da nova senha de cancelamento.
+5. **Firewall do Windows**, só na rede privada, portas 8000 a 8010: ver a seção
+   "Liberar o celular e o totem no firewall do Windows" acima.
+6. **Publicar as regras do Firestore.** Console Firebase → Firestore Database →
+   Regras → apagar o conteúdo, colar o arquivo **inteiro** `docs/nuvem/firestore.rules`
+   → Publicar. (Detalhes em `docs/nuvem/configurar-firebase.md`.)
+7. **Instalar o APK novo** no celular do garçom e no tablet do totem. É
+   obrigatório: o esquema `gestorcomercial://` (`scheme` em `mobile/app.json`) é
+   nativo e o APK antigo (`411c3980-1e62-417d-8d7e-96bbd1a86141`) não o tem; o QR
+   novo não abre nele.
+8. **Parear de novo pelo QR** (Configurações → Atendimento pelo Celular), em cada
+   aparelho.
+9. **Cada garçom escolhe o próprio nome** na tela "Quem está atendendo".
+
+### O que mudou desde o último APK e o último `.exe`
+
+Fonte: `git log --oneline 667c1c6..HEAD` (72 commits) e
+`docs/auditoria/relatorios-agy/`.
+
+- **Exige APK novo:** `scheme: "gestorcomercial"` (nativo); pareamento pelo QR lido
+  na câmera (`pareamento.ts`, `PareamentoTela.tsx`); tela "Quem está atendendo"
+  (`QuemSouTela.tsx`); painel dos pedidos do totem (`PainelDoTotem.tsx`);
+  pagamento de pedido do totem; remoção da tela legada Pessoas e de código órfão
+  do app do dono; lockfile do npm atualizado (correções de segurança só de build).
+  Nenhuma dependência direta do `package.json` mudou.
+- **Exige `.exe` novo:** migration `b8c4e1a92d05` (remove o desconto);
+  troca obrigatória das 3 senhas de fábrica + CPF do dono; limite de tentativas e
+  bloqueio por aparelho na senha de cancelamento; limites de tamanho nas entradas
+  da API; rotas novas do atendente/totem (lista de funcionários com cargo,
+  pedidos do totem aguardando pagamento, atendente em todo pedido, pareamento por
+  QR) e IP da placa privada no QR; nome do garçom no cupom; faixa
+  de portas 8000-8010; pisos `pyasn1>=0.6.5` e `opentelemetry-api>=1.45.2`
+  (CVEs) no `pyproject.toml`.
+- **Exige publicar as regras:** `docs/nuvem/firestore.rules` mudou desde 667c1c6.
+
+---
+
 ## Refazer do zero na máquina do pai
 
 Feche o programa e apague (ou renomeie) `%APPDATA%\GestorComercial_V2\`. Na
