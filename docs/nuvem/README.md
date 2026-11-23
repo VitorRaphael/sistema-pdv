@@ -20,8 +20,14 @@ do Núcleo, envia ao Firebase Firestore:
   dia, sobrescrito a cada ciclo em que o dia muda. Existe porque o app do dono
   **não soma dinheiro**: ele só exibe o que já veio pronto. Não passa pela fila
   (a fila guarda retrato imutável; métrica de hoje muda a cada venda).
-  Também sobem `metricas/semana-AAAA-Www` e `metricas/mes-AAAA-MM`, com os
-  mesmos campos mais `inicio`/`fim`, refeitos só quando um dia dentro deles muda.
+  Também sobem `metricas/semana-AAAA-Www` (semana ISO, segunda a domingo) e
+  `metricas/mes-AAAA-MM`, com os mesmos campos mais `inicio`/`fim`, refeitos só
+  quando um dia dentro deles muda. Desde a Fase D (2026-11-22) são **a única
+  fonte** das visões Semana e Mês do app do dono: o app não soma documentos de
+  dia. Por isso todo documento de período (dia, semana, mês) leva também
+  `dias_com_venda` — quantos dias distintos tiveram venda FECHADA (dia só de
+  cancelamento não conta); documento anterior a isso não tem o campo, e o app
+  omite a contagem em vez de inventá-la.
   Todos levam `caixa` (turnos, conferidos, com diferença, `faltas` e `sobras` —
   separadas e positivas, para uma não anular a outra); o documento do DIA leva
   também `turnos`, cada um com esperado, contado, diferença e a `situacao`

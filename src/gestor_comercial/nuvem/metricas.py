@@ -269,6 +269,9 @@ def montar_metricas_do_periodo(
         "gerado_em": gerado_em.isoformat(timespec="seconds"),
         "vendas_fechadas": n,
         "vendas_canceladas": len(canceladas),
+        # Dias distintos com venda FECHADA no período (dia só de cancelamento não conta): o
+        # "N dias com venda" da aba Produtos, que o app deixou de contar somando dias (Fase D).
+        "dias_com_venda": len({_quando(v["fechada_em"]).date() for v in fechadas}),  # type: ignore[union-attr]
         # Vendas fechadas em MESA (as de balcão ficam de fora): o "número de mesas" do dono.
         "mesas_atendidas": mesas,
         "faturamento": reais(faturamento),

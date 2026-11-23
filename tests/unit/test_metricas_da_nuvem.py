@@ -605,3 +605,51 @@ def test_o_turno_fechado_leva_os_itens_vendidos_como_o_cupom_de_fechamento(
     ]
     assert [i["produto"] for i in turno["itens"]] == [i.produto_nome for i in esperado]
 
+
+
+# -- Fase D (2026-11-22): semana e mês são o que o app lê, sem somar dia nenhum -------
+
+
+def test_semana_que_atravessa_dois_meses_soma_os_dois_lados_em_decimal():
+    """Semana ISO de 26/out a 1/nov: as vendas de outubro e de novembro entram juntas, a fatia e
+    a barra de cada produto saem prontas, e cada mês só leva o seu lado."""
+    vendas = [
+        _venda("5.55", "2026-10-30T12:00:00", [_item("A", 1, "5.55", "1.00")], atendente="Ana"),
+        _venda("94.45", "2026-11-01T19:00:00", [_item("B", 1, "94.45", "40.00")], atendente="Bia"),
+    ]
+    semana = montar_metricas_do_periodo(TIPO_SEMANA, date(2026, 10, 26), date(2026, 11, 1), vendas, [], GERADO)
+    outubro = montar_metricas_do_periodo(TIPO_MES, date(2026, 10, 1), date(2026, 10, 31), vendas, [], GERADO)
+    novembro = montar_metricas_do_periodo(TIPO_MES, date(2026, 11, 1), date(2026, 11, 30), vendas, [], GERADO)
+
+    assert (semana["faturamento"], semana["vendas_fechadas"], semana["dias_com_venda"]) == ("100.00", 2, 2)
+    assert semana["ticket_medio"] == "50.00"
+    assert [(p["produto"], p["participacao_pct"], p["barra_faturamento"]) for p in semana["por_produto"]] == [
+        ("B", "94.5", 100),
+        ("A", "5.6", 6),  # 5,55% sobe para 5,6 (ROUND_HALF_UP); em float JS dava "5.5"
+    ]
+    assert [(a["nome"], a["faturamento"], a["participacao_pct"]) for a in semana["pessoas"]["atendentes"]] == [
+        ("Bia", "94.45", "94.5"),
+        ("Ana", "5.55", "5.6"),
+    ]
+    assert (outubro["faturamento"], outubro["dias_com_venda"]) == ("5.55", 1)
+    assert (novembro["faturamento"], novembro["dias_com_venda"]) == ("94.45", 1)
+
+
+def test_mes_sem_venda_sai_zerado_sem_ticket_e_sem_ranking():
+    vendas = [_venda("10.00", "2026-10-30T12:00:00", [_item("A", 1, "10.00", "1.00")])]
+    m = montar_metricas_do_periodo(TIPO_MES, date(2026, 9, 1), date(2026, 9, 30), vendas, [], GERADO)
+    assert (m["faturamento"], m["ticket_medio"], m["dias_com_venda"]) == ("0.00", None, 0)
+    assert m["por_produto"] == []
+    assert m["pessoas"] == {"atendentes": [], "operadores": [], "consumo": []}
+
+
+def test_dias_com_venda_conta_dias_distintos_e_ignora_dia_so_de_cancelamento():
+    vendas = [
+        _venda("10.00", "2026-10-26T12:00:00", [_item("A", 1, "10.00", "1.00")]),
+        _venda("10.00", "2026-10-26T20:00:00", [_item("A", 1, "10.00", "1.00")]),
+        _venda("10.00", "2026-10-28T12:00:00", [_item("A", 1, "10.00", "1.00")]),
+        _venda("10.00", "2026-10-29T12:00:00", [_item("A", 1, "10.00", "1.00")], status="CANCELADA"),
+    ]
+    m = montar_metricas_do_periodo(TIPO_SEMANA, date(2026, 10, 26), date(2026, 11, 1), vendas, [], GERADO)
+    assert m["dias_com_venda"] == 2
+    assert montar_metricas_do_dia(date(2026, 10, 29), vendas, [], GERADO)["dias_com_venda"] == 0
