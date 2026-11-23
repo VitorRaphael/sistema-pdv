@@ -33,6 +33,16 @@ do Núcleo, envia ao Firebase Firestore:
   também `turnos`, cada um com esperado, contado, diferença e a `situacao`
   (EXATO, FALTA, SOBRA ou NAO_CONFERIDO) vindos do `CaixaService.resumo`.
 
+- `restaurantes/{id}/consumo` — o consumo de funcionário (`nuvem/consumo.py`):
+  `em_aberto` (quem deve quanto agora), `mes-AAAA-MM` (todas as retiradas do
+  mês, com assinatura, itens e a situação ABERTO/PARCIAL/PAGO) e, desde a Fase D,
+  `semana-AAAA-Www` (o mesmo documento para a semana ISO, com `inicio`/`fim`).
+  Mês e semana levam `total` e `em_aberto` do período, `por_funcionario` (um por
+  pessoa, do maior consumo para o menor, com `total`, `em_aberto`, `retiradas` e
+  `pos`) e `por_dia` (`AAAA-MM-DD` → `total`, `em_aberto` e `funcionarios`, na
+  mesma forma). É o que deixa a aba Consumo do app mostrar Dia, Semana e Mês sem
+  somar centavo nenhum. Só os últimos 13 meses; só sobe o documento que mudou.
+
 Autenticação centralizada do dono pelo Firebase Auth.
 
 ## O que a nuvem não é

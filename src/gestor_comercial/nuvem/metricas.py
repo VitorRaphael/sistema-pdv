@@ -61,6 +61,7 @@ from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.nuvem.consumo import (
     MESES_DE_HISTORICO,
     id_do_consumo_do_mes,
+    montar_consumo_da_semana,
     montar_consumo_do_mes,
     montar_consumo_em_aberto,
 )
@@ -546,10 +547,11 @@ class PublicadorDeMetricas:
         return 1
 
     def _publicar_consumo_mensal(self, agora: datetime) -> int:
-        """Todas as retiradas de consumo, mês a mês, com assinatura e situação.
+        """Todas as retiradas de consumo, mês a mês e semana a semana, com assinatura e situação.
 
-        Um documento por mês (`consumo/mes-AAAA-MM`), só dos últimos 13 meses, e só
-        sobe o que mudou: quitar uma retirada muda o resumo do mês dela.
+        Um documento por mês (`consumo/mes-AAAA-MM`) e um por semana ISO
+        (`consumo/semana-AAAA-Www`), só dos últimos 13 meses, e só sobe o que mudou:
+        quitar uma retirada muda o resumo do mês e da semana dela.
         """
         corte = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         for _ in range(MESES_DE_HISTORICO - 1):
@@ -600,10 +602,19 @@ class PublicadorDeMetricas:
             for c in consumos
         ]
         meses = sorted({(r["em"].year, r["em"].month) for r in retiradas}, reverse=True)
+        # A semana ISO de cada retirada (Fase D): as mesmas linhas, sem consulta nova. A semana
+        # que começa antes do corte dos 13 meses fica de fora: sairia com a parte de antes faltando.
+        segundas = sorted({semana_de(r["em"].date())[0] for r in retiradas}, reverse=True)
+        documentos = [
+            (id_do_consumo_do_mes(ano, mes), montar_consumo_do_mes(retiradas, ano, mes, agora))
+            for ano, mes in meses
+        ] + [
+            (id_da_semana(segunda), montar_consumo_da_semana(retiradas, segunda, agora))
+            for segunda in segundas
+            if segunda >= corte.date()
+        ]
         enviados = 0
-        for ano, mes in meses:
-            doc_id = id_do_consumo_do_mes(ano, mes)
-            documento = montar_consumo_do_mes(retiradas, ano, mes, agora)
+        for doc_id, documento in documentos:
             resumo = _resumo(documento)
             if self._resumos_do_consumo_mensal.get(doc_id) == resumo:
                 continue

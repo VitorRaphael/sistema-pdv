@@ -13,7 +13,7 @@ já vem calculado por `PagamentoService.pendente_do_consumo`, a fórmula única
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from gestor_comercial.nuvem.documentos import instante
@@ -78,6 +78,7 @@ def montar_consumo_em_aberto(retiradas: list[dict], gerado_em: datetime) -> dict
 # ---------------------------------------------------------------------------
 
 TIPO_DO_MES = "CONSUMO_DO_MES"
+TIPO_DA_SEMANA = "CONSUMO_DA_SEMANA"
 MESES_DE_HISTORICO = 13
 
 ABERTO = "ABERTO"
@@ -110,15 +111,49 @@ def montar_consumo_do_mes(retiradas: list[dict], ano: int, mes: int, gerado_em: 
     não guardaram a sua). É a mesma discriminação do modal de detalhes do PDV.
     """
     doMes = [r for r in retiradas if r["em"].year == ano and r["em"].month == mes]
-    doMes.sort(key=lambda r: (r["em"], r["id"]), reverse=True)
-    total = sum((r["valor"] for r in doMes), ZERO)
-    pendente = sum((r["pendente"] for r in doMes), ZERO)
     return {
         "tipo": TIPO_DO_MES,
         "mes": f"{ano}-{mes:02d}",
         "gerado_em": gerado_em.isoformat(timespec="seconds"),
-        "total": f"{dinheiro(total):.2f}",
-        "em_aberto": f"{dinheiro(pendente):.2f}",
+        **_corpo_do_periodo(doMes),
+    }
+
+
+def montar_consumo_da_semana(retiradas: list[dict], segunda: date, gerado_em: datetime) -> dict:
+    """O mesmo documento do mês, para a semana ISO (segunda a domingo) que começa em `segunda`.
+
+    Existe porque a visão Semana do app (Fase D, 2026-11-22) não pode somar dois documentos de
+    mês quando a semana atravessa a virada: o total de cada um sai pronto daqui.
+    """
+    domingo = segunda + timedelta(days=6)
+    daSemana = [r for r in retiradas if segunda <= r["em"].date() <= domingo]
+    return {
+        "tipo": TIPO_DA_SEMANA,
+        "inicio": segunda.isoformat(),
+        "fim": domingo.isoformat(),
+        "gerado_em": gerado_em.isoformat(timespec="seconds"),
+        **_corpo_do_periodo(daSemana),
+    }
+
+
+def _corpo_do_periodo(doPeriodo: list[dict]) -> dict:
+    """As retiradas do período e os totais que o app mostra, somados aqui em `Decimal`.
+
+    `por_funcionario` (do maior consumo para o menor, com `pos`) e `por_dia` (`AAAA-MM-DD` →
+    total, em aberto e os funcionários daquele dia) existem para o app não somar centavos:
+    a visão Dia lê `por_dia`, as visões Semana e Mês leem `por_funcionario`.
+    """
+    doPeriodo = sorted(doPeriodo, key=lambda r: (r["em"], r["id"]), reverse=True)
+    por_dia: dict[str, list[dict]] = {}
+    for r in doPeriodo:
+        por_dia.setdefault(r["em"].date().isoformat(), []).append(r)
+    return {
+        **_totais(doPeriodo),
+        "por_funcionario": _por_funcionario(doPeriodo),
+        "por_dia": {
+            dia: {**_totais(lista), "funcionarios": _por_funcionario(lista)}
+            for dia, lista in sorted(por_dia.items())
+        },
         "retiradas": [
             {
                 "id": r["id"],
@@ -141,6 +176,36 @@ def montar_consumo_do_mes(retiradas: list[dict], ano: int, mes: int, gerado_em: 
                     for i in r.get("itens", [])
                 ],
             }
-            for r in doMes
+            for r in doPeriodo
         ],
     }
+
+
+def _totais(retiradas: list[dict]) -> dict:
+    total = sum((r["valor"] for r in retiradas), ZERO)
+    pendente = sum((r["pendente"] for r in retiradas), ZERO)
+    return {"total": f"{dinheiro(total):.2f}", "em_aberto": f"{dinheiro(pendente):.2f}"}
+
+
+def _por_funcionario(retiradas: list[dict]) -> list[dict]:
+    """Um por funcionário, do maior consumo para o menor (empate: nome, depois id)."""
+    grupos: dict[int, dict] = {}
+    for r in retiradas:
+        g = grupos.setdefault(
+            r["funcionario_id"], {"nome": r["nome"], "retiradas": 0, "total": ZERO, "em_aberto": ZERO}
+        )
+        g["retiradas"] += 1
+        g["total"] += r["valor"]
+        g["em_aberto"] += r["pendente"]
+    ordem = sorted(grupos.items(), key=lambda kv: (-kv[1]["total"], kv[1]["nome"], kv[0]))
+    return [
+        {
+            "funcionario_id": funcionario_id,
+            "nome": g["nome"],
+            "retiradas": g["retiradas"],
+            "total": f"{dinheiro(g['total']):.2f}",
+            "em_aberto": f"{dinheiro(g['em_aberto']):.2f}",
+            "pos": pos,
+        }
+        for pos, (funcionario_id, g) in enumerate(ordem, start=1)
+    ]

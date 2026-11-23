@@ -214,3 +214,86 @@ def test_retirada_antiga_sem_itens_no_documento_continua_valida():
         "valor": D("10"), "quitado": D("0"), "pendente": D("10"), "assinatura": None,
     }]
     assert montar_consumo_do_mes(r, 2026, 11, GERADO)["retiradas"][0]["itens"] == []
+
+
+# -- Fase D (2026-11-22): o total de cada um sai pronto, por mês, por semana e por dia ----------
+
+
+def _ret(id_, func_id, nome, em, valor, quitado="0"):
+    valor, quitado = D(valor), D(quitado)
+    return {
+        "id": id_, "funcionario_id": func_id, "nome": nome, "em": em,
+        "valor": valor, "quitado": quitado, "pendente": valor - quitado, "assinatura": None,
+    }
+
+
+def test_consumo_do_mes_traz_o_total_de_cada_funcionario_e_de_cada_dia():
+    from gestor_comercial.nuvem.consumo import montar_consumo_do_mes
+
+    r = [
+        _ret(1, 7, "Zé", datetime(2026, 11, 2, 20), "10.00"),
+        _ret(2, 7, "Zé", datetime(2026, 11, 3, 20), "10.00", quitado="10.00"),
+        _ret(3, 9, "Ana", datetime(2026, 11, 3, 21), "7.50", quitado="5.00"),
+        _ret(4, 9, "Ana", datetime(2026, 10, 31, 21), "99.00"),  # outro mês
+    ]
+    doc = montar_consumo_do_mes(r, 2026, 11, GERADO)
+
+    assert doc["por_funcionario"] == [
+        {"funcionario_id": 7, "nome": "Zé", "retiradas": 2, "total": "20.00", "em_aberto": "10.00", "pos": 1},
+        {"funcionario_id": 9, "nome": "Ana", "retiradas": 1, "total": "7.50", "em_aberto": "2.50", "pos": 2},
+    ]
+    assert doc["por_dia"]["2026-11-02"] == {
+        "total": "10.00",
+        "em_aberto": "10.00",
+        "funcionarios": [
+            {"funcionario_id": 7, "nome": "Zé", "retiradas": 1, "total": "10.00", "em_aberto": "10.00", "pos": 1},
+        ],
+    }
+    assert doc["por_dia"]["2026-11-03"]["total"] == "17.50"
+    assert doc["por_dia"]["2026-11-03"]["em_aberto"] == "2.50"
+    assert [f["nome"] for f in doc["por_dia"]["2026-11-03"]["funcionarios"]] == ["Zé", "Ana"]
+    assert sorted(doc["por_dia"]) == ["2026-11-02", "2026-11-03"]
+
+
+def test_a_semana_do_consumo_atravessa_dois_meses_e_so_leva_a_sua_semana():
+    from datetime import date
+
+    from gestor_comercial.nuvem.consumo import montar_consumo_da_semana
+
+    r = [
+        _ret(1, 7, "Zé", datetime(2026, 10, 30, 20), "0.10"),
+        _ret(2, 7, "Zé", datetime(2026, 11, 1, 20), "0.20"),
+        _ret(3, 7, "Zé", datetime(2026, 11, 2, 20), "50.00"),  # segunda seguinte: outra semana
+    ]
+    doc = montar_consumo_da_semana(r, date(2026, 10, 26), GERADO)
+
+    assert (doc["tipo"], doc["inicio"], doc["fim"]) == ("CONSUMO_DA_SEMANA", "2026-10-26", "2026-11-01")
+    assert [x["id"] for x in doc["retiradas"]] == [2, 1]
+    assert (doc["total"], doc["em_aberto"]) == ("0.30", "0.30")  # 0.1 + 0.2 sem o erro do float
+    assert doc["por_funcionario"][0]["total"] == "0.30"
+    assert sorted(doc["por_dia"]) == ["2026-10-30", "2026-11-01"]
+
+
+def test_o_pdv_publica_o_consumo_da_semana_e_o_refaz_na_quitacao(
+    uow, comandas, pagamentos, produto, funcionario, gerente, caixa_aberto
+):
+    from gestor_comercial.nuvem.metricas import id_da_semana
+
+    _consumir(comandas, pagamentos, produto, funcionario.id, quantidade=2)
+    nuvem = ClienteDeMemoria()
+    pub = PublicadorDeMetricas(uow, nuvem, "loja")
+    agora = datetime.now()
+    pub.publicar(agora)
+
+    chave = ("restaurantes/loja/consumo", id_da_semana(agora.date()))
+    devido = f"{D(produto.preco) * 2:.2f}"
+    (pessoa,) = nuvem.documentos[chave]["por_funcionario"]
+    assert (pessoa["funcionario_id"], pessoa["total"], pessoa["em_aberto"]) == (funcionario.id, devido, devido)
+
+    pagamentos.quitar(funcionario.id, D("1.00"), PIN_GERENTE)
+    pub.publicar(datetime.now())
+    assert nuvem.documentos[chave]["por_funcionario"][0]["em_aberto"] == f"{D(produto.preco) * 2 - D('1.00'):.2f}"
+
+    envios = len(nuvem.envios)
+    pub.publicar(datetime.now())
+    assert len(nuvem.envios) == envios  # nada mudou: a semana não sobe de novo
