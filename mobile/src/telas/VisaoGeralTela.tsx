@@ -199,9 +199,10 @@ function reaisDoCard(valor: string | number | null): string {
 
 function ResumoMensal({ c }: { c: ComparativoDoMes }) {
   const [ano, mesNumero] = c.mes.split('-').map(Number);
-  const diasDoMes = new Date(ano, mesNumero, 0).getDate();
-  const andamento = Math.max(0, Math.min(1, diasDoMes > 0 ? c.ateDia / diasDoMes : 0));
-  const pctMes = Math.round(andamento * 100);
+  const diasDoMes = c.diasDoMes ?? new Date(ano, mesNumero, 0).getDate();
+  // O "X% do mês" vem pronto do PDV (Fase D); documento antigo sem ele não mostra porcentagem.
+  const pctMes = c.andamentoPct;
+  const doMes = pctMes !== null ? ` (${pctMes}% do mês)` : '';
   const nomeDoMes = rotuloDoMes(c.mes).split(' ')[0];
 
   const vendas = c.metricas.find((m) => m.id === 'faturamento');
@@ -223,19 +224,19 @@ function ResumoMensal({ c }: { c: ComparativoDoMes }) {
             <Text style={estilos.heroMetaForte}>{reaisDoCard(vendas.atual)}</Text>
             {' alcançados de '}
             <Text style={estilos.heroMetaForte}>{reaisDoCard(projecao.atual)}</Text>
-            {` projetados (${pctMes}% do mês)`}
+            {` projetados${doMes}`}
           </>
         ) : (
-          `Dia ${c.ateDia} de ${diasDoMes} (${pctMes}% do mês)`
+          `Dia ${c.ateDia} de ${diasDoMes}${doMes}`
         )}
       </Text>
 
       <View
         style={estilos.heroBarraTrilho}
         accessible
-        accessibilityLabel={`${nomeDoMes}, dia ${c.ateDia} de ${diasDoMes}, ${pctMes}% do mês`}
+        accessibilityLabel={`${nomeDoMes}, dia ${c.ateDia} de ${diasDoMes}${pctMes !== null ? `, ${pctMes}% do mês` : ''}`}
       >
-        <View style={[estilos.heroBarraPreenchimento, { width: `${pctMes}%` }]} />
+        <View style={[estilos.heroBarraPreenchimento, { width: `${pctMes ?? 0}%` }]} />
       </View>
 
       {anteriores.length > 0 ? (

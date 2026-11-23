@@ -97,6 +97,8 @@ const COMPARATIVO = lerComparativo({
   gerado_em: '2026-11-21T11:23:00',
   mes: '2026-11',
   ate_dia: 21,
+  dias_do_mes: 30,
+  andamento_pct: 70,
   metricas: [
     {
       id: 'faturamento',
@@ -244,6 +246,14 @@ describe('Dashboard', () => {
     expect(screen.getByText('▲ 25,2%')).toBeTruthy();
     expect(screen.getByText('Ago')).toBeTruthy();
     expect(screen.getByText('▲ 19,7%')).toBeTruthy();
+  });
+
+  it('comparativo antigo, sem o andamento do PDV: não mostra "% do mês" nem NaN (Fase D)', async () => {
+    const antigo = lerComparativo({ mes: '2026-11', ate_dia: 21, metricas: [] });
+    await montar(metricas({ comparativo: antigo }));
+    expect(screen.getByText('Dia 21 de 30')).toBeTruthy();
+    expect(screen.queryByText(/% do mês/)).toBeNull();
+    expect(screen.queryByText(/NaN|undefined/)).toBeNull();
   });
 
   it('exibe os cartões de Análise de Hoje e Contexto e Insights', async () => {

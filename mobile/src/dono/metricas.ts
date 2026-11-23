@@ -273,6 +273,9 @@ export type ComparativoDoMes = {
   /** `AAAA-MM` do mês corrente e até que dia ele vai. */
   mes: string;
   ateDia: number;
+  /** Quantos dias o mês tem e o "X% do mês" (0 a 100), prontos do PDV; `null` em documento antigo. */
+  diasDoMes: number | null;
+  andamentoPct: number | null;
   metricas: MetricaDoComparativo[];
 };
 
@@ -298,7 +301,14 @@ export function lerComparativo(dados: unknown): ComparativoDoMes | null {
       }),
     };
   });
-  return { geradoEm: texto(t.gerado_em), mes, ateDia: inteiro(t.ate_dia), metricas };
+  return {
+    geradoEm: texto(t.gerado_em),
+    mes,
+    ateDia: inteiro(t.ate_dia),
+    diasDoMes: typeof t.dias_do_mes === 'number' && Number.isFinite(t.dias_do_mes) ? t.dias_do_mes : null,
+    andamentoPct: typeof t.andamento_pct === 'number' ? barra(t.andamento_pct) : null,
+    metricas,
+  };
 }
 
 export async function lerComparativoDaLoja(
