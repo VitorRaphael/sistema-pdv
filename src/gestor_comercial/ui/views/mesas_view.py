@@ -190,6 +190,9 @@ class MesasView(QWidget):
         self._comanda_service = comanda_service
         self._resumos: list[_ResumoMesa] = []
         self._filtro_atual = "todas"
+        # Botão "Totem": mostra no painel da direita só os pedidos do totem
+        # aguardando pagamento (o mesmo atalho que o app do atendente tem).
+        self._so_totem = False
 
         self._montar_layout()
         self.carregar_mesas()
@@ -230,6 +233,14 @@ class MesasView(QWidget):
         bloco.addWidget(self._label_legenda)
         linha.addLayout(bloco)
         linha.addStretch()
+
+        self._botao_totem = QPushButton("Totem  0")
+        self._botao_totem.setObjectName("btn-totem-aguardando")
+        self._botao_totem.setProperty("variante", "filtro-pill")
+        self._botao_totem.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._botao_totem.setToolTip("Pedidos do totem aguardando pagamento")
+        self._botao_totem.clicked.connect(self._alternar_totem)
+        linha.addWidget(self._botao_totem)
 
         # Único ponto de entrada da venda sem mesa (ver
         # `ComandaService.abrir_balcao`, que reaproveita a comanda de balcão
@@ -366,9 +377,9 @@ class MesasView(QWidget):
         layout_externo.setContentsMargins(20, 20, 20, 20)
         layout_externo.setSpacing(10)
 
-        titulo = QLabel("COMANDAS ATIVAS")
-        titulo.setObjectName("painelTituloSecao")
-        layout_externo.addWidget(titulo)
+        self._titulo_comandas = QLabel("COMANDAS ATIVAS")
+        self._titulo_comandas.setObjectName("painelTituloSecao")
+        layout_externo.addWidget(self._titulo_comandas)
 
         self._layout_lista_comandas = QVBoxLayout()
         self._layout_lista_comandas.setSpacing(12)
@@ -458,12 +469,29 @@ class MesasView(QWidget):
         layout = self._layout_lista_comandas
         limpar_layout(layout, manter_ao_final=1)  # o último item é o stretch fixo
 
+        balcao = self._comanda_service.listar_comandas_balcao_ativas()
+        do_totem = [c for c in balcao if c.origem == "TOTEM"]
+        self._botao_totem.setText(f"Totem  {len(do_totem)}")
+        aplicar_propriedade(self._botao_totem, "ativo", "true" if self._so_totem else "false")
+        self._titulo_comandas.setText(
+            "TOTEM · AGUARDANDO PAGAMENTO" if self._so_totem else "COMANDAS ATIVAS"
+        )
+
+        if self._so_totem:
+            for comanda in do_totem:
+                layout.insertWidget(layout.count() - 1, self._montar_linha_comanda_balcao(comanda))
+            return
+
         ativas = [r for r in self._resumos if r.status != "livre"]
         for resumo in ativas:
             layout.insertWidget(layout.count() - 1, self._montar_linha_comanda(resumo))
 
-        for comanda in self._comanda_service.listar_comandas_balcao_ativas():
+        for comanda in balcao:
             layout.insertWidget(layout.count() - 1, self._montar_linha_comanda_balcao(comanda))
+
+    def _alternar_totem(self) -> None:
+        self._so_totem = not self._so_totem
+        self._atualizar_lista_comandas_ativas()
 
     def _montar_linha_comanda_balcao(self, comanda: Comanda) -> QWidget:
         linha = QWidget()

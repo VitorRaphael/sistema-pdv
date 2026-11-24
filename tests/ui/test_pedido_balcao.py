@@ -104,3 +104,20 @@ def test_mesa_detalhe_totem_nao_pago_desliga_envio_e_sai_sem_pergunta(
     saiu: list[bool] = []
     tela.tentar_sair(lambda: saiu.append(True))
     assert saiu == [True]
+
+
+def test_botao_totem_filtra_o_painel_so_para_pedidos_do_totem(
+    qapp, uow, comandas, gerente, caixa_aberto
+):
+    """O PDV ganha o atalho "Totem N" que o app do atendente já tem."""
+    view = MesasView(comandas)
+    assert view._botao_totem.text() == "Totem  0"
+
+    view._botao_totem.click()
+    assert view._so_totem is True
+    assert view._botao_totem.property("ativo") == "true"
+    assert view._titulo_comandas.text() == "TOTEM · AGUARDANDO PAGAMENTO"
+
+    view._botao_totem.click()
+    assert view._so_totem is False
+    assert view._titulo_comandas.text() == "COMANDAS ATIVAS"

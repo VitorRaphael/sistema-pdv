@@ -25,6 +25,9 @@ TEMA_ESCURO_LOGIN: dict[str, str] = {
     "canto_azul": "#2f5bd6",
     "halo_centro": "rgba(229, 169, 60, 0.24)",
     "halo_meio": "rgba(47, 91, 214, 0.14)",
+    # Halo roxo do painel do terminal (espelho do halo laranja da marca).
+    "halo_roxo_centro": "rgba(192, 132, 252, 0.18)",
+    "halo_roxo_meio": "rgba(192, 132, 252, 0.07)",
     "superficie": "#161514",
     "superficie_2": "#1C1B19",
     "borda": "#242220",
@@ -60,6 +63,9 @@ TEMA_CLARO_LOGIN: dict[str, str] = {
     "canto_azul": "rgba(234, 126, 30, 0.50)",
     "halo_centro": "rgba(234, 126, 30, 0.50)",
     "halo_meio": "rgba(244, 162, 82, 0.24)",
+    # Halo roxo Scooby do painel do terminal (espelho do halo laranja da marca).
+    "halo_roxo_centro": "rgba(123, 63, 160, 0.40)",
+    "halo_roxo_meio": "rgba(150, 95, 190, 0.18)",
     "superficie": "#FFFFFF",
     "superficie_2": "#F2EDE3",
     "borda": "#DCD3C4",
@@ -604,6 +610,7 @@ TEMA_ESCURO: dict[str, str] = {
     "tabela_selecao_bg": "#1C1C1A",
     "mesa_livre_borda": "rgba(255, 255, 255, 0.08)",
     "mesa_livre_tag": "#71717A",
+    "mesa_livre_texto": "#FFFFFF",
     "filtro_ativo_bg": "#1C1C1A",
     "filtro_ativo_texto": "#E5A93C",
     "filtro_ativo_borda": "#E5A93C",
@@ -630,19 +637,18 @@ TEMA_CLARO: dict[str, str] = {
     "rosa": "#DB2777",
     "aviso": "#C25E0A",
     "ciano_metrica": "#2563EB",
-    # Cards de mesa: LIVRE em branco puro com borda verde suave (#93D9B1) e
-    # topo verde (#16A34A), OCUPADA em vermelho pastel (#FEE2E2) com Vermelho
-    # Ferrari (#DC2626) igual ao tema escuro, e FECHANDO em azul pastel
-    # (#DBEAFE) com borda azul (#2563EB) bem distinta das duas.
+    # Cards de mesa (experimento do Vitor, 2026-11-24): LIVRE em verde vivo e
+    # claro, com número e tag verdes (o preto pesava); OCUPADA toda laranja
+    # Scooby (fundo, borda, número, tag e valor); FECHANDO todo roxo Scooby.
     "mesa_bg": "#FFFFFF",
-    "mesa_ocupada_bg": "#FEE2E2",
-    "mesa_ocupada_borda": "#DC2626",
-    "mesa_ocupada_texto": "#991B1B",
-    "mesa_ocupada_tag": "#DC2626",
-    "mesa_fechando_bg": "#DBEAFE",
-    "mesa_fechando_borda": "#2563EB",
-    "mesa_fechando_texto": "#1E3A8A",
-    "mesa_livre_bg": "#FFFFFF",
+    "mesa_ocupada_bg": "#FFEDD5",
+    "mesa_ocupada_borda": "#EA7E1E",
+    "mesa_ocupada_texto": "#C2410C",
+    "mesa_ocupada_tag": "#C2410C",
+    "mesa_fechando_bg": "#EFE2FA",
+    "mesa_fechando_borda": "#7B3FA0",
+    "mesa_fechando_texto": "#6B21A8",
+    "mesa_livre_bg": "#DCFCE7",
     # Logo isométrico (fallback caso falte `resources/icons/scooby-logo.png`).
     "logo_clara": "#FDE4C8",
     "logo_media": "#EA7E1E",
@@ -907,8 +913,9 @@ TEMA_CLARO: dict[str, str] = {
     "input_bg": "#FFFFFF",
     "input_borda": "#CFC7B8",
     "tabela_selecao_bg": "#FDF1E3",
-    "mesa_livre_borda": "#93D9B1",
+    "mesa_livre_borda": "#4ADE80",
     "mesa_livre_tag": "#15803D",
+    "mesa_livre_texto": "#166534",
     "filtro_ativo_bg": "#EA7E1E",
     "filtro_ativo_texto": "#FFFFFF",
     "filtro_ativo_borda": "#EA7E1E",

@@ -162,11 +162,20 @@ def _seletores_que_leem(chave: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("nome", sorted(PALETAS))
-def test_o_vermelho_ferrari_e_o_mesmo_nos_dois_temas(nome):
-    """É o único token de status que não muda entre Claro e Escuro, e é de
-    propósito: quem procura a mesa cheia de longe procura a mesma cor."""
-    assert PALETAS[nome]["mesa_ocupada_borda"] == VERMELHO_FERRARI
+# Experimento do Vitor (2026-11-24): no tema claro a mesa ocupada é toda laranja
+# Scooby e a fechando toda roxa; o escuro segue no Vermelho Ferrari.
+LARANJA_SCOOBY = "#EA7E1E"
+ROXO_SCOOBY = "#7B3FA0"
+
+
+def test_a_mesa_ocupada_escura_segue_no_vermelho_ferrari():
+    assert PALETAS["escuro"]["mesa_ocupada_borda"] == VERMELHO_FERRARI
+
+
+def test_o_tema_claro_pinta_ocupada_de_laranja_e_fechando_de_roxo():
+    claro = PALETAS["claro"]
+    assert claro["mesa_ocupada_borda"] == LARANJA_SCOOBY
+    assert claro["mesa_fechando_borda"] == ROXO_SCOOBY
 
 
 @pytest.mark.parametrize("nome", sorted(PALETAS))

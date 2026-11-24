@@ -270,7 +270,8 @@ def construir_qss_app(t: dict[str, str]) -> str:
       border-radius: 14px;
     }}
     QFrame[variante="mesa"]:hover {{ background: {t['superficie_2']}; }}
-    QLabel#mesaCartaoNumero {{ color: {t['texto']}; font-size: 20px; font-weight: 800; background: transparent; }}
+    QFrame[variante="mesa"][ocupada="false"]:hover {{ background: {t['mesa_livre_bg']}; }}
+    QLabel#mesaCartaoNumero {{ color: {t['mesa_livre_texto']}; font-size: 20px; font-weight: 800; background: transparent; }}
     QLabel#mesaCartaoTag {{
       color: {t['mesa_livre_tag']};
       font-size: 10px;
