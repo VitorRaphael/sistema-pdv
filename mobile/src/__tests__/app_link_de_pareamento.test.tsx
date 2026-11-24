@@ -26,7 +26,7 @@ jest.mock('expo-camera', () => {
     mockLerNaCamera = f;
     return { remove: jest.fn() };
   };
-  return { CameraView };
+  return { CameraView, useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()] };
 });
 
 jest.mock('expo-status-bar', () => ({

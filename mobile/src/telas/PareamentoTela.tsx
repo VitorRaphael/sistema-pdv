@@ -14,7 +14,7 @@
  * QR velho passava por ele (B2.1).
  */
 
-import { CameraView } from 'expo-camera';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -39,6 +39,9 @@ type Modo = 'camera' | 'digitar';
 
 export function PareamentoTela({ aoParear, link }: Props) {
   const [modo, setModo] = useState<Modo>('camera');
+  const [permissao, pedirPermissao] = useCameraPermissions();
+  /** O leitor do sistema recusou: o mesmo botão passa a usar a câmera do app. */
+  const [cameraDoApp, setCameraDoApp] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [conferindo, setConferindo] = useState(false);
 
@@ -104,8 +107,14 @@ export function PareamentoTela({ aoParear, link }: Props) {
     setErro(null);
     try {
       await CameraView.launchScanner({ barcodeTypes: ['qr'] });
-    } catch {
-      setErro('Não foi possível abrir o leitor do sistema. Use "Digitar à mão".');
+    } catch (falha) {
+      const { code, message } = falha as { code?: string; message?: string };
+      // Voltar sem ler também rejeita a promessa: não é erro, é desistência.
+      if (/cancel/i.test(`${code ?? ''} ${message ?? ''}`)) return;
+      // O leitor do sistema (Google) não abriu neste aparelho: o mesmo botão passa
+      // a usar a câmera do app, e o motivo real fica na tela para quem for ajudar.
+      setCameraDoApp(true);
+      setErro(`Leitor do sistema indisponível (${code ?? message ?? 'sem código'}). Usando a câmera do app.`);
     }
   }
 
@@ -221,9 +230,24 @@ export function PareamentoTela({ aoParear, link }: Props) {
         </Text>
       </View>
 
-      <View style={estilos.leitor}>
-        <Botao rotulo="Ler o QR do caixa" aoTocar={() => void abrirLeitorDoSistema()} />
-      </View>
+      {cameraDoApp && permissao?.granted ? (
+        <View style={estilos.visor}>
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => aoLerCodigo(data)}
+          />
+        </View>
+      ) : (
+        <View style={estilos.leitor}>
+          {cameraDoApp ? (
+            <Botao rotulo="Liberar câmera" aoTocar={() => void pedirPermissao()} />
+          ) : (
+            <Botao rotulo="Ler o QR do caixa" aoTocar={() => void abrirLeitorDoSistema()} />
+          )}
+        </View>
+      )}
 
       <View style={estilos.conteudo}>
         {erro ? (
@@ -263,6 +287,7 @@ const estilos = StyleSheet.create({
   ajuda: { color: cores.textoFraco, fontSize: 15, lineHeight: 21 },
   endereco: { color: cores.acento, fontSize: 14 },
   leitor: { flex: 1, justifyContent: 'center', padding: 24 },
+  visor: { flex: 1, margin: 24, borderRadius: 16, overflow: 'hidden', backgroundColor: cores.superficie },
   campoLongo: { minHeight: 90, textAlignVertical: 'top' },
   seletorPapel: { gap: 8, marginTop: 4 },
   opcoesPapel: { flexDirection: 'row', gap: 10 },

@@ -22,7 +22,7 @@ jest.mock('expo-camera', () => {
     mockLerNaCamera = f;
     return { remove: jest.fn() };
   };
-  return { CameraView };
+  return { CameraView, useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()] };
 });
 
 const URL_DO_PDV = 'http://192.168.0.12:8000';

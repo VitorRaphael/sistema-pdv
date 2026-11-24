@@ -14,6 +14,7 @@ import App from '../../App';
 
 jest.mock('expo-camera', () => ({
   CameraView: () => null,
+  useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }));
 
 // A chave de idempotência do envio (`idempotencia.ts`): sem isto o `randomUUID`
