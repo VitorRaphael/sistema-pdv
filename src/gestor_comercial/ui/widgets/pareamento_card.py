@@ -35,9 +35,10 @@ from gestor_comercial.services.pareamento_service import Papel, PareamentoServic
 # navegador do cliente curioso abrir a API do caixa.
 ESQUEMA = "gestorcomercial://parear"
 
-# Lado do QR na tela, em pixels. 220 é o que uma câmera de celular simples lê a
-# um palmo de distância sem precisar focar duas vezes.
-LADO_DO_QR = 220
+# Lado-alvo do QR na tela, em pixels. O desenho real é sempre um múltiplo inteiro
+# do nº de módulos (ver `_pixmap_do_qr`): com 220 e ~49 módulos dava 4,49 px por
+# módulo, quadradinhos de tamanhos diferentes que a câmera do app não decodificava.
+LADO_DO_QR = 320
 
 TEXTO_SEM_SERVIDOR = (
     "O servidor da rede local não está no ar, então o celular não tem como "
@@ -93,11 +94,21 @@ def _pixmap_do_qr(conteudo: str, lado: int = LADO_DO_QR) -> QPixmap | None:
     """
     try:
         import qrcode
+        from PIL import Image
     except ImportError:  # pragma: no cover - o pacote vem com o python-escpos
         logger_do_app().warning("Pacote `qrcode` ausente: a tela mostra só o endereço")
         return None
 
-    imagem = qrcode.make(conteudo).convert("RGB")
+    # 1 px por módulo e depois ampliação por fator INTEIRO sem suavizar: cada
+    # quadradinho sai do mesmo tamanho, nítido, e a câmera lê de primeira.
+    codigo = qrcode.QRCode(box_size=1, border=4)
+    codigo.add_data(conteudo)
+    codigo.make(fit=True)
+    modulos = codigo.modules_count + 2 * 4
+    fator = max(2, lado // modulos)
+    imagem = codigo.make_image().convert("RGB").resize(
+        (modulos * fator, modulos * fator), Image.NEAREST
+    )
     qimage = QImage(
         imagem.tobytes("raw", "RGB"),
         imagem.width,
@@ -108,14 +119,8 @@ def _pixmap_do_qr(conteudo: str, lado: int = LADO_DO_QR) -> QPixmap | None:
     # `tobytes()`, que o Python libera assim que esta linha termina. Sem a
     # cópia, o pixmap mostra lixo — ou derruba o processo.
     ).copy()
-    return QPixmap.fromImage(qimage).scaled(
-        lado,
-        lado,
-        Qt.AspectRatioMode.KeepAspectRatio,
-        # `FastTransformation` e não `Smooth`: suavizar borra a borda dos
-        # quadradinhos e é exatamente o que faz a câmera falhar na leitura.
-        Qt.TransformationMode.FastTransformation,
-    )
+    # Sem `scaled()`: reamostrar para um lado qualquer volta a deformar os módulos.
+    return QPixmap.fromImage(qimage)
 
 
 class CartaoDePareamento(QWidget):
