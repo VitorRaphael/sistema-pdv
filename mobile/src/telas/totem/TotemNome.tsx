@@ -66,58 +66,35 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
         style={estilos.cantoSecreto}
       />
 
-      {/* Metade superior: centraliza o cartão sem nunca encostar ou cortar no topo */}
+      {/* Sem teclado o cartão fica centralizado; com teclado ele é o MESMO cartão, só sobe para o topo */}
       <View style={[estilos.zonaCartao, tecladoAberto && estilos.zonaCartaoComTeclado]}>
-        <View style={[estilos.cartao, tecladoAberto && estilos.cartaoCompacto]}>
-          {tecladoAberto ? (
-            <View style={estilos.cabecalhoCompacto}>
-              <View style={estilos.caixaLogoCompacta}>
-                <Image
-                  source={LOGO_SCOOBY}
-                  resizeMode="contain"
-                  accessibilityLabel="Logo Scooby Lanches"
-                  style={estilos.logoCompacta}
-                />
-              </View>
-              <Text style={estilos.tituloCompacto}>Qual é o seu nome?</Text>
-              <View style={estilos.seloMarcaCompacto}>
-                <Text style={estilos.textoSeloCompacto}>{loja}</Text>
-              </View>
-            </View>
-          ) : (
-            <>
-              <View style={estilos.caixaLogo}>
-                <Image
-                  source={LOGO_SCOOBY}
-                  resizeMode="contain"
-                  accessibilityLabel="Logo Scooby Lanches"
-                  style={estilos.logo}
-                />
-              </View>
+        <View style={estilos.cartao}>
+          <View style={estilos.caixaLogo}>
+            <Image
+              source={LOGO_SCOOBY}
+              resizeMode="contain"
+              accessibilityLabel="Logo Scooby Lanches"
+              style={estilos.logo}
+            />
+          </View>
 
-              <View style={estilos.seloMarca}>
-                <Text style={estilos.textoSelo}>{loja}</Text>
-              </View>
+          <View style={estilos.seloMarca}>
+            <Text style={estilos.textoSelo}>{loja}</Text>
+          </View>
 
-              <Text style={estilos.titulo}>Qual é o seu nome?</Text>
+          <Text style={estilos.titulo}>Qual é o seu nome?</Text>
 
-              <Text style={estilos.subtitulo}>
-                Vamos usar seu nome para chamar o seu pedido com carinho.
-              </Text>
-            </>
-          )}
+          <Text style={estilos.subtitulo}>
+            Vamos usar seu nome para chamar o seu pedido com carinho.
+          </Text>
 
-          <View style={[estilos.linhaEntrada, tecladoAberto && estilos.linhaEntradaCompacta]}>
+          <View style={estilos.linhaEntrada}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Digite seu nome"
               accessibilityValue={{ text: nome }}
               onPress={abrirTeclado}
-              style={[
-                estilos.campo,
-                tecladoAberto && estilos.campoAtivo,
-                tecladoAberto && estilos.campoFlex,
-              ]}
+              style={[estilos.campo, tecladoAberto && estilos.campoAtivo]}
             >
               {nome ? (
                 <Text style={estilos.textoCampo} numberOfLines={1}>
@@ -136,11 +113,7 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
               accessibilityLabel="Continuar"
               disabled={!nomeLimpo}
               onPress={continuar}
-              style={[
-                estilos.botao,
-                tecladoAberto && estilos.botaoCompacto,
-                !nomeLimpo && estilos.botaoDesligado,
-              ]}
+              style={[estilos.botao, !nomeLimpo && estilos.botaoDesligado]}
             >
               <Text style={estilos.textoBotao}>Continuar →</Text>
             </Pressable>
@@ -192,7 +165,7 @@ const estilos = StyleSheet.create({
   },
   zonaCartaoComTeclado: {
     flex: 44,
-    paddingHorizontal: 0,
+    justifyContent: 'flex-start',
   },
   zonaTeclado: {
     flex: 56,
@@ -216,19 +189,6 @@ const estilos = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
-  cartaoCompacto: {
-    maxWidth: 1360,
-    paddingVertical: 14,
-    paddingHorizontal: 22,
-    gap: 10,
-  },
-  cabecalhoCompacto: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 14,
-  },
   caixaLogo: {
     width: 92,
     height: 92,
@@ -247,38 +207,12 @@ const estilos = StyleSheet.create({
     height: 92,
     borderRadius: 20,
   },
-  caixaLogoCompacta: {
-    width: 52,
-    height: 52,
-    borderRadius: 13,
-    backgroundColor: temaTotem.superficie,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoCompacta: {
-    width: 52,
-    height: 52,
-    borderRadius: 13,
-  },
   seloMarca: {
     backgroundColor: temaTotem.roxoSuave,
     borderColor: temaTotem.roxoBorda,
     borderWidth: 1.5,
     paddingHorizontal: 20,
     paddingVertical: 6,
-    borderRadius: 999,
-  },
-  seloMarcaCompacto: {
-    backgroundColor: temaTotem.roxoSuave,
-    borderColor: temaTotem.roxoBorda,
-    borderWidth: 1.5,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
     borderRadius: 999,
   },
   textoSelo: {
@@ -288,23 +222,11 @@ const estilos = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
-  textoSeloCompacto: {
-    color: temaTotem.roxoEscuro,
-    fontSize: 13,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
   titulo: {
     color: temaTotem.texto,
     fontSize: 36,
     fontWeight: '900',
     textAlign: 'center',
-  },
-  tituloCompacto: {
-    color: temaTotem.texto,
-    fontSize: 26,
-    fontWeight: '900',
   },
   subtitulo: {
     color: temaTotem.textoSecundario,
@@ -316,12 +238,6 @@ const estilos = StyleSheet.create({
     width: '100%',
     gap: 14,
     marginTop: 4,
-  },
-  linhaEntradaCompacta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 0,
   },
   campo: {
     width: '100%',
@@ -339,10 +255,6 @@ const estilos = StyleSheet.create({
     borderWidth: 2.5,
     borderColor: temaTotem.laranja,
     backgroundColor: temaTotem.laranjaSuave,
-  },
-  campoFlex: {
-    flex: 1,
-    width: undefined,
   },
   textoCampo: {
     fontSize: 28,
@@ -372,12 +284,6 @@ const estilos = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
-  },
-  botaoCompacto: {
-    width: 'auto',
-    minHeight: 64,
-    minWidth: 230,
-    paddingHorizontal: 28,
   },
   botaoDesligado: {
     opacity: 0.35,
