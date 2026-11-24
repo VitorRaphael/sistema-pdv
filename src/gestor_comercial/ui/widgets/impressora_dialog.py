@@ -169,8 +169,8 @@ _DICA_DAS_COLUNAS = {
     48: "Bobina de 80mm na fonte normal.",
     64: "Bobina de 80mm na fonte condensada, que a impressão liga sozinha.",
     80: (
-        "Só para impressora que imprime 80 colunas: nem a fonte condensada de uma "
-        "térmica comum chega lá. Confira com a régua do cupom de teste."
+        "A térmica de 80mm imprime no máximo 64 colunas, nem na fonte condensada "
+        "chega a 80: o cupom é montado em 64 para não quebrar cada linha ao meio."
     ),
 }
 

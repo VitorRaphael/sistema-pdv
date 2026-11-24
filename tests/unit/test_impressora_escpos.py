@@ -469,6 +469,9 @@ class _Win32RawFalsa:
     def textln(self, _texto):
         pass
 
+    def _raw(self, _bytes):
+        pass
+
     def cut(self):
         pass
 
@@ -644,6 +647,9 @@ class _ConexaoFalsa:
     def textln(self, _texto):
         pass
 
+    def _raw(self, _bytes):
+        pass
+
     def cut(self):
         pass
 
@@ -696,3 +702,62 @@ def test_cupom_guardado_antes_da_escala_por_bloco_volta_sem_ela():
     )
 
     assert volta == [BlocoTexto("TOTAL", negrito=True, ampliado=True, escala=None)]
+
+
+# ---------------------------------------------------------------------------
+# Acentos: UMA página de código para o cupom inteiro (notas de 27/10)
+# ---------------------------------------------------------------------------
+
+
+def test_o_cupom_manda_uma_unica_pagina_de_codigo_e_os_acentos_nela():
+    """"DESCRIÇÃO" saía "DESCRIÇ||O": o python-escpos trocava de página (`ESC t n`)
+    no meio da palavra, com a numeração do perfil genérico, que não é a da
+    impressora. Agora é um `ESC t 2` (PC850) depois do reset e o texto vai
+    codificado em cp850 — `Ç` é 0x80 e `Ã` é 0xC7 nessa página."""
+    saida = _bytes_do_cupom([BlocoTexto("DESCRIÇÃO Março Manhã")])
+
+    assert saida.count(b"\x1bt") == 1
+    assert b"\x1bt\x02" in saida
+    assert b"DESCRI\x80\xc7O Mar\x87o Manh\xc6\n" in saida
+
+
+def test_caractere_fora_da_pagina_vira_interrogacao_e_nao_derruba_o_cupom():
+    saida = _bytes_do_cupom([BlocoTexto("Pedido 😀 pronto")])
+
+    assert b"Pedido ? pronto\n" in saida
+
+
+@pytest.mark.parametrize(
+    ("nome", "numero"), [("CP850", 2), ("cp860", 3), ("CP1252", 16)]
+)
+def test_a_pagina_de_codigo_troca_pela_variavel_de_ambiente(monkeypatch, nome, numero):
+    monkeypatch.setenv(impressora_escpos.VARIAVEL_DA_PAGINA_DE_CODIGO, nome)
+
+    saida = _bytes_do_cupom([BlocoTexto("ação")])
+
+    assert b"\x1bt" + bytes([numero]) in saida
+
+
+def test_pagina_de_codigo_desconhecida_cai_na_850(monkeypatch):
+    monkeypatch.setenv(impressora_escpos.VARIAVEL_DA_PAGINA_DE_CODIGO, "klingon")
+
+    assert b"\x1bt\x02" in _bytes_do_cupom([BlocoTexto("x")])
+
+
+# ---------------------------------------------------------------------------
+# Colunas: a bobina não imprime mais do que o papel tem
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("colunas", "bobina_mm", "efetivas"),
+    [(80, 80, 64), (64, 80, 64), (48, 80, 48), (32, 58, 32), (48, 58, 42), (80, 58, 42)],
+)
+def test_as_colunas_efetivas_nao_passam_do_que_a_bobina_imprime(colunas, bobina_mm, efetivas):
+    class _Cadastro:
+        pass
+
+    cadastro = _Cadastro()
+    cadastro.colunas, cadastro.bobina_mm, cadastro.nome = colunas, bobina_mm, "Cozinha"
+
+    assert impressora_escpos.colunas_efetivas(cadastro) == efetivas

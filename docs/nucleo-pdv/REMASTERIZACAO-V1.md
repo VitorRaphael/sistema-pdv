@@ -5949,3 +5949,42 @@ Testes: 11 do layout antigo de 48/64 colunas migrados para 44/47 e para o piso d
 ampliado, 80 colunas sem ampliação) e para corpo/destaque no recibo gravado.
 Suíte unit+integration 1520 verdes, 1 ignorada. Os testes de UI não rodaram neste
 ambiente (o Qt aborta).
+
+### 9.34 Acento certo, tamanho que chega à cozinha e colunas que cabem no papel ✅ CONCLUÍDO — 2026-11-24
+
+Queixa do Vitor, a partir de quatro fotos de cupons de cozinha da ELGIN I8
+(27/10, 48 e 80 colunas, 3x e 4x): "mexer no tamanho não muda nada", "DESCRIÇÃO"
+saindo "DESCRIÇ||O" e linhas quebradas ao meio. As tentativas anteriores
+(§9.22, §9.30, §9.31, §9.33) conferiram os BYTES no `Dummy` do python-escpos e
+nunca o papel; os três defeitos estavam fora do que elas testaram.
+
+**Diagnóstico (3 causas, nenhuma era o comando de escala).**
+1. **Acento.** `textln` do python-escpos escolhe a página de código caractere a
+   caractere pela tabela do perfil genérico e manda `ESC t n` no meio da palavra
+   (`DESCRI` `ESC t 0` `Ç` `ESC t 13` `Ã`...). A numeração do perfil não é a da
+   ELGIN I8, e o `ç`/`ã` saíam como `||`.
+2. **Tamanho.** O "Tamanho da fonte" (§9.33) só chegava ao recibo e à pré-conta.
+   O cupom da cozinha e o de cancelamento (as fotos) ficaram "como estavam" e
+   não tinham nenhum bloco ampliado.
+3. **Colunas.** "80 colunas" não cabe nem na fonte condensada (64 numa bobina de
+   80mm, 42 na de 58mm): a impressora quebrava cada linha em duas.
+Mais um erro de texto: o rótulo "Marco de impressão" (era "Marca").
+
+**O que mudou.**
+* `hardware/impressora_escpos.py`: UMA página de código por cupom (`ESC t 2`,
+  PC850, depois do reset) e o texto codificado pelo próprio sistema (`cp850`,
+  `replace`). `GESTOR_COMERCIAL_PAGINA_DE_CODIGO` troca por `CP860`/`CP1252` sem
+  mexer no código, caso uma loja tenha impressora diferente.
+  `colunas_efetivas()` limita o cadastro ao que a bobina imprime (80→64, 58mm→42);
+  o cupom inteiro é montado nessa largura.
+* `impressao_service`: a cozinha usa o mesmo quadro do recibo (réguas `====`,
+  DATA DE IMPRESSÃO e PEDIDO, título do relatório); o destino (MESA 7) sai em
+  destaque na escala do cadastro e os itens um passo atrás; o nome do item QUEBRA
+  em vez de ser cortado; em largura estreita o cabeçalho põe cada dado na sua
+  linha (o de duas colunas cortava o número do pedido). O cupom de teste ganhou
+  uma linha de acentos.
+
+**Ficou de fora.** A conferência NO PAPEL: nada aqui prova o que a impressora
+física faz. O teste é imprimir o "Teste de impressão" (linha de acentos) e o
+"Teste de fonte" na ELGIN I8; se o acento ainda sair errado, trocar a variável
+de ambiente acima. O cancelamento da cozinha ainda não segue o novo quadro.

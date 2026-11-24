@@ -57,6 +57,27 @@ BOBINA_PADRAO_MM = 80
 ESCALA_PADRAO = 2
 ESCALA_MAXIMA = 8
 
+# Quantas colunas a bobina IMPRIME de verdade, na fonte condensada: 384 pontos úteis
+# na de 58mm e 576 na de 80mm, a 9 pontos por caractere. Pedir mais que isso
+# (as "80 colunas" do seletor) faz a impressora quebrar cada linha no meio e
+# o cupom sai todo torto, como nas notas de 27/10. O sistema limita sozinho.
+COLUNAS_MAXIMAS_DA_BOBINA = {58: 42, 80: 64}
+
+# A página de código (ESC t n) é UMA só para o cupom inteiro. Antes o
+# python-escpos escolhia a página caractere a caractere pela tabela do perfil
+# "default", e a numeração dela não é a da ELGIN I8: o `ç` e o `ã` saíam como
+# `||` ("DESCRIÇ||O"). Agora o sistema manda `ESC t n` uma vez e codifica o
+# texto ele mesmo. PC850 é a do português que toda térmica tem; se a impressora
+# de uma loja preferir outra, `GESTOR_COMERCIAL_PAGINA_DE_CODIGO` troca sem
+# mexer no código (CP850, CP860 ou CP1252).
+PAGINAS_DE_CODIGO = {
+    "CP850": (2, "cp850"),
+    "CP860": (3, "cp860"),
+    "CP1252": (16, "cp1252"),
+}
+PAGINA_DE_CODIGO_PADRAO = "CP850"
+VARIAVEL_DA_PAGINA_DE_CODIGO = "GESTOR_COMERCIAL_PAGINA_DE_CODIGO"
+
 # Pasta onde caem os cupons do modo ARQUIVO quando ninguém informa caminho.
 # Mesma raiz do banco, vinda de `core/` e não do repository: `hardware/` não deve
 # depender da camada de dados. No `.exe`, é a pasta de dados própria da versão —
@@ -201,7 +222,7 @@ class ParametrosImpressora:
         return cls(
             nome=_nome_da(impressora),
             tipo_conexao=str(getattr(bruto, "value", bruto) or ""),
-            colunas=_colunas_de(impressora),
+            colunas=colunas_efetivas(impressora),
             bobina_mm=_bobina_de(impressora),
             escala_fonte=escala_de(impressora),
             vendor_id=getattr(impressora, "vendor_id", None),
@@ -269,7 +290,7 @@ def _sessao_de_impressao(
 ) -> Iterator[DriverImpressora]:
     tipo = _tipo_de_conexao(impressora)
     nome = _nome_da(impressora)
-    colunas = _colunas_de(impressora)
+    colunas = colunas_efetivas(impressora)
     escala = escala_de(impressora)
 
     if tipo == "ARQUIVO":
@@ -324,6 +345,7 @@ class _DriverEscpos:
         self._nome = nome
         self._escala = escala
         self._condensada = condensada
+        self._numero_da_pagina, self._codec = pagina_de_codigo()
 
     def _tamanho(self, bloco: BlocoTexto) -> int:
         # A escala fixa do bloco vem na frente de tudo: é o cupom de
@@ -341,6 +363,9 @@ class _DriverEscpos:
             # (papel acabou, cabo caiu), a impressora ficou com o último estilo
             # ligado na memória dela. Sem o reset, o cupom novo herdaria isso.
             self._conexao.hw("INIT")
+            # Página de código única, logo depois do reset (que a devolve ao
+            # padrão da fábrica): sem isso o acento depende da sorte.
+            self._conexao._raw(b"\x1bt" + bytes([self._numero_da_pagina]))
             for bloco in documento:
                 tamanho = self._tamanho(bloco)
                 # O tamanho vai EM TODO BLOCO, e sempre pelo `GS !` (o
@@ -364,7 +389,11 @@ class _DriverEscpos:
                     width=tamanho,
                     height=tamanho,
                 )
-                self._conexao.textln(bloco.texto)
+                # O texto é codificado AQUI, na página escolhida, e vai cru:
+                # `textln` do python-escpos trocaria de página no meio da
+                # palavra. `replace` põe `?` onde o caractere não existe na
+                # página, em vez de derrubar o cupom por um emoji no nome.
+                self._conexao._raw(codificar_texto(bloco.texto, self._codec) + b"\n")
             # Volta ao estado neutro antes de cortar: a impressora guarda o
             # último estilo entre trabalhos, e sem isso o próximo cupom sairia
             # inteiro em negrito ampliado.
@@ -602,6 +631,27 @@ def _bobina_de(impressora: "Impressora") -> int:
     """
     bobina = getattr(impressora, "bobina_mm", None)
     return bobina if bobina in COLUNAS_NA_FONTE_NORMAL else BOBINA_PADRAO_MM
+
+
+def pagina_de_codigo() -> tuple[int, str]:
+    """(número do `ESC t`, codec do Python) da página de código em uso."""
+    nome = os.environ.get(VARIAVEL_DA_PAGINA_DE_CODIGO, "").strip().upper()
+    return PAGINAS_DE_CODIGO.get(nome, PAGINAS_DE_CODIGO[PAGINA_DE_CODIGO_PADRAO])
+
+
+def codificar_texto(texto: str, codec: str) -> bytes:
+    """O texto nos bytes da página de código, sem nunca levantar exceção."""
+    return str(texto).encode(codec, errors="replace")
+
+
+def colunas_efetivas(impressora: "Impressora") -> int:
+    """As colunas que a bobina imprime de verdade: o cadastro, limitado ao físico.
+
+    "80 colunas" numa bobina de 80mm não cabe nem na fonte condensada (64), e o
+    papel sai com cada linha quebrada em duas. É este número, e não o cru do
+    cadastro, que o resto do sistema usa para montar o cupom.
+    """
+    return min(_colunas_de(impressora), COLUNAS_MAXIMAS_DA_BOBINA[_bobina_de(impressora)])
 
 
 def escala_de(impressora: "Impressora") -> int:

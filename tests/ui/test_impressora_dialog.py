@@ -572,7 +572,7 @@ def test_cada_botao_de_colunas_mostra_o_numero_e_explica_a_fonte(abrir):
 
     assert [botao.text() for botao in modal._botoes_colunas.values()] == ["32", "48", "64", "80"]
     assert "condensada" in modal._botoes_colunas[64].toolTip()
-    assert "régua do cupom de teste" in modal._botoes_colunas[80].toolTip()
+    assert "máximo 64 colunas" in modal._botoes_colunas[80].toolTip()
 
 
 @pytest.mark.parametrize("colunas", COLUNAS_POR_LINHA)

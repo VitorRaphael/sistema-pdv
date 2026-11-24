@@ -56,6 +56,7 @@ from gestor_comercial.hardware.impressora_escpos import (
     ParametrosImpressora,
     documento_de_json,
     documento_para_json,
+    colunas_efetivas,
     escala_de,
     usa_fonte_condensada,
 )
@@ -173,7 +174,7 @@ def _tamanhos_do_cupom(impressora: Impressora) -> tuple[int, "Fraction", int, in
     """
     destaque = escala_de(impressora)
     corpo = max(destaque - 1, 1)
-    largura = cupom.largura_util(max(int(impressora.colunas) // corpo, 1))
+    largura = cupom.largura_util(max(colunas_efetivas(impressora) // corpo, 1))
     return largura, Fraction(destaque, corpo), corpo, destaque
 
 
@@ -768,7 +769,7 @@ class ImpressaoService:
         cozinha faz ("o cliente desistiu ou foi erro?").
         """
         impressora = grupo.impressora
-        largura = cupom.largura_util(impressora.colunas)
+        largura = cupom.largura_util(colunas_efetivas(impressora))
 
         documento: Documento = [
             BlocoTexto("*** CANCELADO ***", negrito=True, centralizado=True),
@@ -849,24 +850,55 @@ class ImpressaoService:
         um preço menor do que um item parecer dois.
         """
         impressora = grupo.impressora
-        largura = cupom.largura_util(impressora.colunas)
+        # O tamanho do cadastro vale para a cozinha também: o destaque (o destino
+        # e o número do pedido) sai na escala escolhida e o corpo sobe um passo
+        # atrás (`_tamanhos_do_cupom`). Antes a cozinha ficava de fora e mexer
+        # no "Tamanho da fonte" não mudava nada no papel dela.
+        largura, _razao, corpo, destaque = _tamanhos_do_cupom(impressora)
+        largura_destaque = cupom.largura_util(colunas_efetivas(impressora) // destaque)
 
-        # O setor é o nome da impressora — é ela que define a praça (chapa,
-        # bar, cozinha). Passa pelo `quebrar` porque `impressoras.nome` aceita
-        # 80 caracteres e a bobina pode ter 20.
-        documento: Documento = [
-            BlocoTexto(linha, negrito=True, centralizado=True)
-            for linha in cupom.quebrar(f"Relatório para {impressora.nome}", largura)
-        ]
-        if comanda.origem == "TOTEM":
-            documento.append(
-                BlocoTexto(
-                    self._destino_da_comanda(comanda),
-                    negrito=True,
-                    centralizado=True,
-                    ampliado=True,
-                )
+        # O mesmo quadro do recibo (§9.32): réguas `====`, a loja, DATA DE
+        # IMPRESSÃO e PEDIDO na mesma linha e o título do relatório. O setor é o
+        # nome da impressora (chapa, bar, cozinha) e vai no título; o `cabecalho`
+        # quebra o que não couber na bobina.
+        titulo_do_relatorio = f"RELATÓRIO DE PRODUÇÃO - {impressora.nome.upper()}"
+        if largura >= recibo.LARGURA_MINIMA_RELATORIO:
+            documento: Documento = recibo.cabecalho(
+                self._dados_da_loja(),
+                "PRODUÇÃO",
+                comanda.id,
+                agora,
+                largura,
+                destaque,
+                subtitulo=titulo_do_relatorio,
             )
+        else:
+            # Corpo ampliado (3x/4x) numa bobina de 48 colunas: sobram 16 a 24
+            # colunas, e o cabeçalho de duas colunas cortaria o NÚMERO do pedido
+            # ("COMANDA 24/11/2026"). Aqui cada informação tem a sua linha.
+            documento = []
+            nome_da_loja = " ".join((self._dados_da_loja().nome or "").split())
+            if nome_da_loja:
+                documento.extend(
+                    BlocoTexto(linha, negrito=True, centralizado=True)
+                    for linha in cupom.quebrar(nome_da_loja.upper(), largura)
+                )
+            documento.extend(
+                BlocoTexto(linha, negrito=True, centralizado=True)
+                for linha in cupom.quebrar(titulo_do_relatorio, largura)
+            )
+            documento.append(BlocoTexto(cupom.separador(largura)))
+            documento.append(BlocoTexto(f"PEDIDO Nº {comanda.id}", negrito=True))
+            documento.append(BlocoTexto(cupom.data_hora_curta(agora)))
+        documento.append(BlocoTexto(cupom.separador(largura)))
+        # O DESTINO em destaque, para qualquer origem: é o que o cozinheiro lê de
+        # longe ("MESA 7", "BALCÃO", "TOTEM T-017") e o que o garçom confere ao
+        # pegar a bandeja.
+        for linha in cupom.quebrar(self._destino_da_comanda(comanda), largura_destaque):
+            documento.append(
+                BlocoTexto(linha, negrito=True, centralizado=True, ampliado=True)
+            )
+        if comanda.origem == "TOTEM":
             consumo = via_cliente.rotulo_tipo_consumo(comanda.tipo_consumo)
             if consumo:
                 documento.append(BlocoTexto(consumo, negrito=True, centralizado=True))
@@ -877,31 +909,8 @@ class ImpressaoService:
         if segunda_via:
             documento.append(BlocoTexto("2ª VIA", negrito=True, centralizado=True))
 
-        # `duas_colunas_ou_empilhado` e não `duas_colunas`: os dois lados são
-        # texto livre e `funcionarios.nome` aceita 120 caracteres, então numa
-        # bobina de 32 colunas o par não cabe — e é o NOME que a impressora
-        # cortaria. Não cabendo, cada um desce para a linha dele.
-        if comanda.origem == "TOTEM":
-            documento.append(BlocoTexto(f"Atendente: {self._nome_do_atendente(comanda)}"))
-        else:
-            documento.extend(
-                BlocoTexto(linha)
-                for linha in cupom.duas_colunas_ou_empilhado(
-                    self._destino_rotulado(comanda),
-                    f"Atendente: {self._nome_do_atendente(comanda)}",
-                    largura,
-                )
-            )
-        # Empilha em vez de cortar: numa bobina de 32 colunas o rótulo inteiro
-        # mais a data não cabem, e `duas_colunas` cortaria a palavra no meio
-        # ("Marco de impress"). Uma linha a mais custa menos que um rótulo
-        # mutilado logo no cabeçalho.
-        documento.extend(
-            BlocoTexto(linha)
-            for linha in cupom.duas_colunas_ou_empilhado(
-                "Marco de impressão:", cupom.data_hora_curta(agora), largura
-            )
-        )
+        for linha in cupom.quebrar(f"Atendente: {self._nome_do_atendente(comanda)}", largura):
+            documento.append(BlocoTexto(linha))
         documento.append(BlocoTexto(cupom.separador(largura)))
 
         # Consolida itens idênticos (mesmo produto e mesma observação) antes de
@@ -916,9 +925,7 @@ class ImpressaoService:
         descricoes = {item.produto.id: item.produto.descricao for item in grupo.itens}
 
         # A coluna QTD sai dos DADOS: 3 itens ocupam 1 caractere, 12 ocupam 2, e
-        # a descrição fica com o que sobrar. Fixar a largura da quantidade
-        # roubaria letra do nome do produto em todo cupom por causa de um
-        # pedido grande que talvez nunca aconteça.
+        # a descrição fica com o que sobrar.
         largura_qtd = max(
             [len(ROTULO_QTD), *(len(str(q)) for _, _, q, _ in agrupados)] or [len(ROTULO_QTD)]
         )
@@ -932,37 +939,36 @@ class ImpressaoService:
         documento.append(BlocoTexto(cupom.separador(largura)))
 
         for produto_id, nome, quantidade, observacao in agrupados:
+            # O nome QUEBRA em vez de ser cortado: com o corpo ampliado a linha
+            # tem 16 ou 24 colunas, e "2 Smash + 2 Fritas + 2 Coca KS" cortado
+            # em "2 Smash + 2 Frita" é o nome de outro pedido. A quantidade fica
+            # na primeira linha, encostada na direita; o resto desce recuado.
+            linhas_do_nome = cupom.quebrar(nome, largura_descricao) or [""]
             documento.append(
                 BlocoTexto(
-                    cupom.duas_colunas(
-                        cupom.truncar(nome, largura_descricao), str(quantidade), largura
-                    ),
+                    cupom.duas_colunas(linhas_do_nome[0], str(quantidade), largura),
                     negrito=True,
                 )
             )
+            for continuacao in linhas_do_nome[1:]:
+                documento.append(BlocoTexto(continuacao, negrito=True))
             for linha in cupom.linha_secundaria(descricoes.get(produto_id), largura):
                 documento.append(BlocoTexto(linha))
             # "[!]" chama atenção do cozinheiro pra uma instrução que muda o
             # preparo padrão — negrito exclusivo desta linha, é o que não pode
-            # passar batido no meio da correria. Descrição e observação nunca
-            # imprimem nada quando vazias: `linha_secundaria` devolve lista
-            # vazia, sem placeholder e sem linha em branco no papel.
+            # passar batido no meio da correria.
             for linha in cupom.linha_secundaria(observacao, largura, prefixo="[!] OBS: "):
                 documento.append(BlocoTexto(linha, negrito=True))
 
         documento.append(BlocoTexto(cupom.separador(largura)))
-        # O total de itens continua no rodapé junto do número do pedido: é a
-        # conferência que a cozinha faz antes de entregar a bandeja, e some
-        # dela custaria um erro de pedido para economizar uma linha.
+        # O total de itens: a conferência que a cozinha faz antes de entregar a
+        # bandeja.
         total_itens = sum(quantidade for _, _, quantidade, _ in agrupados)
         documento.append(
-            BlocoTexto(cupom.duas_colunas("TOTAL DE ITENS", str(total_itens), largura))
-        )
-        documento.append(
-            BlocoTexto(f"PEDIDO: {comanda.id}", negrito=True)
+            BlocoTexto(cupom.duas_colunas("TOTAL DE ITENS", str(total_itens), largura), negrito=True)
         )
         documento.append(BlocoTexto(cupom.separador(largura)))
-        return documento
+        return _aplicar_tamanho(documento, corpo, destaque)
 
     def _documento_recibo(
         self,
@@ -1121,7 +1127,7 @@ class ImpressaoService:
         agora: datetime,
     ) -> Documento:
         """Relatório de conferência da gaveta, com os números do `CaixaService`."""
-        largura = cupom.largura_util(impressora.colunas)
+        largura = cupom.largura_util(colunas_efetivas(impressora))
 
         documento: Documento = [BlocoTexto("FECHAMENTO DE CAIXA", negrito=True, centralizado=True)]
         if caixa.numero_sequencial_dia is not None and caixa.fechado_em is not None:
@@ -1350,7 +1356,7 @@ class ImpressaoService:
         confere se o que escolheu no cartão chegou à impressora — e, com 64 ou
         80 colunas, se a fonte condensada fez a régua caber numa linha.
         """
-        largura = cupom.largura_util(impressora.colunas)
+        largura = cupom.largura_util(colunas_efetivas(impressora))
         tipo = getattr(impressora.tipo_conexao, "value", impressora.tipo_conexao)
         condensada = usa_fonte_condensada(largura, impressora.bobina_mm)
 
@@ -1371,6 +1377,7 @@ class ImpressaoService:
             BlocoTexto(cupom.duas_colunas("Data", cupom.data_hora(agora), largura)),
             BlocoTexto(cupom.separador(largura)),
             BlocoTexto("Texto normal: ação, pão, café."),
+            BlocoTexto("DESCRIÇÃO · Março · Manhã · ÇÃÕ"),
             BlocoTexto("Texto em negrito", negrito=True),
             BlocoTexto("MESA 12", centralizado=True, ampliado=True),
             BlocoTexto(cupom.separador(largura)),
@@ -1401,7 +1408,7 @@ class ImpressaoService:
         caracteres, e mandar mais que isso faria a impressora cortar justamente
         no cupom que existe para conferir tamanho.
         """
-        largura = cupom.largura_util(impressora.colunas)
+        largura = cupom.largura_util(colunas_efetivas(impressora))
         escala_cadastrada = escala_de(impressora)
 
         documento: Documento = [

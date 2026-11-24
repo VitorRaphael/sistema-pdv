@@ -28,6 +28,7 @@ from gestor_comercial.domain.item_comanda import ItemComanda
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.domain.pagamento import Pagamento
 from gestor_comercial.domain.produto import Produto
+from gestor_comercial.hardware.impressora_escpos import colunas_efetivas
 from gestor_comercial.services import formatador_cupom as cupom
 from gestor_comercial.services.caixa_service import CaixaService
 from gestor_comercial.services.comanda_service import ComandaService
@@ -420,6 +421,8 @@ def test_item_de_outra_comanda_nao_entra_no_cupom(uow, impressao, driver, gerent
 def test_mesa_sai_ampliada_para_a_cozinha_ler_de_longe(
     uow, impressao, driver, gerente, caixa_aberto, mesa
 ):
+    """O destino é a linha que o cozinheiro lê de longe: sai em destaque, e o
+    "Tamanho da fonte" do cadastro vale para a cozinha também."""
     cozinha = nova_impressora(uow, "Cozinha", padrao=True)
     lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", cozinha)
     comanda = nova_comanda(uow, caixa_aberto, gerente, mesa)
@@ -427,14 +430,47 @@ def test_mesa_sai_ampliada_para_a_cozinha_ler_de_longe(
 
     impressao.imprimir_comanda(comanda.id)
 
-    # O layout de produção (§9.32) põe a mesa e o atendente na MESMA linha, e
-    # duas colunas não cabem numa linha ampliada: a mesa deixou de sair em
-    # destaque. Nenhum bloco do cupom de produção é ampliado — a asserção é
-    # pela ausência, para o dia em que alguém reintroduzir o destaque sem
-    # revisar a largura das colunas.
     ampliados = [bloco.texto for bloco in driver.blocos_de("Cozinha") if bloco.ampliado]
-    assert ampliados == []
-    assert f"MESA: {mesa.numero}" in driver.texto_de("Cozinha")
+    assert f"MESA {mesa.numero}" in ampliados
+
+
+@pytest.mark.parametrize(("escala", "corpo"), [(2, 1), (3, 2), (4, 3)])
+def test_o_tamanho_da_fonte_chega_ao_cupom_da_cozinha(
+    uow, impressao, driver, gerente, caixa_aberto, mesa, escala, corpo
+):
+    """Era o defeito das notas de 27/10: mexer no tamanho não mudava nada na
+    cozinha. Agora o destino sai na escala escolhida e os itens um passo atrás."""
+    cozinha = nova_impressora(uow, "Cozinha", padrao=True, colunas=48)
+    cozinha.bobina_mm = 80
+    cozinha.escala_fonte = escala
+    uow.commit()
+    lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", cozinha)
+    comanda = nova_comanda(uow, caixa_aberto, gerente, mesa)
+    novo_item(uow, comanda, lanche)
+
+    impressao.imprimir_comanda(comanda.id)
+    blocos = driver.blocos_de("Cozinha")
+
+    destino = next(b for b in blocos if b.texto == f"MESA {mesa.numero}")
+    item = next(b for b in blocos if "X-Burger" in b.texto)
+    assert destino.escala == escala
+    assert (item.escala or 1) == corpo
+
+
+def test_o_nome_comprido_do_item_quebra_em_vez_de_ser_cortado(
+    uow, impressao, driver, gerente, caixa_aberto, mesa
+):
+    cozinha = nova_impressora(uow, "Cozinha", padrao=True, colunas=32)
+    lanche = nova_categoria_com_produto(
+        uow, "Lanches", "2 Smash + 2 Fritas + 2 Coca KS Gelada", "20.00", cozinha
+    )
+    comanda = nova_comanda(uow, caixa_aberto, gerente, mesa)
+    novo_item(uow, comanda, lanche)
+
+    impressao.imprimir_comanda(comanda.id)
+    texto = driver.texto_de("Cozinha")
+
+    assert "Gelada" in texto  # o fim do nome não se perde
 
 
 # ----------------------------------------------------------------------
@@ -657,10 +693,9 @@ def test_cupom_de_producao_mostra_mesa_comanda_atendente_e_observacao(
     impressao.imprimir_comanda(comanda.id)
     texto = driver.texto_de("Cozinha")
 
-    assert "Relatório para Cozinha" in texto
-    assert f"MESA: {mesa.numero}" in texto
-    assert "Marco de impressão" in texto
-    assert f"PEDIDO: {comanda.id}" in texto
+    assert "RELATÓRIO DE PRODUÇÃO - COZINHA" in texto
+    assert f"MESA {mesa.numero}" in texto
+    assert f"PEDIDO Nº {comanda.id}" in texto
     assert f"Atendente: {gerente.nome}" in texto
     assert "[!] OBS: sem cebola" in texto
     assert "Pão, hambúrguer 180g e queijo" in texto
@@ -1215,26 +1250,30 @@ def test_o_cupom_de_teste_diz_bobina_fonte_e_escala(
     blocos = driver.blocos_de("Caixa 01")
     linhas = [bloco.texto for bloco in blocos]
 
-    assert cupom.duas_colunas("Bobina", f"{bobina_mm}mm", colunas) in linhas
-    assert cupom.duas_colunas("Fonte", fonte, colunas) in linhas
-    assert cupom.duas_colunas("Escala", f"{escala}x", colunas) in linhas
+    # A bobina imprime no máximo 42 (58mm) ou 64 (80mm) colunas: o cupom é
+    # montado nessa largura, e não nas "80 colunas" do cadastro.
+    largura = colunas_efetivas(impressora)
+    assert cupom.duas_colunas("Bobina", f"{bobina_mm}mm", largura) in linhas
+    assert cupom.duas_colunas("Fonte", fonte, largura) in linhas
+    assert cupom.duas_colunas("Escala", f"{escala}x", largura) in linhas
     assert [bloco.texto for bloco in blocos if bloco.ampliado] == ["MESA 12"]
 
 
 @pytest.mark.parametrize("colunas", [32, 48, 64, 80])
 def test_divisores_regua_e_valores_seguem_as_colunas(uow, impressao, driver, gerente, colunas):
     """As réguas, os tracejados e o valor encostado na direita contam as colunas
-    CADASTRADAS, em cada uma das quatro larguras do seletor (§9.22)."""
+    EFETIVAS: as do cadastro, limitadas ao que a bobina imprime (80 vira 64)."""
     impressora = nova_impressora(uow, "Caixa 01", padrao=True, colunas=colunas)
 
     impressao.imprimir_teste(impressora.id)
     linhas = [bloco.texto for bloco in driver.blocos_de("Caixa 01")]
 
+    efetivas = colunas_efetivas(impressora)
     tracejados = [linha for linha in linhas if linha and set(linha) == {"-"}]
-    assert tracejados and all(len(linha) == colunas for linha in tracejados)
-    assert cupom.regua(colunas) in linhas and len(cupom.regua(colunas)) == colunas
+    assert tracejados and all(len(linha) == efetivas for linha in tracejados)
+    assert cupom.regua(efetivas) in linhas and len(cupom.regua(efetivas)) == efetivas
     conexao = next(linha for linha in linhas if linha.startswith("Conexão"))
-    assert len(conexao) == colunas and conexao.endswith("ARQUIVO")
+    assert len(conexao) == efetivas and conexao.endswith("ARQUIVO")
 
 
 @pytest.mark.parametrize("colunas", [32, 40, 44])
@@ -1263,7 +1302,7 @@ def test_o_recibo_do_relatorio_usa_a_largura_cadastrada(
 ):
     """De 48 colunas para cima o recibo sai no layout do relatório: réguas de
     `=`, TOTAL pontilhado e toda linha de régua com a largura da bobina."""
-    nova_impressora(uow, "Balcão", padrao=True, colunas=colunas)
+    impressora = nova_impressora(uow, "Balcão", padrao=True, colunas=colunas)
     lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", None)
     comanda = nova_comanda(uow, caixa_aberto, gerente)
     novo_item(uow, comanda, lanche, quantidade=2)
@@ -1271,7 +1310,8 @@ def test_o_recibo_do_relatorio_usa_a_largura_cadastrada(
     impressao.imprimir_recibo(comanda.id)
     linhas = [bloco.texto for bloco in driver.blocos_de("Balcão")]
 
-    assert linhas[0] == "=" * colunas and linhas[-1] == "=" * colunas
+    efetivas = colunas_efetivas(impressora)
+    assert linhas[0] == "=" * efetivas and linhas[-1] == "=" * efetivas
     assert any(t.startswith("TOTAL") and t.endswith("R$ 40,00") for t in linhas)
 
 
@@ -1779,3 +1819,21 @@ def test_o_recibo_sai_com_o_corpo_ampliado_e_o_destaque_maior(
     assert max(b.escala for b in blocos) == escala
     assert min(b.escala for b in blocos) == escala - 1
     assert all(len(b.texto) * b.escala <= 64 for b in blocos)
+
+
+def test_cozinha_estreita_nao_perde_o_numero_do_pedido(
+    uow, impressao, driver, gerente, caixa_aberto, mesa
+):
+    """Corpo em 2x numa bobina de 48 colunas sobra com 24: o cabeçalho de duas
+    colunas cortava "COMANDA Nº 12" em "COMANDA". Cada dado tem a sua linha."""
+    cozinha = nova_impressora(uow, "Cozinha", padrao=True, colunas=48)
+    cozinha.bobina_mm = 80
+    cozinha.escala_fonte = 3
+    uow.commit()
+    lanche = nova_categoria_com_produto(uow, "Lanches", "X-Burger", "20.00", cozinha)
+    comanda = nova_comanda(uow, caixa_aberto, gerente, mesa)
+    novo_item(uow, comanda, lanche)
+
+    impressao.imprimir_comanda(comanda.id)
+
+    assert f"PEDIDO Nº {comanda.id}" in driver.texto_de("Cozinha")

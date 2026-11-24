@@ -581,7 +581,7 @@ def test_totem_cozinha_so_imprime_ao_quitar_e_nao_na_criacao_nem_no_parcial(
         assert r_quita.status_code == 201
         assert r_quita.json()["comanda_fechada"] is True
         assert len(envios) == 2
-        assert any("Relatório para" in doc for doc in envios)
+        assert any("RELATÓRIO DE PRODUÇÃO" in doc for doc in envios)
         assert any("RECIBO" in doc or "RELATÓRIO DE CONSUMO" in doc for doc in envios)
         assert all(i.impresso_em is not None for i in uow.itens.listar_por_comanda(comanda_id))
 
