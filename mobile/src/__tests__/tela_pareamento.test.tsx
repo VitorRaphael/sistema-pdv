@@ -11,7 +11,6 @@ import App from '../../App';
 
 jest.mock('expo-camera', () => ({
   CameraView: () => null,
-  useCameraPermissions: () => [{ granted: false, canAskAgain: true }, jest.fn()],
 }));
 
 jest.mock('expo-status-bar', () => ({

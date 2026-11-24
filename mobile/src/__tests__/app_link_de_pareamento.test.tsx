@@ -16,17 +16,18 @@ import { Alert, AlertButton, Linking } from 'react-native';
 import App from '../../App';
 import appJson from '../../app.json';
 
-/** A câmera do app: com permissão, o teste dispara a leitura por `mockLerNaCamera`. */
-const mockCamera = { permissao: { granted: false, canAskAgain: true } };
+/** O leitor do sistema: o teste dispara a leitura por `mockLerNaCamera`. */
 let mockLerNaCamera: ((leitura: { data: string }) => void) | null = null;
 
-jest.mock('expo-camera', () => ({
-  CameraView: (props: { onBarcodeScanned: (leitura: { data: string }) => void }) => {
-    mockLerNaCamera = props.onBarcodeScanned;
-    return null;
-  },
-  useCameraPermissions: () => [mockCamera.permissao, jest.fn()],
-}));
+jest.mock('expo-camera', () => {
+  const CameraView = () => null;
+  CameraView.launchScanner = jest.fn().mockResolvedValue(undefined);
+  CameraView.onModernBarcodeScanned = (f: (leitura: { data: string }) => void) => {
+    mockLerNaCamera = f;
+    return { remove: jest.fn() };
+  };
+  return { CameraView };
+});
 
 jest.mock('expo-status-bar', () => ({
   StatusBar: () => null,
@@ -127,7 +128,6 @@ function jaPareadoComo(papel: 'atendente' | 'totem') {
 beforeEach(() => {
   jest.clearAllMocks();
   ouvinteDoLink = null;
-  mockCamera.permissao = { granted: false, canAskAgain: true };
   mockLerNaCamera = null;
   linkComOAppFechado(null);
   jest.spyOn(Linking, 'addEventListener').mockImplementation(((
@@ -371,7 +371,6 @@ describe('link de pareamento com o app aberto (evento url)', () => {
 
   it('a câmera de dentro do app ("Conectar ao caixa") continua sem confirmação extra', async () => {
     jaPareadoComo('atendente');
-    mockCamera.permissao = { granted: true, canAskAgain: true };
     await render(<App />);
     expect(await screen.findByText('Salão')).toBeTruthy();
     const { FalhaDoNucleo } = jest.requireActual('../nucleo');

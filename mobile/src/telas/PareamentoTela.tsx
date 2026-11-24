@@ -14,7 +14,7 @@
  * QR velho passava por ele (B2.1).
  */
 
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView } from 'expo-camera';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -39,7 +39,6 @@ type Modo = 'camera' | 'digitar';
 
 export function PareamentoTela({ aoParear, link }: Props) {
   const [modo, setModo] = useState<Modo>('camera');
-  const [permissao, pedirPermissao] = useCameraPermissions();
   const [erro, setErro] = useState<string | null>(null);
   const [conferindo, setConferindo] = useState(false);
 
@@ -87,6 +86,27 @@ export function PareamentoTela({ aoParear, link }: Props) {
     setErro(null);
     batida('sucesso');
     void concluir(lido.url, lido.token, lido.papel);
+  }
+
+  // O leitor é o do sistema (Google code scanner no Android), e entrega o que leu
+  // por este evento. O leitor embutido na tela (`CameraView` com
+  // `onBarcodeScanned`) foi tirado em 2026-11-24: abria a câmera e nunca
+  // decodificava no aparelho do Vitor, enquanto este, o mesmo motor da câmera
+  // nativa, leu o QR do PDV. É um leitor só, sem permissão de câmera própria.
+  useEffect(() => {
+    const assinatura = CameraView.onModernBarcodeScanned?.(({ data }) => aoLerCodigo(data));
+    return () => assinatura?.remove();
+    // `aoLerCodigo` é recriada a cada render; a assinatura vale pela tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function abrirLeitorDoSistema() {
+    setErro(null);
+    try {
+      await CameraView.launchScanner({ barcodeTypes: ['qr'] });
+    } catch {
+      setErro('Não foi possível abrir o leitor do sistema. Use "Digitar à mão".');
+    }
   }
 
   // O link segue pelo mesmo caminho do QR lido aqui dentro. Um objeto novo por
@@ -177,7 +197,7 @@ export function PareamentoTela({ aoParear, link }: Props) {
 
           <Botao rotulo="Continuar" aoTocar={confirmarDigitado} />
           <Botao
-            rotulo="Usar a câmera"
+            rotulo="Ler o QR"
             variante="link"
             aoTocar={() => {
               setModo('camera');
@@ -201,29 +221,8 @@ export function PareamentoTela({ aoParear, link }: Props) {
         </Text>
       </View>
 
-      <View style={estilos.visor}>
-        {permissao?.granted ? (
-          <CameraView
-            style={StyleSheet.absoluteFill}
-            facing="back"
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={({ data }) => aoLerCodigo(data)}
-          />
-        ) : null}
-        {permissao?.granted ? (
-          <View pointerEvents="none" style={estilos.mira} />
-        ) : (
-          <View style={estilos.visorVazio}>
-            <Text style={estilos.ajuda}>
-              {permissao?.canAskAgain === false
-                ? 'A câmera está bloqueada para este aplicativo. Use "Digitar à mão" ou libere a câmera nas configurações do celular.'
-                : 'Para ler o código, o aplicativo precisa da câmera.'}
-            </Text>
-            {permissao?.canAskAgain !== false ? (
-              <Botao rotulo="Liberar câmera" aoTocar={() => void pedirPermissao()} />
-            ) : null}
-          </View>
-        )}
+      <View style={estilos.leitor}>
+        <Botao rotulo="Ler o QR do caixa" aoTocar={() => void abrirLeitorDoSistema()} />
       </View>
 
       <View style={estilos.conteudo}>
@@ -263,27 +262,7 @@ const estilos = StyleSheet.create({
   titulo: { color: cores.texto, fontSize: 26, fontWeight: '900' },
   ajuda: { color: cores.textoFraco, fontSize: 15, lineHeight: 21 },
   endereco: { color: cores.acento, fontSize: 14 },
-  visor: {
-    flex: 1,
-    margin: 24,
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: cores.superficie,
-    borderWidth: 1,
-    borderColor: cores.borda,
-  },
-  mira: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '22%',
-    width: '62%',
-    aspectRatio: 1,
-    borderWidth: 3,
-    borderColor: cores.acento,
-    borderRadius: 20,
-    opacity: 0.85,
-  },
-  visorVazio: { flex: 1, justifyContent: 'center', padding: 24, gap: 16 },
+  leitor: { flex: 1, justifyContent: 'center', padding: 24 },
   campoLongo: { minHeight: 90, textAlignVertical: 'top' },
   seletorPapel: { gap: 8, marginTop: 4 },
   opcoesPapel: { flexDirection: 'row', gap: 10 },

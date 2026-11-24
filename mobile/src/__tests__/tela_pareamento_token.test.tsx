@@ -12,17 +12,18 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { VERSAO_CONTRATO } from '../contrato';
 import { PareamentoTela } from '../telas/PareamentoTela';
 
-/** A câmera do app: com permissão, o teste dispara a leitura por `mockLerNaCamera`. */
-const mockCamera = { permissao: { granted: false, canAskAgain: true } };
+/** O leitor do sistema: o teste dispara a leitura por `mockLerNaCamera`. */
 let mockLerNaCamera: ((leitura: { data: string }) => void) | null = null;
 
-jest.mock('expo-camera', () => ({
-  CameraView: (props: { onBarcodeScanned: (leitura: { data: string }) => void }) => {
-    mockLerNaCamera = props.onBarcodeScanned;
-    return null;
-  },
-  useCameraPermissions: () => [mockCamera.permissao, jest.fn()],
-}));
+jest.mock('expo-camera', () => {
+  const CameraView = () => null;
+  CameraView.launchScanner = jest.fn().mockResolvedValue(undefined);
+  CameraView.onModernBarcodeScanned = (f: (leitura: { data: string }) => void) => {
+    mockLerNaCamera = f;
+    return { remove: jest.fn() };
+  };
+  return { CameraView };
+});
 
 const URL_DO_PDV = 'http://192.168.0.12:8000';
 
@@ -92,7 +93,6 @@ function rotasChamadas(espiao: ReturnType<typeof fingirNucleo>) {
 
 afterEach(() => {
   (globalThis as { fetch: unknown }).fetch = fetchOriginal;
-  mockCamera.permissao = { granted: false, canAskAgain: true };
   mockLerNaCamera = null;
 });
 
@@ -178,7 +178,6 @@ describe('PareamentoTela — confere o token na rota do papel lido', () => {
 
 describe('PareamentoTela — só caixa na rede do food truck (ajuste de segurança)', () => {
   it('câmera do app: QR do sistema com endereço de fora recusa sem falar com ninguém', async () => {
-    mockCamera.permissao = { granted: true, canAskAgain: true };
     const espiao = fingirNucleo(OK_MESAS);
     const aoParear = jest.fn();
     await render(<PareamentoTela aoParear={aoParear} />);
