@@ -87,7 +87,7 @@ As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-d
 | GET | `/api/v1/comandas/{id}` | a conta como está: itens (com `id`), total, status |
 | POST | `/api/v1/comandas/{id}/itens/{item_id}/cancelar` | cancela um item — **pede senha** |
 | POST | `/api/v1/comandas/{id}/cancelar` | cancela a conta inteira — **pede senha** |
-| POST | `/api/v1/comandas/{id}/fechar-conta` | trava itens (`EM_CONFERENCIA`) e imprime pré-conta |
+| POST | `/api/v1/comandas/{id}/fechar-conta` | imprime a pré-conta (a comanda continua `ABERTA`) |
 | GET | `/api/v1/comandas/{id}/pagamento` | resumo da conta para pagamento (`restante`, `por_pessoa`) |
 | POST | `/api/v1/comandas/{id}/pagamentos` | registra pagamento (`chave` opcional) e imprime recibo ao quitar |
 | GET | `/api/v1/funcionarios` | lista funcionários ativos, com `cargo` (consumo interno e "quem está atendendo") |
@@ -292,27 +292,33 @@ cupom. Falha de papel volta em `impressao`, nunca como erro, e o app não oferec
 
 ## Fechar conta e receber pagamento (2026-11-07)
 
-O mesmo caminho do PDV, sem regra nova: **Fechar conta** = "Gerar conta" (trava
-os itens e imprime a **pré-conta**); **Registrar pagamento** = "Receber
+O mesmo caminho do PDV: **Fechar conta** = "Gerar conta" (imprime a
+**pré-conta**, sem mudar a comanda); **Registrar pagamento** = "Receber
 pagamento" (e, ao quitar, o **recibo de pagamento** sai no papel). Só
 acrescenta rotas e campos: `versao_contrato` continua 1. `ItemDaComanda` ganhou
 `produto_id` (o app casa com a foto do cardápio).
 
 ### `POST /api/v1/comandas/{id}/fechar-conta`
 
-Sem corpo. `ABERTA → EM_CONFERENCIA` e a pré-conta na impressora padrão
-(gravar primeiro, imprimir depois: falha de papel é âmbar dentro do 200). Se a
-conta **já** estava em conferência, nada é regravado nem reimpresso e
-`impressao` vem `null` — o garçom que voltou à mesa segue ao pagamento.
-Comanda do totem (`origem = "TOTEM"`, 2026-11-22): trava do mesmo jeito, mas
-**não imprime pré-conta** — o cliente já levou a via do totem com o total — e
-`impressao` vem `null` (nada foi ao papel). Mesa e balcão não mudam.
+Sem corpo. Imprime a pré-conta na impressora padrão (falha de papel é âmbar
+dentro do 200) e **não muda a comanda**: ela continua `ABERTA`, aceitando
+itens, até o pagamento quitar. **O estado `EM_CONFERENCIA` deixou de existir**
+(2026-11-24): o botão pode ser tocado quantas vezes o cliente pedir a conta, e
+cada chamada imprime uma pré-conta. Se a conta já foi paga ou cancelada, nada é
+impresso e `impressao` vem `null`.
+Comanda do totem (`origem = "TOTEM"`, 2026-11-22): **não imprime pré-conta** — o
+cliente já levou a via do totem com o total — e `impressao` vem `null` (nada
+foi ao papel). Mesa e balcão imprimem.
 Resposta: a conta (abaixo) + `impressao`.
+
+O pagamento (`POST .../pagamentos`) **não exige mais** a pré-conta antes: a
+comanda `ABERTA` já recebe. Item só pode ser cancelado/removido se o total que
+sobrar ainda cobrir o que já foi recebido (409 caso contrário).
 
 ### `GET /api/v1/comandas/{id}/pagamento`
 
 ```json
-{"comanda_id": 48, "status": "EM_CONFERENCIA", "mesa_numero": 48, "atendente": "Ana",
+{"comanda_id": 48, "status": "ABERTA", "mesa_numero": 48, "atendente": "Ana",
  "itens": [{"produto_id": 7, "quantidade": 2, "descricao": "Aipim Frito", "valor": "40.00"}],
  "total": "44.00", "total_pago": "0.00", "restante": "44.00",
  "por_pessoa": ["44.00", "22.00", "14.67", "11.00", "8.80", "7.34"]}
@@ -400,8 +406,8 @@ token → **401**. Só leitura, sem corpo.
 }
 ```
 
-- Só comandas com `origem = "TOTEM"` **ainda não quitadas** (`ABERTA` ou
-  `EM_CONFERENCIA`, inclusive com pagamento parcial). Paga (`FECHADA`) ou
+- Só comandas com `origem = "TOTEM"` **ainda não quitadas** (`ABERTA`,
+  inclusive com pagamento parcial). Paga (`FECHADA`) ou
   cancelada (`CANCELADA`) sai da lista.
 - Ordem: **mais antiga primeiro** (`aberta_em`, depois `id`).
 - `numero`: o número do pedido no turno, como o totem e a via do cliente mostram.

@@ -99,6 +99,12 @@ def main() -> int:
     app.setWindowIcon(QIcon(str(recurso(ICONE_DO_APP))))
     _registrar_fonte_marca()
 
+    # A animação de passar o mouse em tudo que é clicável (ver `animacao_hover`).
+    from gestor_comercial.ui.animacao_hover import AnimadorDeHover
+
+    animador_de_hover = AnimadorDeHover(app)
+    app.installEventFilter(animador_de_hover)
+
     from gestor_comercial.ui.theme.controller import ThemeController
 
     ThemeController.instancia().aplicar_inicial()

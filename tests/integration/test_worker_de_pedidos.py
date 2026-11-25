@@ -49,7 +49,6 @@ def devendo(uow, auth, funcionarios, produto, funcionario, gerente, caixa_aberto
     pagamentos = PagamentoService(uow, auth, comandas, funcionarios)
     comanda = comandas.abrir_balcao()
     comandas.lancar_item(comanda.id, produto.id, 2)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(
         comanda.id, FormaPagamento.CONSUMO_INTERNO, D(produto.preco) * 2,
         traco_assinatura=ASSINATURA, funcionario_consumo_id=funcionario.id,

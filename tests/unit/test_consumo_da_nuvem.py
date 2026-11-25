@@ -89,7 +89,6 @@ def pagamentos(uow, auth, comandas, funcionarios):
 def _consumir(comandas, pagamentos, produto, funcionario_id, quantidade=1):
     comanda = comandas.abrir_balcao()
     comandas.lancar_item(comanda.id, produto.id, quantidade)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(
         comanda.id, FormaPagamento.CONSUMO_INTERNO, D(produto.preco) * quantidade,
         traco_assinatura=ASSINATURA, funcionario_consumo_id=funcionario_id,
@@ -193,7 +192,6 @@ def test_item_cancelado_nao_entra_na_retirada(
     comandas.lancar_item(comanda.id, produto.id, 1)
     cancelado = comandas.lancar_item(comanda.id, produto.id, 5)
     comandas.cancelar_item(cancelado.id, "Lançado errado", PIN_GERENTE)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(
         comanda.id, FormaPagamento.CONSUMO_INTERNO, D(produto.preco),
         traco_assinatura=ASSINATURA, funcionario_consumo_id=funcionario.id,

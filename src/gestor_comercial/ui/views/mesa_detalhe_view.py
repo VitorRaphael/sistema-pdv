@@ -1,29 +1,34 @@
-"""A tela da mesa: itens à esquerda, resumo e ações à direita (§9.27).
+"""A tela da mesa: o que foi pedido, o total e as ações da conta (§9.27).
 
-Substitui a `ComandaView`, que era uma fileira de seis pílulas no cabeçalho
-("+ Item", "2ª via", "Fechar conta", "Reabrir", "Receber pagamento", "Cancelar
-comanda" — todas com o mesmo peso, a destrutiva ao lado da de receber), a linha
-"Atendeu:" com um combo, duas tabelas e uma barra de TOTAL solta no pé. O
-mockup do Vitor (padrão "Solvix POS") reorganiza a mesma tela em peças:
+Desenho atual (2026-11), do mockup do Vitor:
 
-* **cabeçalho** — quem está operando, "Mesa 12", "Comanda #N · aberta há 42
-  min", e "← Mesas" / "+ Adicionar item";
-* **faixa** — o garçom responsável (`SeletorDeGarcom`) e a esteira
-  Atendimento → Produção → Conferência → Pagamento (`EsteiraDeStatus`);
-* **coluna esquerda** — "Aguardando envio", com o "Enviar à produção", e
-  "Itens em produção" (`CartaoDeItens`, o mesmo cartão duas vezes);
-* **coluna direita** — o `ComandaResumoWidget` e o `PainelAcoesWidget`.
+* **cabeçalho** — "Mesa 5" com o "← Mesas" embaixo, o cartão de quem atendeu (o
+  garçom, ou "Caixa" quando o pedido saiu do caixa) com a hora em que a mesa
+  abriu, e "+ Adicionar item". O garçom é só um aviso: não se escolhe aqui;
+* **"Aguardando envio"** — o que a cozinha ainda não viu, com o "Enviar para
+  cozinha" no pé. É uma tela TEMPORÁRIA: só existe enquanto há item para
+  mandar. Quando o último vai para a cozinha ela some, e "Itens enviados"
+  ocupa o espaço dela; volta quando o operador anota outro pedido;
+* **"Itens enviados"** — o que já foi, agrupado por produto e preço;
+* **coluna da direita** — o "Total da mesa" e os botões "Gerar conta", "Fechar
+  mesa" e "Cancelar comanda".
 
-Regra de negócio nenhuma mudou: cada botão chama o MESMO método de service que
-chamava na tela antiga, com as mesmas travas (PIN de gerente para cancelar
-item enviado, cancelar e reabrir a comanda; aviso de pendências ao sair).
+A comanda não tem estado de "mesa fechada". "Gerar conta" só imprime a
+pré-conta, quantas vezes pedirem. "Fechar mesa" abre o `PagamentoDialog` (valor
+total, o que já foi recebido e o restante) e a mesa só fecha quando a conta é
+quitada — até lá ela segue aberta e aceitando itens.
+
+Regra de negócio nenhuma mudou além disso: cada botão chama o MESMO método de
+service que chamava na tela antiga, com as mesmas travas (PIN de gerente para
+cancelar item enviado e cancelar a comanda; aviso de pendências ao sair, ao
+gerar a conta e ao fechar a mesa).
 
 ## Uma leitura do banco por recarga
 
 `atualizar()` pede ao service um `PainelDaComanda` — instantâneo imutável com
-itens, totais, garçom e etapa — e todas as peças pintam a partir dele. A tela
-antiga lia a `Comanda` do SQLAlchemy, uma consulta por item para o nome do
-produto e a lista inteira de funcionários, a cada item lançado.
+itens, totais e garçom — e todas as peças pintam a partir dele. A tela antiga
+lia a `Comanda` do SQLAlchemy, uma consulta por item para o nome do produto e a
+lista inteira de funcionários, a cada item lançado.
 
 ## Ciclo de vida (o RNF do Celeron)
 
@@ -31,17 +36,17 @@ A tela é montada uma vez, no boot, como as outras (§3.2): trocar de mesa é
 `carregar_comanda()`, que troca os dados. As linhas de item são recicladas pelo
 `CartaoDeItens`, e as que sobram numa troca de mesa são destruídas na hora
 (`deleteLater()` depois de desligadas pelo nome). Os sinais dos botões são
-ligados uma vez, na montagem — nenhum `lambda` por recarga capturando item.
-O relógio do "aberta há" só corre com a tela visível e não lê o banco.
+ligados uma vez, na montagem — nenhum `lambda` por recarga capturando item. Não
+há relógio: o horário de abertura é fixo e não precisa de timer.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QHideEvent, QKeySequence, QShortcut, QShowEvent
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -53,7 +58,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gestor_comercial.core.resilience import nao_deixa_escapar
 from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.services.cardapio_service import CardapioService
 from gestor_comercial.services.comanda_service import ComandaService, LinhaDoPainel, PainelDaComanda
@@ -63,29 +67,26 @@ from gestor_comercial.services.exceptions import (
     RecursoNaoEncontradoError,
     RegraDeNegocioError,
 )
-from gestor_comercial.services.funcionario_service import FuncionarioService
 from gestor_comercial.services.impressao_service import ImpressaoService
-from gestor_comercial.ui.rotulo_identidade import rotulo_do_operador
+from gestor_comercial.services.pagamento_service import PagamentoService
+from gestor_comercial.ui.formatacao import formatar_reais
 from gestor_comercial.ui.views.cancelamento_dialog import CancelamentoDialog
 from gestor_comercial.ui.widgets.adicionar_item_dialog import AdicionarItemDialog
 from gestor_comercial.ui.widgets.aviso_impressao import AvisoDeImpressao, executar_impressao
 from gestor_comercial.ui.widgets.aviso_temporario import AvisoTemporario
 from gestor_comercial.ui.widgets.cardapio_cartoes import (
     GLIFO_ENVIAR,
-    GLIFO_MAIS,
-    GLIFO_PANELA,
-    GLIFO_RELOGIO,
     BotaoComGlifo,
 )
-from gestor_comercial.ui.widgets.comanda_resumo import ComandaResumoWidget
-from gestor_comercial.ui.widgets.esteira_de_status import EsteiraDeStatus
+from gestor_comercial.ui.widgets.cartao_do_garcom import CartaoDoGarcom
 from gestor_comercial.ui.widgets.estilo import aplicar_propriedade
-from gestor_comercial.ui.widgets.itens_da_comanda import CartaoDeItens
+from gestor_comercial.ui.widgets.itens_da_comanda import CartaoDeEnviados, CartaoDePendentes
 from gestor_comercial.ui.widgets.layout_utils import rolagem_vertical
 from gestor_comercial.ui.widgets.modais import executar_modal
+from gestor_comercial.ui.widgets.pagamento_dialog import PagamentoDialog
+from gestor_comercial.ui.widgets.molde_com_sombra import MoldeComSombra
 from gestor_comercial.ui.widgets.painel_acoes import PainelAcoesWidget
-from gestor_comercial.ui.widgets.pin_pad_dialog import PinPadDialog
-from gestor_comercial.ui.widgets.seletor_de_garcom import SEM_GARCOM, OpcaoDeGarcom, SeletorDeGarcom
+from gestor_comercial.ui.widgets.total_da_mesa import TotalDaMesaWidget
 
 _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError, AcessoNegadoError)
 
@@ -93,53 +94,24 @@ _NADA_NOVO_PARA_IMPRIMIR = (
     "Nada novo para a produção: todos os itens desta comanda já foram enviados."
 )
 
-# A coluna do resumo e das ações tem largura fixa: são botões e três números,
-# e esticá-los num monitor largo só afastaria o rótulo do valor. Quem absorve a
-# largura da janela é a coluna dos itens, onde o nome do produto precisa dela.
-LARGURA_COLUNA_DIREITA_PX = 372
-
-# O "aberta há" muda de minuto em minuto; meio minuto de atraso é o pior caso.
-INTERVALO_RELOGIO_MS = 30_000
+# A coluna do total e das ações tem largura fixa: são botões e um número, e
+# esticá-los num monitor largo só afastaria o rótulo do valor. Quem absorve a
+# largura da janela são os cartões de itens, onde o nome do produto precisa dela.
+LARGURA_COLUNA_DIREITA_PX = 340
 
 # A linha de mensagem quebra em vez de empurrar os botões do cabeçalho.
 LARGURA_MAXIMA_MENSAGEM_PX = 460
 
-# O dobro do raio das duas pílulas do cabeçalho (18px) — ver `_montar_cabecalho`.
-ALTURA_BOTAO_CABECALHO_PX = 36
-
-# A partir de um dia inteiro, "aberta há 26h40" é conta que o operador não faz
-# de cabeça: vira a data e a hora em que a comanda abriu.
-UM_DIA = timedelta(days=1)
-
-
-def tempo_desde(inicio: datetime, agora: datetime) -> str:
-    """Quanto tempo passou, do jeito que se fala no balcão: "agora", "42 min", "1h05".
-
-    Recebe `agora` em vez de ler o relógio: quem mostra decide o instante, e o
-    teste não depende da hora em que roda. Relógio do Windows voltando (horário
-    de verão, acerto manual) dá "agora", e não um tempo negativo.
-    """
-    minutos = int((agora - inicio).total_seconds() // 60)
-    if minutos < 1:
-        return "agora"
-    if minutos < 60:
-        return f"{minutos} min"
-    return f"{minutos // 60}h{minutos % 60:02d}"
-
-
-def texto_de_abertura(aberta_em: datetime, agora: datetime) -> str:
-    """O pedaço do subtítulo que diz desde quando a comanda está aberta."""
-    if agora - aberta_em >= UM_DIA:
-        return f"aberta desde {aberta_em:%d/%m} às {aberta_em:%H:%M}"
-    tempo = tempo_desde(aberta_em, agora)
-    return "aberta agora" if tempo == "agora" else f"aberta há {tempo}"
+# O dobro do raio das duas pílulas do cabeçalho (26px) — ver `_montar_cabecalho`.
+ALTURA_BOTAO_CABECALHO_PX = 52
 
 
 class MesaDetalheView(QWidget):
-    """A comanda de uma mesa (ou do balcão): itens, totais e as ações da conta."""
+    """A comanda de uma mesa (ou do balcão): itens, total e as ações da conta."""
 
     voltar = Signal()
-    pagamento_solicitado = Signal(int)
+    # A conta foi quitada no recebimento: quem ouve imprime o recibo e volta às Mesas.
+    pagamento_concluido = Signal(int)
     comanda_cancelada = Signal(int)
 
     def __init__(
@@ -147,22 +119,16 @@ class MesaDetalheView(QWidget):
         comanda_service: ComandaService,
         cardapio_service: CardapioService,
         impressao_service: ImpressaoService,
-        funcionario_service: FuncionarioService,
+        pagamento_service: PagamentoService,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._comanda_service = comanda_service
         self._cardapio_service = cardapio_service
         self._impressao_service = impressao_service
-        self._funcionario_service = funcionario_service
+        self._pagamento_service = pagamento_service
         self._comanda_id: int | None = None
         self._painel: PainelDaComanda | None = None
-
-        # Parent `self`: o relógio morre com a tela, e só corre com ela visível
-        # (showEvent/hideEvent).
-        self._relogio = QTimer(self)
-        self._relogio.setInterval(INTERVALO_RELOGIO_MS)
-        self._relogio.timeout.connect(self._mostrar_tempo)
 
         self._montar_layout()
 
@@ -173,14 +139,19 @@ class MesaDetalheView(QWidget):
     def _montar_layout(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        layout.addLayout(self._montar_cabecalho())
-        layout.addWidget(self._montar_faixa())
+        layout.setSpacing(-6)  # as folgas das sombras já separam os cartões
+        layout.addWidget(MoldeComSombra(self._montar_cabecalho()))
 
         corpo = QHBoxLayout()
-        corpo.setSpacing(16)
-        corpo.addWidget(rolagem_vertical(self._montar_coluna_itens(), "mesaDetRolagem"), 1)
-        direita = rolagem_vertical(self._montar_coluna_resumo(), "mesaDetRolagem")
+        corpo.setSpacing(0)
+        # Os dois cartões de itens lado a lado, cada um na sua rolagem, e a
+        # coluna fixa do total na direita. O de "Aguardando envio" é escondido
+        # quando não há o que enviar; o de "Itens enviados" ocupa o vão.
+        self._rolagem_pendentes = rolagem_vertical(self._montar_coluna_pendentes(), "mesaDetRolagem")
+        corpo.addWidget(self._rolagem_pendentes, 5)
+        # Um pouco mais larga: é onde mora a tabela com o botão Cancelar.
+        corpo.addWidget(rolagem_vertical(self._montar_coluna_enviados(), "mesaDetRolagem"), 6)
+        direita = rolagem_vertical(self._montar_coluna_total(), "mesaDetRolagem")
         direita.setFixedWidth(LARGURA_COLUNA_DIREITA_PX)
         corpo.addWidget(direita)
         layout.addLayout(corpo, 1)
@@ -192,28 +163,40 @@ class MesaDetalheView(QWidget):
         self._atalho_enviar_f5 = QShortcut(QKeySequence("F5"), self)
         self._atalho_enviar_f5.activated.connect(self._imprimir_producao)
 
-    def _montar_cabecalho(self) -> QHBoxLayout:
-        cabecalho = QHBoxLayout()
-        cabecalho.setSpacing(10)
-        bloco = QVBoxLayout()
-        bloco.setSpacing(2)
-        self._sobrescrito = QLabel("")
-        self._sobrescrito.setObjectName("mesaDetSobrescrito")
-        bloco.addWidget(self._sobrescrito)
+    def _montar_cabecalho(self) -> QWidget:
+        faixa = QFrame()
+        faixa.setObjectName("mesaDetFaixa")
+        cabecalho = QHBoxLayout(faixa)
+        cabecalho.setContentsMargins(26, 18, 26, 18)
+        cabecalho.setSpacing(14)
+
+        esquerda = QVBoxLayout()
+        esquerda.setSpacing(6)
         self._titulo = QLabel("")
         self._titulo.setObjectName("mesaDetTitulo")
-        bloco.addWidget(self._titulo)
-        self._subtitulo = QLabel("")
-        self._subtitulo.setObjectName("mesaDetSubtitulo")
-        bloco.addWidget(self._subtitulo)
-        cabecalho.addLayout(bloco)
+        esquerda.addWidget(self._titulo)
+        self._botao_voltar = QPushButton("← Mesas")
+        self._botao_voltar.setProperty("variante", "pilula-voltar")
+        self._botao_voltar.setToolTip("Voltar para a grade de mesas.")
+        self._botao_voltar.setCursor(Qt.CursorShape.PointingHandCursor)
+        # A pílula tem raio de 18px e, na altura natural (~31px), o Qt IGNORA
+        # raio maior que meia altura e desenha o botão quadrado (a armadilha do
+        # §9.15, vista de novo na renderização). 36px é o dobro do raio, e a
+        # mesma altura do "Adicionar item" do outro lado.
+        self._botao_voltar.setFixedHeight(ALTURA_BOTAO_CABECALHO_PX)
+        self._botao_voltar.clicked.connect(self._voltar_clicado)
+        esquerda.addWidget(self._botao_voltar, 0, Qt.AlignmentFlag.AlignLeft)
+        cabecalho.addLayout(esquerda)
+
+        cabecalho.addStretch()
+        self._cartao_garcom = CartaoDoGarcom()
+        cabecalho.addWidget(self._cartao_garcom, 0, Qt.AlignmentFlag.AlignVCenter)
         cabecalho.addStretch()
 
         # A linha de mensagem e o aviso de impressão moram no cabeçalho, no vão
-        # entre o título e os botões. Numa linha própria entre a faixa e as
-        # colunas, os dois rótulos VAZIOS ocupavam ~70px de altura o tempo todo
-        # — e a 1366x738 era essa altura que faltava para a coluna das ações
-        # caber sem rolagem (medido na renderização).
+        # entre o cartão do garçom e o botão. Numa linha própria entre o
+        # cabeçalho e as colunas, os dois rótulos VAZIOS ocupavam ~70px de
+        # altura o tempo todo — e a 1366x738 era essa altura que faltava.
         mensagens = QVBoxLayout()
         mensagens.setSpacing(2)
         self._label_erro = AvisoTemporario("")
@@ -227,65 +210,26 @@ class MesaDetalheView(QWidget):
         self._aviso_impressao.setMaximumWidth(LARGURA_MAXIMA_MENSAGEM_PX)
         mensagens.addWidget(self._aviso_impressao, 0, Qt.AlignmentFlag.AlignRight)
         cabecalho.addLayout(mensagens)
-        cabecalho.addSpacing(6)
 
-        self._botao_voltar = QPushButton("← Mesas")
-        self._botao_voltar.setProperty("variante", "pilula-voltar")
-        self._botao_voltar.setToolTip("Voltar para a grade de mesas.")
-        self._botao_voltar.setCursor(Qt.CursorShape.PointingHandCursor)
-        # A pílula tem raio de 18px e, na altura natural (~31px), o Qt IGNORA
-        # raio maior que meia altura e desenha o botão quadrado (a armadilha do
-        # §9.15, vista de novo na renderização). 36px é o dobro do raio, e a
-        # mesma altura do "Adicionar item" ao lado.
-        self._botao_voltar.setFixedHeight(ALTURA_BOTAO_CABECALHO_PX)
-        self._botao_voltar.clicked.connect(self._voltar_clicado)
-        cabecalho.addWidget(self._botao_voltar, 0, Qt.AlignmentFlag.AlignVCenter)
-
-        self._botao_add_item = BotaoComGlifo(
-            "Adicionar item", GLIFO_MAIS, "acento_texto", "pilula_disabled_texto", centrado=True
-        )
+        self._botao_add_item = QPushButton("Adicionar item")
         self._botao_add_item.setObjectName("mesaDetBotaoAdicionar")
         self._botao_add_item.setFixedHeight(ALTURA_BOTAO_CABECALHO_PX)
         self._botao_add_item.setToolTip("Busca no cardápio e lança na comanda.")
         self._botao_add_item.setCursor(Qt.CursorShape.PointingHandCursor)
         self._botao_add_item.clicked.connect(self._abrir_modal_adicionar_item)
-        cabecalho.addWidget(self._botao_add_item, 0, Qt.AlignmentFlag.AlignVCenter)
-        return cabecalho
-
-    def _montar_faixa(self) -> QFrame:
-        faixa = QFrame()
-        faixa.setObjectName("mesaDetFaixa")
-        linha = QHBoxLayout(faixa)
-        linha.setContentsMargins(16, 10, 18, 10)
-        linha.setSpacing(16)
-        self._seletor_garcom = SeletorDeGarcom(self._opcoes_de_garcom)
-        self._seletor_garcom.garcom_escolhido.connect(self._ao_escolher_garcom)
-        linha.addWidget(self._seletor_garcom)
-        linha.addStretch()
-        self._esteira = EsteiraDeStatus()
-        linha.addWidget(self._esteira)
+        cabecalho.addWidget(self._botao_add_item, 0, Qt.AlignmentFlag.AlignTop)
         return faixa
 
-    def _montar_coluna_itens(self) -> QWidget:
+    def _montar_coluna_pendentes(self) -> QWidget:
         coluna = QWidget()
         coluna.setObjectName("mesaDetColuna")
         dentro = QVBoxLayout(coluna)
         dentro.setContentsMargins(0, 0, 0, 0)
-        dentro.setSpacing(14)
+        dentro.setSpacing(0)
 
-        self._cartao_pendentes = CartaoDeItens(
-            glifo=GLIFO_RELOGIO,
-            titulo="Aguardando envio",
-            subtitulo="Revise os itens antes de enviar para a cozinha.",
-            vazio="Nenhum item esperando envio.",
-            rotulo_acao="Remover",
-            # Item que a cozinha ainda não viu é rascunho, sem rastro a
-            # preservar: sai direto, sem PIN e sem confirmação.
-            dica_acao="Remover da lista (ainda não foi enviado à produção).",
-            destaque=True,
-        )
+        self._cartao_pendentes = CartaoDePendentes()
         self._botao_enviar = BotaoComGlifo(
-            "Enviar à produção",
+            "Enviar para cozinha",
             GLIFO_ENVIAR,
             "mesa_detalhe_enviar_texto",
             "pilula_disabled_texto",
@@ -297,43 +241,46 @@ class MesaDetalheView(QWidget):
         )
         self._botao_enviar.setCursor(Qt.CursorShape.PointingHandCursor)
         self._botao_enviar.clicked.connect(self._imprimir_producao)
-        self._cartao_pendentes.adicionar_ao_cabecalho(self._botao_enviar)
-        self._cartao_pendentes.acao_pedida.connect(self._remover_linha)
-        dentro.addWidget(self._cartao_pendentes)
-
-        self._cartao_enviados = CartaoDeItens(
-            glifo=GLIFO_PANELA,
-            titulo="Itens em produção",
-            subtitulo="Já enviados e registrados na comanda.",
-            vazio="Nada foi enviado para a produção ainda.",
-            rotulo_acao="Cancelar",
-            # Já foi para a chapa: a partir daqui é registro de auditoria, e
-            # a única saída é cancelar com PIN de gerente e motivo (§3.6).
-            dica_acao="Solicitar cancelamento. Já foi enviado à produção — exige senha do gerente.",
-        )
-        self._pilula_unidades = QLabel("")
-        self._pilula_unidades.setObjectName("mesaDetPilula")
-        self._cartao_enviados.adicionar_ao_cabecalho(self._pilula_unidades)
-        self._cartao_enviados.acao_pedida.connect(self._cancelar_linha)
-        dentro.addWidget(self._cartao_enviados)
-        dentro.addStretch()
+        self._cartao_pendentes.adicionar_ao_rodape(self._botao_enviar)
+        self._cartao_pendentes.quantidade_pedida.connect(self._alterar_quantidade)
+        dentro.addWidget(MoldeComSombra(self._cartao_pendentes), 1)
         return coluna
 
-    def _montar_coluna_resumo(self) -> QWidget:
+    def _montar_coluna_enviados(self) -> QWidget:
         coluna = QWidget()
         coluna.setObjectName("mesaDetColuna")
         dentro = QVBoxLayout(coluna)
         dentro.setContentsMargins(0, 0, 0, 0)
+        dentro.setSpacing(0)
+
+        self._cartao_enviados = CartaoDeEnviados()
+        self._cartao_enviados.cancelamento_pedido.connect(self._cancelar_linha)
+        dentro.addWidget(MoldeComSombra(self._cartao_enviados), 1)
+        return coluna
+
+    def _montar_coluna_total(self) -> QWidget:
+        # Um cartão só: o total no alto e os botões no pé.
+        cartao = QFrame()
+        cartao.setObjectName("mesaDetCartao")
+        dentro = QVBoxLayout(cartao)
+        dentro.setContentsMargins(20, 18, 20, 16)
         dentro.setSpacing(14)
-        self._resumo = ComandaResumoWidget()
-        dentro.addWidget(self._resumo)
+        self._total = TotalDaMesaWidget()
+        dentro.addWidget(self._total)
+        # O vão entre o total e os botões: as ações moram no pé da coluna.
+        dentro.addStretch(1)
         self._acoes = PainelAcoesWidget()
-        self._acoes.fechar_conferencia.connect(self._gerar_conta)
-        self._acoes.receber_pagamento.connect(self._solicitar_pagamento)
-        self._acoes.reabrir.connect(self._reabrir_comanda)
+        self._acoes.gerar_conta.connect(self._gerar_conta)
+        self._acoes.fechar_mesa.connect(self._fechar_mesa)
         self._acoes.cancelar_comanda.connect(self._cancelar_comanda)
         dentro.addWidget(self._acoes)
-        dentro.addStretch()
+        # O cartão vai dentro de um contêiner liso: a regra da rolagem deixa
+        # transparente o widget que ela segura, e o cartão tem fundo próprio.
+        coluna = QWidget()
+        coluna.setObjectName("mesaDetColuna")
+        envoltorio = QVBoxLayout(coluna)
+        envoltorio.setContentsMargins(0, 0, 0, 0)
+        envoltorio.addWidget(MoldeComSombra(cartao))
         return coluna
 
     # ------------------------------------------------------------------
@@ -370,11 +317,8 @@ class MesaDetalheView(QWidget):
         painel = self._comanda_service.painel_da_comanda(self._comanda_id)
         self._painel = painel
 
-        self._sobrescrito.setText(rotulo_do_operador(self._comanda_service.auth.usuario_logado))
         self._titulo.setText(painel.origem)
-        self._mostrar_tempo()
-        self._seletor_garcom.mostrar(painel.atendente_id, painel.atendente_nome, painel.atendente_cargo)
-        self._esteira.mostrar(painel.etapa)
+        self._cartao_garcom.mostrar(painel.atendente_nome, painel.aberta_em, datetime.now())
 
         totem_pendente = painel.totem_aguardando_pagamento
         self._cartao_pendentes.definir_titulo(
@@ -382,72 +326,20 @@ class MesaDetalheView(QWidget):
         )
         self._cartao_pendentes.mostrar(painel.pendentes, acao_ligada=painel.aberta)
         self._cartao_enviados.mostrar(painel.enviados, acao_ligada=painel.aberta)
-        self._pilula_unidades.setText(f"{painel.unidades_enviadas} un.")
-        self._pilula_unidades.setVisible(bool(painel.enviados))
-        self._resumo.mostrar(painel)
+        # A tela de "Aguardando envio" é temporária: só aparece enquanto há item
+        # para mandar. Escondê-la devolve a largura dela a "Itens enviados".
+        self._rolagem_pendentes.setVisible(bool(painel.pendentes))
+        self._botao_enviar.setText(f"Enviar para cozinha · {formatar_reais(painel.total_pendente)}")
+        self._total.mostrar(painel)
         self._acoes.mostrar(painel)
 
         self._botao_add_item.setEnabled(painel.aberta)
-        # Envio só com algo pendente na comanda aberta — a fechada não recebe
-        # mais item, e comanda TOTEM não paga só vai para a cozinha ao quitar.
+        # Envio só com algo pendente na comanda aberta — e comanda TOTEM não paga
+        # só vai para a cozinha ao quitar.
         pode_enviar = painel.aberta and bool(painel.pendentes) and not totem_pendente
         self._botao_enviar.setEnabled(pode_enviar)
         self._atalho_enviar_ctrl_enter.setEnabled(pode_enviar)
         self._atalho_enviar_f5.setEnabled(pode_enviar)
-
-    def _mostrar_tempo(self) -> None:
-        """O "Comanda #N · aberta há 42 min" do cabeçalho. Não lê o banco."""
-        if self._painel is None:
-            return
-        self._subtitulo.setText(
-            f"Comanda #{self._painel.comanda_id} · {texto_de_abertura(self._painel.aberta_em, datetime.now())}"
-        )
-
-    @nao_deixa_escapar()
-    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (override Qt)
-        super().showEvent(event)
-        self._mostrar_tempo()
-        self._relogio.start()
-
-    @nao_deixa_escapar()
-    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802 (override Qt)
-        self._relogio.stop()
-        super().hideEvent(event)
-
-    # ------------------------------------------------------------------
-    # Garçom
-    # ------------------------------------------------------------------
-
-    def _opcoes_de_garcom(self) -> list[OpcaoDeGarcom]:
-        """Quem pode atender (§3.11): os funcionários ativos, e o já vinculado
-        mesmo que tenha sido desativado depois — senão o nome dele sumiria da
-        comanda só por abrir a lista."""
-        opcoes: list[OpcaoDeGarcom] = [(None, SEM_GARCOM)]
-        ativos = self._funcionario_service.listar_ativos()
-        painel = self._painel
-        if painel is not None and painel.atendente_id is not None:
-            if all(funcionario.id != painel.atendente_id for funcionario in ativos):
-                opcoes.append((painel.atendente_id, painel.atendente_nome or ""))
-        opcoes.extend((funcionario.id, funcionario.nome) for funcionario in ativos)
-        return opcoes
-
-    def _ao_escolher_garcom(self, funcionario_id: int | None) -> None:
-        if self._painel is None:
-            return
-        if funcionario_id == self._painel.atendente_id:
-            # Escolheu quem já estava: nada a gravar, só devolve o cartão ao
-            # item único do instantâneo.
-            self._seletor_garcom.mostrar(
-                self._painel.atendente_id, self._painel.atendente_nome, self._painel.atendente_cargo
-            )
-            return
-        try:
-            self._comanda_service.definir_atendente(self._painel.comanda_id, funcionario_id)
-        except _ERROS_SERVICE as erro:
-            self.atualizar()
-            self._mostrar_mensagem(str(erro), sucesso=False)
-            return
-        self.atualizar()
 
     # ------------------------------------------------------------------
     # Itens
@@ -463,16 +355,24 @@ class MesaDetalheView(QWidget):
         aplicar_propriedade(self._label_erro, "tom", "sucesso" if sucesso else "erro")
         self._label_erro.setText(texto)
 
-    def _remover_linha(self, linha: LinhaDoPainel) -> None:
-        """Remove um item que ainda não foi para a produção — sem PIN, é rascunho."""
+    def _alterar_quantidade(self, linha: LinhaDoPainel, quantidade: int) -> None:
+        """O `− 1 +` de um item pendente. No 1, o "−" remove o item.
+
+        Item que a cozinha ainda não viu é rascunho, sem rastro a preservar: muda
+        e sai direto, sem PIN e sem confirmação.
+        """
         try:
-            for item_id in linha.item_ids:
-                self._comanda_service.remover_item(item_id)
+            if quantidade <= 0:
+                for item_id in linha.item_ids:
+                    self._comanda_service.remover_item(item_id)
+            else:
+                self._comanda_service.alterar_quantidade(linha.item_ids[0], quantidade)
         except _ERROS_SERVICE as erro:
             self._mostrar_mensagem(str(erro), sucesso=False)
             return
         self.atualizar()
-        self._mostrar_mensagem(f"{linha.nome} removido com sucesso.", sucesso=True)
+        if quantidade <= 0:
+            self._mostrar_mensagem(f"{linha.nome} removido com sucesso.", sucesso=True)
 
     def _cancelar_linha(self, linha: LinhaDoPainel) -> None:
         """Cancela uma linha já enviada: PIN de gerente e motivo, item por item.
@@ -573,22 +473,21 @@ class MesaDetalheView(QWidget):
     # ------------------------------------------------------------------
 
     def _gerar_conta(self) -> None:
-        """"Gerar Conta": trava os itens e imprime a pré-conta, sem modal.
+        """"Gerar conta": imprime a pré-conta. Não muda nada na comanda.
 
-        O cartão de confirmação (§9.23) saiu: o clique já é a intenção, e o
-        operador via o mesmo total que está no resumo ao lado. Quem grava o
-        status continua sendo o `fechar_para_conferencia` do service.
+        O botão é sempre o mesmo e pode ser tocado quantas vezes o cliente pedir
+        a conta. Item ainda não enviado passa antes pelo aviso de pendências: a
+        pré-conta lista a comanda inteira, e o total da tela só conta o que a
+        cozinha já viu.
         """
         if self._comanda_id is None:
             return
+        self._resolver_pendencias("Gerar conta", self._imprimir_pre_conta)
+
+    def _imprimir_pre_conta(self) -> None:
+        assert self._comanda_id is not None
         comanda_id = self._comanda_id
         self._label_erro.setText("")
-        try:
-            self._comanda_service.fechar_para_conferencia(comanda_id)
-        except _ERROS_SERVICE as erro:
-            self._mostrar_mensagem(str(erro), sucesso=False)
-            return
-
         try:
             resultado = executar_impressao(lambda: self._impressao_service.imprimir_pre_conta(comanda_id))
         except _ERROS_SERVICE as erro:
@@ -601,52 +500,33 @@ class MesaDetalheView(QWidget):
         if resultado.sucesso:
             self._mostrar_mensagem("Conta gerada. Pré-conta impressa — leve até a mesa.", sucesso=True)
 
-    def _reabrir_comanda(self) -> None:
-        """Volta a comanda para ABERTA, com PIN de gerente — a pré-conta já foi emitida."""
-        if self._comanda_id is None:
-            return
-        modal = PinPadDialog.para_reabertura(self._comanda_service.auth, self)
-        if executar_modal(modal) != QDialog.DialogCode.Accepted:
-            return
-        pin_gerente = modal.pin_confirmado or ""
+    def _fechar_mesa(self) -> None:
+        """"Fechar mesa": abre o recebimento. A mesa só fecha quando a conta é quitada.
 
-        self._label_erro.setText("")
-        try:
-            self._comanda_service.reabrir(self._comanda_id, pin_gerente)
-        except _ERROS_SERVICE as erro:
-            self._mostrar_mensagem(str(erro), sucesso=False)
-            return
-        self.atualizar()
-        self._mostrar_mensagem("Comanda reaberta. Itens liberados novamente.", sucesso=True)
-
-    def _solicitar_pagamento(self) -> None:
-        """"Fechar Mesa": vai ao pagamento, com ou sem pré-conta emitida.
-
-        O `PagamentoService` só recebe conta em conferência — é o que impede
-        item novo entrar numa conta sendo paga. Se o operador pulou o "Gerar
-        Conta", a tela faz a mesma transição por baixo, sem imprimir. Item
-        ainda não enviado à cozinha passa antes pelo aviso de pendências: a
-        conferência trava a comanda, e ele ficaria preso sem ir para a chapa.
+        Não tranca nada: o diálogo mostra o valor total e o restante, aceita
+        pagamento parcial e, se o operador o fechar antes de quitar, a comanda
+        continua aberta com o que já foi recebido.
         """
         if self._comanda_id is None or self._painel is None:
             return
-        if not self._painel.aberta:
-            self.pagamento_solicitado.emit(self._comanda_id)
-            return
-        self.tentar_sair(self._conferir_e_ir_ao_pagamento)
+        self._resolver_pendencias("Fechar mesa", self._abrir_recebimento)
 
-    def _conferir_e_ir_ao_pagamento(self) -> None:
+    def _abrir_recebimento(self) -> None:
         assert self._comanda_id is not None
         comanda_id = self._comanda_id
         self._label_erro.setText("")
         try:
-            self._comanda_service.fechar_para_conferencia(comanda_id)
+            modal = PagamentoDialog(self._pagamento_service, comanda_id, self)
         except _ERROS_SERVICE as erro:
-            self.atualizar()
             self._mostrar_mensagem(str(erro), sucesso=False)
             return
+        executar_modal(modal)
+        if modal.quitada:
+            self.pagamento_concluido.emit(comanda_id)
+            return
+        # Fechou sem quitar: pode ter entrado um pagamento parcial, e a tela
+        # precisa mostrar "Já recebido" e o que falta.
         self.atualizar()
-        self.pagamento_solicitado.emit(comanda_id)
 
     def _cancelar_comanda(self) -> None:
         if self._comanda_id is None:
@@ -689,19 +569,27 @@ class MesaDetalheView(QWidget):
         navegação externa (`MainWindow`, sidebar, logout) que tente tirar o
         operador desta tela.
         """
-        if not self.possui_itens_pendentes():
-            ao_sair()
-            return
-        self._abrir_modal_saida_com_pendencias(ao_sair)
+        self._resolver_pendencias("Sair", ao_sair)
 
-    def _abrir_modal_saida_com_pendencias(self, ao_sair: Callable[[], None]) -> None:
+    def _resolver_pendencias(self, acao: str, ao_resolver: Callable[[], None]) -> None:
+        """Faz `ao_resolver` só depois de o operador decidir o que fazer com o pendente.
+
+        `acao` é o nome do que ele estava fazendo ("Sair", "Gerar conta", "Fechar
+        mesa") e entra nos botões: "Enviar e Sair", "Enviar e Gerar conta".
+        """
+        if not self.possui_itens_pendentes():
+            ao_resolver()
+            return
+        self._abrir_modal_pendencias(acao, ao_resolver)
+
+    def _abrir_modal_pendencias(self, acao: str, ao_resolver: Callable[[], None]) -> None:
         caixa = QMessageBox(self)
         caixa.setWindowTitle("Itens pendentes")
         caixa.setText("Existem itens pendentes que não foram enviados. O que deseja fazer?")
         caixa.setIcon(QMessageBox.Icon.Warning)
 
-        botao_enviar = caixa.addButton("Enviar e Sair", QMessageBox.ButtonRole.AcceptRole)
-        botao_descartar = caixa.addButton("Descartar Pendências e Sair", QMessageBox.ButtonRole.DestructiveRole)
+        botao_enviar = caixa.addButton(f"Enviar e {acao}", QMessageBox.ButtonRole.AcceptRole)
+        botao_descartar = caixa.addButton(f"Descartar Pendências e {acao}", QMessageBox.ButtonRole.DestructiveRole)
         botao_continuar = caixa.addButton("Continuar Editando", QMessageBox.ButtonRole.RejectRole)
         caixa.setDefaultButton(botao_enviar)
         caixa.setEscapeButton(botao_continuar)
@@ -713,20 +601,20 @@ class MesaDetalheView(QWidget):
         clicado = caixa.clickedButton()
 
         if clicado is botao_enviar:
-            # Sai só se o pedido foi registrado. A tela antiga decidia pela
+            # Segue só se o pedido foi registrado. A tela antiga decidia pela
             # linha de mensagem VAZIA — e o envio que dá certo escreve "Pedido
             # enviado… com sucesso!" nela, então o operador nunca saía (§9.27).
             if self._imprimir_producao():
-                ao_sair()
+                ao_resolver()
         elif clicado is botao_descartar:
-            self._descartar_pendencias(ao_sair)
+            self._descartar_pendencias(ao_resolver)
         # botao_continuar (ou fechar a caixa): permanece na mesa atual.
 
-    def _descartar_pendencias(self, ao_sair: Callable[[], None]) -> None:
+    def _descartar_pendencias(self, ao_continuar: Callable[[], None]) -> None:
         assert self._comanda_id is not None
         # Relê do banco em vez de confiar no instantâneo da tela: o que se
         # apaga tem que ser o pendente de AGORA.
         for linha in self._comanda_service.painel_da_comanda(self._comanda_id).pendentes:
             for item_id in linha.item_ids:
                 self._comanda_service.remover_item(item_id)
-        ao_sair()
+        ao_continuar()

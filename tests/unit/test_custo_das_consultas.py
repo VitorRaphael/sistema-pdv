@@ -296,9 +296,9 @@ def test_grade_de_mesas_nao_cresce_com_o_historico_da_mesa(uow, comandas, gerent
 def test_grade_de_mesas_acha_a_comanda_em_uso_de_cada_mesa(uow, comandas, gerente, produto, caixa_aberto):
     """A consulta única tem que enxergar o mesmo que `buscar_aberta_por_mesa`."""
     ocupada = uow.mesas.salvar(Mesa(numero=11, status=StatusMesa.OCUPADA))
-    conferencia = uow.mesas.salvar(Mesa(numero=12, status=StatusMesa.OCUPADA))
+    outra_ocupada = uow.mesas.salvar(Mesa(numero=12, status=StatusMesa.OCUPADA))
     livre = uow.mesas.salvar(Mesa(numero=13, status=StatusMesa.LIVRE))
-    for mesa, status in ((ocupada, StatusComanda.ABERTA), (conferencia, StatusComanda.EM_CONFERENCIA)):
+    for mesa, status in ((ocupada, StatusComanda.ABERTA), (outra_ocupada, StatusComanda.ABERTA)):
         uow.comandas.salvar(
             Comanda(
                 status=status,
@@ -322,11 +322,11 @@ def test_grade_de_mesas_acha_a_comanda_em_uso_de_cada_mesa(uow, comandas, gerent
 
     em_uso = comandas.comandas_em_uso_por_mesa()
 
-    assert set(em_uso) == {ocupada.id, conferencia.id}
+    assert set(em_uso) == {ocupada.id, outra_ocupada.id}
     assert livre.id not in em_uso
     assert em_uso[ocupada.id].status is StatusComanda.ABERTA
-    assert em_uso[conferencia.id].status is StatusComanda.EM_CONFERENCIA
-    for mesa in (ocupada, conferencia):
+    assert em_uso[outra_ocupada.id].status is StatusComanda.ABERTA
+    for mesa in (ocupada, outra_ocupada):
         assert em_uso[mesa.id].id == uow.comandas.buscar_aberta_por_mesa(mesa.id).id
 
 

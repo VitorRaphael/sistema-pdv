@@ -200,11 +200,9 @@ def _construir_qss(t: dict[str, str]) -> str:
     cima do fundo fosco do painel do terminal. */
     QWidget#loginBarraTema {{ background: transparent; }}
 
-    /* Halo radial laranja quente atrás da logo diluindo suavemente até o bege
-    claro + linha vertical separando os dois painéis. */
+    /* Degradê linear diagonal laranja→branco (claro) / halo escuro (escuro) + linha vertical separando os dois painéis. */
     QFrame#loginPainelMarca {{
-        background: qradialgradient(cx:0.26, cy:0.42, radius:0.88, fx:0.24, fy:0.38,
-            stop:0 {t['halo_centro']}, stop:0.42 {t['halo_meio']}, stop:1 {t['bg_marca']});
+        background: {t['painel_marca_fundo']};
         border-right: 1px solid {t['divisor_vertical']};
     }}
     QLabel#loginMarcaSelo {{
@@ -219,7 +217,7 @@ def _construir_qss(t: dict[str, str]) -> str:
     }}
     QLabel#loginLogoImagem {{ background: transparent; }}
     QLabel#loginTitulo {{ color: {t['texto']}; font-size: 34px; font-weight: 800; }}
-    QLabel#loginTituloAcento {{ color: {t['acento']}; font-size: 28px; font-weight: 800; }}
+    QLabel#loginTituloAcento {{ color: {t['marca_acento_texto']}; font-size: 28px; font-weight: 800; }}
     QLabel#loginSubtitulo {{ color: {t['texto_fraco']}; font-size: 13px; font-weight: 500; }}
     QFrame#loginDivisor {{ background: {t['borda']}; max-height: 1px; min-height: 1px; }}
     QLabel#loginRodapeMarca {{ color: {t['texto']}; font-size: 13px; font-weight: 700; }}
@@ -227,8 +225,7 @@ def _construir_qss(t: dict[str, str]) -> str:
 
     /* Halo roxo no lado do terminal: o espelho do halo laranja da marca. */
     QFrame#loginPainelTerminal {{
-        background: qradialgradient(cx:0.74, cy:0.42, radius:0.88, fx:0.76, fy:0.38,
-            stop:0 {t['halo_roxo_centro']}, stop:0.42 {t['halo_roxo_meio']}, stop:1 {t['bg_terminal']});
+        background: {t['painel_terminal_fundo']};
     }}
     QFrame#loginCartao {{
         background: {t['superficie']};
@@ -297,6 +294,7 @@ def _construir_qss(t: dict[str, str]) -> str:
     QPushButton#loginTecla {{
         background: {t['superficie_2']};
         border: 1px solid {t['borda']};
+        border-bottom: {t['tecla_borda_baixo']};
         border-radius: 10px;
         color: {t['texto']};
         font-size: 17px;

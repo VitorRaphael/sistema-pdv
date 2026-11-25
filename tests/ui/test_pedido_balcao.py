@@ -34,47 +34,8 @@ def test_pedido_balcao_abre_comanda_sem_mesa(qapp, comandas, gerente, caixa_aber
     assert abertas[0].mesa_id is None
 
 
-def test_comanda_do_totem_aparece_na_lista_e_abre_ao_clicar(
-    qapp, uow, comandas, gerente, caixa_aberto
-):
-    """T8: pedido do totem aparece como 'TOTEM T-001 · aguardando pagamento' e é clicável."""
-    import uuid
-    from decimal import Decimal
-    from PySide6.QtWidgets import QLabel
-
-    from gestor_comercial.domain.categoria import Categoria
-    from gestor_comercial.domain.produto import Produto
-    from gestor_comercial.services.comanda_service import ItemParaLancar
-
-    cat = uow.categorias.salvar(Categoria(nome="Lanches", ativo=True))
-    prod = uow.produtos.salvar(
-        Produto(nome="X-Burger", preco=Decimal("20.00"), categoria_id=cat.id, ativo=True)
-    )
-    uow.commit()
-
-    criado = comandas.criar_pedido_totem([ItemParaLancar(prod.id, 1)], str(uuid.uuid4()))
-
-    view = MesasView(comandas)
-    abertas = []
-    view.comanda_aberta.connect(abertas.append)
-    view.carregar_mesas()
-
-    textos = [lbl.text() for lbl in view.findChildren(QLabel)]
-    assert any("TOTEM T-001 · aguardando pagamento" in t for t in textos), textos
-
-    botao_totem = next(
-        b
-        for b in view.findChildren(QPushButton)
-        if b.objectName() == f"comandaBalcao-{criado.comanda.id}"
-    )
-    botao_totem.click()
-
-    assert len(abertas) == 1
-    assert abertas[0].id == criado.comanda.id
-
-
 def test_mesa_detalhe_totem_nao_pago_desliga_envio_e_sai_sem_pergunta(
-    qapp, uow, comandas, cardapio, impressao, funcionarios, gerente, caixa_aberto
+    qapp, uow, comandas, cardapio, impressao, pagamentos, gerente, caixa_aberto
 ):
     """F2a: comanda TOTEM não paga mostra 'Aguardando pagamento', desliga envio/atalhos e sai sem pergunta."""
     import uuid
@@ -93,10 +54,10 @@ def test_mesa_detalhe_totem_nao_pago_desliga_envio_e_sai_sem_pergunta(
 
     criado = comandas.criar_pedido_totem([ItemParaLancar(prod.id, 1)], str(uuid.uuid4()))
 
-    tela = MesaDetalheView(comandas, cardapio, impressao, funcionarios)
+    tela = MesaDetalheView(comandas, cardapio, impressao, pagamentos)
     tela.carregar_comanda(criado.comanda)
 
-    assert tela._cartao_pendentes._titulo.text() == "Aguardando pagamento"
+    assert tela._cartao_pendentes._cabecalho.titulo.text() == "1. Aguardando pagamento"
     assert not tela._botao_enviar.isEnabled()
     assert not tela._atalho_enviar_f5.isEnabled()
     assert not tela._atalho_enviar_ctrl_enter.isEnabled()
@@ -104,20 +65,3 @@ def test_mesa_detalhe_totem_nao_pago_desliga_envio_e_sai_sem_pergunta(
     saiu: list[bool] = []
     tela.tentar_sair(lambda: saiu.append(True))
     assert saiu == [True]
-
-
-def test_botao_totem_filtra_o_painel_so_para_pedidos_do_totem(
-    qapp, uow, comandas, gerente, caixa_aberto
-):
-    """O PDV ganha o atalho "Totem N" que o app do atendente já tem."""
-    view = MesasView(comandas)
-    assert view._botao_totem.text() == "Totem  0"
-
-    view._botao_totem.click()
-    assert view._so_totem is True
-    assert view._botao_totem.property("ativo") == "true"
-    assert view._titulo_comandas.text() == "TOTEM · AGUARDANDO PAGAMENTO"
-
-    view._botao_totem.click()
-    assert view._so_totem is False
-    assert view._titulo_comandas.text() == "COMANDAS ATIVAS"

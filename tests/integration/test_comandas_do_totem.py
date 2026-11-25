@@ -147,10 +147,10 @@ def test_pagar_pedido_do_totem_pela_api_do_atendente_imprime_cozinha_e_recibo_co
     assert conta.json()["mesa_numero"] is None
     assert conta.json()["total"] == "20.00"
 
-    # Fecha a conta (ABERTA → EM_CONFERENCIA) e paga tudo.
+    # "Fechar conta" do totem não imprime nem muda a comanda; depois paga tudo.
     fechada = api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente)
     assert fechada.status_code == 200
-    assert fechada.json()["status"] == "EM_CONFERENCIA"
+    assert fechada.json()["status"] == "ABERTA"
     assert driver.cupons_de("Chapa") == 0
     cupons_no_caixa = driver.cupons_de("Caixa")
 
@@ -261,7 +261,7 @@ def test_painel_do_totem_traz_numero_nome_total_abertura_e_unidades(
     assert datetime.fromisoformat(linha["aberta_em"]) == aberta_em
 
 
-def test_painel_do_totem_mantem_conta_em_conferencia_com_pagamento_parcial(
+def test_painel_do_totem_mantem_a_conta_com_pagamento_parcial(
     api, cabecalho_atendente, cabecalho_totem, caixa_do_gerente, produto, impressoras
 ):
     """Pago em parte ainda está aguardando; o total continua o da conta."""
@@ -380,8 +380,8 @@ def test_fechar_conta_do_totem_nao_imprime_pre_conta_e_quitar_imprime_cozinha_e_
     fechada = api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente)
 
     assert fechada.status_code == 200
-    assert fechada.json()["status"] == "EM_CONFERENCIA"
-    # Nada foi ao papel: `impressao` vem `null`, como na conta que já estava em conferência.
+    assert fechada.json()["status"] == "ABERTA"
+    # Nada foi ao papel: `impressao` vem `null` para o pedido do totem.
     assert fechada.json()["impressao"] is None
     assert driver.cupons_de("Caixa") == 1
     assert "CONFERÊNCIA" not in driver.texto_de("Caixa")
@@ -420,7 +420,7 @@ def test_fechar_conta_de_mesa_e_balcao_continua_imprimindo_a_pre_conta(
         fechada = api.post(f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente)
 
         assert fechada.status_code == 200
-        assert fechada.json()["status"] == "EM_CONFERENCIA"
+        assert fechada.json()["status"] == "ABERTA"
         assert fechada.json()["impressao"]["sucesso"] is True
         assert driver.cupons_de("Caixa") == cupons_esperados
     assert driver.texto_de("Caixa").count("CONFERÊNCIA") == 2

@@ -2,9 +2,10 @@
  * A conta de uma mesa — a tela que abre ao tocar numa mesa ocupada (2026-11-07):
  * o que foi pedido, "Adicionar itens" e "Fechar conta".
  *
- * "Fechar conta" é o "Gerar conta" do PDV: o Núcleo trava os itens e imprime a
- * pré-conta; daqui o garçom segue para o recebimento (`PagamentoTela`). Conta já
- * em conferência não aceita item novo, então o botão vira "Receber pagamento".
+ * "Fechar conta" é o "Gerar conta" do PDV: o Núcleo imprime a pré-conta (quantas
+ * vezes pedirem — a conta não tranca nem muda de estado); daqui o garçom segue
+ * para o recebimento (`PagamentoTela`). Conta já paga ou cancelada não aceita
+ * item novo e não tem mais o que cobrar, então o botão some.
  *
  * O atendente lança e atende com liberdade total e **sem senha**. A única coisa
  * que pede senha é cancelar — um item ou a conta inteira — e esta é a tela onde
@@ -42,7 +43,8 @@ import {
   comanda as buscarComanda,
   fecharConta,
 } from '../nucleo';
-import { Botao, Campo, Cartao, Toque, batida } from '../ui';
+import { Botao, Cartao, Toque, batida } from '../ui';
+import { EntradaDeTexto } from './EntradaDeTexto';
 import { useFotosDoCardapio } from './useFotosDoCardapio';
 import { IconeMais, IconeVoltar, MiniaturaDoProduto, numerosTabulares, visual } from './visualAtendente';
 
@@ -54,7 +56,7 @@ type Props = {
   aoVoltar: () => void;
   /** "Adicionar itens": abre o cardápio nesta mesa. */
   aoAdicionarItens: () => void;
-  /** A conta ficou em conferência (pré-conta mandada ao papel): segue ao recebimento.
+  /** A pré-conta foi mandada ao papel: segue ao recebimento.
    * Recebe o aviso âmbar quando a pré-conta não saiu, ou `null`. */
   aoFecharConta: (avisoDaPreConta: string | null) => void;
   /** A conta inteira foi cancelada: a mesa está livre, o salão precisa reler. */
@@ -215,8 +217,7 @@ export function ContaTela({
         {!aberta ? (
           <Cartao tom="aviso" style={estilos.cartaoAviso}>
             <Text style={estilos.avisoTexto}>
-              Esta conta já foi fechada para conferência: não aceita item novo. Siga para o
-              recebimento.
+              Esta conta já foi encerrada (paga ou cancelada): não aceita item novo.
             </Text>
           </Cartao>
         ) : null}
@@ -268,20 +269,22 @@ export function ContaTela({
           <Text style={estilos.totalRotulo}>TOTAL DA CONTA</Text>
           <Text style={[estilos.total, numerosTabulares]}>R$ {conta.total}</Text>
         </View>
-        <Toque
-          accessibilityRole="button"
-          accessibilityLabel={aberta ? 'Fechar conta' : 'Receber pagamento'}
-          accessibilityState={{ disabled: !temItens || fechando, busy: fechando }}
-          disabled={!temItens || fechando}
-          onPress={aberta ? () => void fechar() : () => aoFecharConta(null)}
-          style={[estilos.fechar, !temItens && estilos.fecharDesligado]}
-        >
-          {fechando ? (
-            <ActivityIndicator color={visual.acentoTexto} />
-          ) : (
-            <Text style={estilos.fecharTexto}>{aberta ? 'Fechar conta' : 'Receber pagamento'}</Text>
-          )}
-        </Toque>
+        {aberta ? (
+          <Toque
+            accessibilityRole="button"
+            accessibilityLabel="Fechar conta"
+            accessibilityState={{ disabled: !temItens || fechando, busy: fechando }}
+            disabled={!temItens || fechando}
+            onPress={() => void fechar()}
+            style={[estilos.fechar, !temItens && estilos.fecharDesligado]}
+          >
+            {fechando ? (
+              <ActivityIndicator color={visual.acentoTexto} />
+            ) : (
+              <Text style={estilos.fecharTexto}>Fechar conta</Text>
+            )}
+          </Toque>
+        ) : null}
         {aberta && temItens ? (
           <Botao
             rotulo="Cancelar a conta inteira"
@@ -404,20 +407,23 @@ function FormularioDeCancelamento({
         </Text>
         <Text style={estilos.cartaoTexto}>{aviso}</Text>
 
-        <Campo
-          value={motivo}
-          onChangeText={setMotivo}
+        {/* Teclado próprio (ver `EntradaDeTexto`): letras para o motivo, números para a senha. */}
+        <EntradaDeTexto
+          valor={motivo}
+          aoMudar={setMotivo}
+          tipo="letras"
+          rotulo="Motivo do cancelamento"
           placeholder="Motivo (obrigatório)"
-          accessibilityLabel="Motivo do cancelamento"
           maxLength={200}
         />
-        <Campo
-          value={senha}
-          onChangeText={setSenha}
+        <EntradaDeTexto
+          valor={senha}
+          aoMudar={setSenha}
+          tipo="numeros"
+          rotulo="Senha do caixa"
           placeholder="Senha do caixa"
-          accessibilityLabel="Senha do caixa"
-          secureTextEntry
-          keyboardType="number-pad"
+          maxLength={12}
+          mascarar
         />
 
         {erro ? <Text style={estilos.erro}>{erro}</Text> : null}

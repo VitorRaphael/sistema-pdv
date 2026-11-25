@@ -33,7 +33,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
@@ -53,6 +52,7 @@ import {
 } from '../nucleo';
 import { Cartao, Toque, batida } from '../ui';
 import { AssinaturaPad } from './AssinaturaPad';
+import { TecladoDeNumeros } from './TecladoProprio';
 import { useFotosDoCardapio } from './useFotosDoCardapio';
 import { IconeCheck, IconeVoltar, MiniaturaDoProduto, numerosTabulares, visual } from './visualAtendente';
 
@@ -65,7 +65,7 @@ type Props = {
   numeroDoTotem?: string | null;
   /** O aviso âmbar da pré-conta que não saiu (vem do "Fechar conta"), ou `null`. */
   avisoDaPreConta: string | null;
-  /** "Voltar à mesa": a conta continua em conferência, com o que já foi recebido. */
+  /** "Voltar à mesa": a conta continua aberta, com o que já foi recebido. */
   aoVoltar: () => void;
   /** A conta quitada e o aviso lido: de volta ao salão. */
   aoConcluir: () => void;
@@ -121,12 +121,24 @@ function paraOCampo(valor: string): string {
   return valor.replace('.', ',');
 }
 
-/** Aceita dígitos e UM separador, no máximo duas casas: o que o campo de dinheiro pode conter. */
-export function filtrarValorDigitado(texto: string): string {
-  const limpo = texto.replace(/[^\d.,]/g, '').replace('.', ',');
-  const [inteiro, ...resto] = limpo.split(',');
-  if (resto.length === 0) return inteiro;
-  return `${inteiro},${resto.join('').slice(0, 2)}`;
+/** Quantos dígitos o valor aceita: até R$ 999.999,99. */
+const MAXIMO_DE_DIGITOS = 8;
+
+/**
+ * "1000" → "10,00": o valor é digitado em centavos, como no numpad do PDV (a
+ * vírgula entra sozinha). É só a forma de mostrar o que o garçom digitou, não
+ * é conta. Sem dígito nenhum, devolve vazio.
+ */
+export function valorDosDigitos(digitos: string): string {
+  const limpos = digitos.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (limpos === '') return '';
+  const cheio = limpos.padStart(3, '0');
+  return `${cheio.slice(0, -2).replace(/^0+(?=\d)/, '')},${cheio.slice(-2)}`;
+}
+
+/** "206,00" → "20600": o valor que a conta sugere, de volta para o teclado. */
+function digitosDoValor(valor: string): string {
+  return valor.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 }
 
 export function PagamentoTela({
@@ -146,7 +158,11 @@ export function PagamentoTela({
   const [erro, setErro] = useState<string | null>(null);
   const [pessoas, setPessoas] = useState(1);
   const [forma, setForma] = useState<FormaDePagamento | null>(null);
-  const [valor, setValor] = useState('');
+  /** O valor recebido, em centavos digitados no teclado próprio (ver `valorDosDigitos`). */
+  const [digitos, setDigitos] = useState('');
+  /** Logo depois de a tela sugerir o restante, o primeiro dígito começa um valor novo. */
+  const [sugerido, setSugerido] = useState(false);
+  const valor = valorDosDigitos(digitos);
   const [enviando, setEnviando] = useState(false);
   /** O que o último recebimento parcial deixou, para a tela dizer. */
   const [parcial, setParcial] = useState<string | null>(null);
@@ -177,7 +193,8 @@ export function PagamentoTela({
     try {
       const lida = await contaParaPagamento(conexao, comandaId);
       setConta(lida);
-      setValor(paraOCampo(lida.restante));
+      setDigitos(digitosDoValor(paraOCampo(lida.restante)));
+      setSugerido(true);
       setErro(null);
     } catch (falha) {
       tratar(falha, 'Não foi possível ler a conta.');
@@ -200,6 +217,19 @@ export function PagamentoTela({
 
   const chaveDoPagamento = useRef(criarControleDeChave());
 
+  function digitar(digito: string) {
+    setDigitos((atual) => {
+      const base = sugerido ? '' : atual;
+      return base.length >= MAXIMO_DE_DIGITOS ? base : base + digito;
+    });
+    setSugerido(false);
+  }
+
+  function apagarDigito() {
+    setDigitos((atual) => atual.slice(0, -1));
+    setSugerido(false);
+  }
+
   function escolher(nova: FormaDePagamento) {
     setForma(nova);
     setErro(null);
@@ -211,7 +241,7 @@ export function PagamentoTela({
   const consumo = forma === 'CONSUMO_INTERNO';
   const podeRegistrar =
     forma !== null &&
-    valor.trim() !== '' &&
+    /[1-9]/.test(digitos) &&
     !enviando &&
     (!consumo || (funcionarioId !== null && assinatura !== null));
 
@@ -387,23 +417,6 @@ export function PagamentoTela({
             })}
           </View>
 
-          <Text style={[estilos.secao, estilos.valorRotulo]}>VALOR RECEBIDO</Text>
-          <View style={estilos.valorCampo}>
-            <Text style={estilos.valorMoeda}>R$</Text>
-            <TextInput
-              value={valor}
-              onChangeText={(t) => setValor(filtrarValorDigitado(t))}
-              accessibilityLabel="Valor recebido"
-              keyboardType="decimal-pad"
-              selectTextOnFocus
-              style={[estilos.valorTexto, numerosTabulares]}
-              selectionColor={visual.acento}
-              cursorColor={visual.acento}
-              placeholder="0,00"
-              placeholderTextColor={visual.textoFraco}
-            />
-          </View>
-
           {consumo ? (
             <View style={estilos.consumo}>
               <Text style={estilos.secao}>QUEM CONSUMIU</Text>
@@ -441,23 +454,25 @@ export function PagamentoTela({
       </ScrollView>
 
       <View style={estilos.rodape}>
-        <Toque
-          accessibilityRole="button"
-          accessibilityLabel="Registrar pagamento"
-          accessibilityState={{ disabled: !podeRegistrar, busy: enviando }}
-          disabled={!podeRegistrar}
-          onPress={() => void registrar()}
-          style={[estilos.registrar, !podeRegistrar && estilos.registrarDesligado]}
-        >
-          {enviando ? (
-            <ActivityIndicator color={visual.acentoTexto} />
-          ) : (
-            <>
-              <IconeCheck cor={visual.acentoTexto} tamanho={20} />
-              <Text style={estilos.registrarTexto}>Registrar pagamento</Text>
-            </>
-          )}
-        </Toque>
+        {/* O valor sendo digitado, sempre à vista acima do teclado. */}
+        <View style={estilos.valorCampo} accessibilityLabel="Valor recebido" accessibilityRole="text">
+          <Text style={estilos.valorRotuloFixo}>VALOR RECEBIDO</Text>
+          <View style={estilos.valorLinha}>
+            <Text style={estilos.valorMoeda}>R$</Text>
+            <Text testID="valor-digitado" style={[estilos.valorTexto, !valor && estilos.valorVazio, numerosTabulares]}>
+              {valor || '0,00'}
+            </Text>
+          </View>
+        </View>
+        <TecladoDeNumeros
+          aoDigitar={digitar}
+          aoApagar={apagarDigito}
+          aoEnviar={() => void registrar()}
+          rotuloEnviar="Registrar"
+          nomeDoEnviar="Registrar pagamento"
+          enviarDesligado={!podeRegistrar}
+          enviarOcupado={enviando}
+        />
       </View>
     </KeyboardAvoidingView>
   );
@@ -590,18 +605,18 @@ const estilos = StyleSheet.create({
   formaTextoAtiva: { color: visual.texto },
   valorRotulo: { marginTop: 18, marginBottom: 8 },
   valorCampo: {
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: visual.borda,
-    backgroundColor: visual.fundo,
+    borderColor: visual.acento,
+    backgroundColor: visual.superficie,
   },
-  valorMoeda: { color: visual.textoFraco, fontSize: 18 },
-  valorTexto: { flex: 1, color: visual.texto, fontSize: 22, fontWeight: '700', padding: 0 },
+  valorRotuloFixo: { color: visual.textoFraco, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
+  valorLinha: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  valorMoeda: { color: visual.textoFraco, fontSize: 20 },
+  valorTexto: { flex: 1, color: visual.texto, fontSize: 32, fontWeight: '800' },
+  valorVazio: { color: visual.textoFraco },
   consumo: { marginTop: 18 },
   quem: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   quemPilula: {
@@ -617,7 +632,7 @@ const estilos = StyleSheet.create({
   quemTexto: { color: visual.textoFraco, fontSize: 14, fontWeight: '600' },
   quemTextoAtivo: { color: visual.acentoTexto },
 
-  rodape: { padding: 16, borderTopWidth: 1, borderTopColor: visual.borda, backgroundColor: visual.fundo },
+  rodape: { padding: 12, gap: 10, borderTopWidth: 1, borderTopColor: visual.borda, backgroundColor: visual.fundo },
   registrar: {
     height: 54,
     flexDirection: 'row',
@@ -628,7 +643,6 @@ const estilos = StyleSheet.create({
     backgroundColor: visual.acento,
   },
   botaoConcluido: { alignSelf: 'stretch' },
-  registrarDesligado: { opacity: 0.4 },
   registrarTexto: { color: visual.acentoTexto, fontSize: 17, fontWeight: '700' },
 
   concluido: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },

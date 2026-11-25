@@ -1,13 +1,13 @@
 """O instantâneo da tela da mesa: `ComandaService.painel_da_comanda` (§9.27).
 
-A tela da mesa pinta tudo a partir dele — itens, totais, garçom e a etapa da
-esteira —, então é aqui que moram as regras que ela mostra:
+A tela da mesa pinta tudo a partir dele — itens, totais, garçom e o que ainda
+falta receber —, então é aqui que moram as regras que ela mostra:
 
 1. **o total é a soma dos itens** — o mesmo número de `calcular_total`, sem
    acréscimo nenhum (a taxa de serviço saiu no §9.26);
 2. **aguardando × em produção** — os pendentes uma linha por item; os enviados
    somados por produto e preço, com os ids de todos os itens por baixo;
-3. **a etapa** — Atendimento, Produção, Conferência, Pagamento;
+3. **o que falta receber** — o total menos o que já entrou, nunca negativo;
 4. **consultas fixas** — o N+1 da tela antiga (uma consulta por item para ler
    o nome do produto) não pode voltar.
 """
@@ -23,7 +23,7 @@ from sqlalchemy import event
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
 from gestor_comercial.domain.mesa import Mesa
 from gestor_comercial.domain.produto import Produto
-from gestor_comercial.services.comanda_service import ComandaService, EtapaDaComanda, LinhaDoPainel
+from gestor_comercial.services.comanda_service import ComandaService, LinhaDoPainel
 from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.pagamento_service import PagamentoService
 from tests.conftest import PIN_GERENTE
@@ -112,7 +112,6 @@ def test_o_preco_e_o_congelado_no_lancamento(uow, comandas, mesa_12, cardapio_do
 
 def test_o_que_ja_foi_pago_entra_no_instantaneo(uow, auth, comandas, funcionarios, mesa_12, impressao):
     impressao.imprimir_comanda(mesa_12.id)
-    comandas.fechar_para_conferencia(mesa_12.id)
     PagamentoService(uow, auth, comandas, funcionarios).registrar(mesa_12.id, FormaPagamento.PIX, Decimal("31.50"))
 
     painel = comandas.painel_da_comanda(mesa_12.id)
@@ -210,67 +209,48 @@ def test_a_linha_e_imutavel():
 
 
 # ---------------------------------------------------------------------------
-# 3. A etapa da esteira
+# 3. O que falta receber
 # ---------------------------------------------------------------------------
 
 
-def test_a_comanda_recem_aberta_esta_no_atendimento(uow, comandas, gerente, caixa_aberto):
-    comanda = comandas.abrir_por_mesa(uow.mesas.salvar(Mesa(numero=5)).id)
+def test_sem_pagamento_o_restante_e_o_total(comandas, mesa_12):
+    painel = comandas.painel_da_comanda(mesa_12.id)
 
-    painel = comandas.painel_da_comanda(comanda.id)
-
-    assert painel.etapa is EtapaDaComanda.ATENDIMENTO
-    assert not painel.tem_itens
-    assert painel.total == Decimal("0")
+    assert painel.total_pago == Decimal("0.00")
+    assert painel.restante == painel.total == Decimal("131.50")
 
 
-def test_so_pendente_continua_no_atendimento(uow, comandas, gerente, caixa_aberto, produto):
-    comanda = comandas.abrir_por_mesa(uow.mesas.salvar(Mesa(numero=5)).id)
-    comandas.lancar_item(comanda.id, produto.id, 1)
+def test_o_pagamento_parcial_abate_o_restante_e_a_comanda_segue_aberta(
+    uow, auth, comandas, funcionarios, mesa_12
+):
+    PagamentoService(uow, auth, comandas, funcionarios).registrar(
+        mesa_12.id, FormaPagamento.DINHEIRO, Decimal("30.00")
+    )
 
-    assert comandas.painel_da_comanda(comanda.id).etapa is EtapaDaComanda.ATENDIMENTO
+    painel = comandas.painel_da_comanda(mesa_12.id)
 
-
-def test_o_primeiro_envio_leva_a_producao(comandas, mesa_12):
-    assert comandas.painel_da_comanda(mesa_12.id).etapa is EtapaDaComanda.PRODUCAO
-
-
-def test_a_pre_conta_leva_a_conferencia(comandas, mesa_12):
-    comandas.fechar_para_conferencia(mesa_12.id)
-
-    assert comandas.painel_da_comanda(mesa_12.id).etapa is EtapaDaComanda.CONFERENCIA
+    assert painel.status is StatusComanda.ABERTA
+    assert painel.total == Decimal("131.50")
+    assert painel.total_pago == Decimal("30.00")
+    assert painel.restante == Decimal("101.50")
 
 
-def test_o_pagamento_parcial_leva_ao_pagamento(uow, auth, comandas, funcionarios, mesa_12):
-    comandas.fechar_para_conferencia(mesa_12.id)
-    PagamentoService(uow, auth, comandas, funcionarios).registrar(mesa_12.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
-
-    assert comandas.painel_da_comanda(mesa_12.id).etapa is EtapaDaComanda.PAGAMENTO
-
-
-def test_a_conta_quitada_fica_no_pagamento(uow, auth, comandas, funcionarios, mesa_12):
-    comandas.fechar_para_conferencia(mesa_12.id)
-    PagamentoService(uow, auth, comandas, funcionarios).registrar(mesa_12.id, FormaPagamento.DINHEIRO, Decimal("131.50"))
+def test_a_conta_quitada_fica_fechada_e_sem_restante(uow, auth, comandas, funcionarios, mesa_12):
+    PagamentoService(uow, auth, comandas, funcionarios).registrar(
+        mesa_12.id, FormaPagamento.DINHEIRO, Decimal("131.50")
+    )
 
     painel = comandas.painel_da_comanda(mesa_12.id)
 
     assert painel.status is StatusComanda.FECHADA
-    assert painel.etapa is EtapaDaComanda.PAGAMENTO
+    assert painel.restante == Decimal("0.00")
 
 
-def test_a_comanda_cancelada_nao_anda(uow, comandas, gerente, caixa_aberto, produto):
-    comanda = comandas.abrir_por_mesa(uow.mesas.salvar(Mesa(numero=5)).id)
-    comandas.lancar_item(comanda.id, produto.id, 1)
-    comandas.cancelar(comanda.id, "desistiu", PIN_GERENTE)
+def test_o_painel_nao_tem_mais_etapa_nem_em_conferencia(comandas, mesa_12):
+    painel = comandas.painel_da_comanda(mesa_12.id)
 
-    assert comandas.painel_da_comanda(comanda.id).etapa is None
-
-
-def test_reabrir_volta_para_a_producao(comandas, mesa_12):
-    comandas.fechar_para_conferencia(mesa_12.id)
-    comandas.reabrir(mesa_12.id, PIN_GERENTE)
-
-    assert comandas.painel_da_comanda(mesa_12.id).etapa is EtapaDaComanda.PRODUCAO
+    assert not hasattr(painel, "etapa")
+    assert not hasattr(painel, "em_conferencia")
 
 
 def test_o_balcao_nao_tem_mesa(comandas, gerente, caixa_aberto):

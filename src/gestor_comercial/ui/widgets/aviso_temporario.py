@@ -37,9 +37,13 @@ class AvisoTemporario(QLabel):
         self._timer.setSingleShot(True)
         self._timer.setInterval(TEMPO_DE_VIDA_MS)
         self._timer.timeout.connect(self._expirar)
+        self.setVisible(bool(texto))
 
     def setText(self, texto: str) -> None:  # noqa: N802 — assinatura do Qt
         super().setText(texto)
+        # Vazio não ocupa lugar: um aviso sem texto ainda pedia a altura de uma
+        # linha e o espaçamento do layout, abrindo um vão no meio da tela.
+        self.setVisible(bool(texto))
         if texto:
             # `start` num timer ativo já reinicia a contagem do zero.
             self._timer.start()
@@ -51,3 +55,4 @@ class AvisoTemporario(QLabel):
         # deixaria o fundo colorido (se o QSS tiver um) na tela.
         aplicar_propriedade(self, "tom", "")
         super().setText("")
+        self.setVisible(False)

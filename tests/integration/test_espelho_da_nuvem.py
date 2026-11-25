@@ -56,7 +56,6 @@ def espelho(uow, nuvem):
 def _venda_fechada(comandas, pagamentos, mesa, produto):
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, produto.id, quantidade=1)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
     return comanda
 

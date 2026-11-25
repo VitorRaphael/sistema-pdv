@@ -5988,3 +5988,62 @@ Mais um erro de texto: o rótulo "Marco de impressão" (era "Marca").
 física faz. O teste é imprimir o "Teste de impressão" (linha de acentos) e o
 "Teste de fonte" na ELGIN I8; se o acento ainda sair errado, trocar a variável
 de ambiente acima. O cancelamento da cozinha ainda não segue o novo quadro.
+
+### 9.35 A mesa sem o estado "fechando": telas mais simples, recebimento em modal ✅ CONCLUÍDO — 2026-11-24
+
+**Pedido do Vitor.** Interfaces o mais simples possível: a grade de Mesas sem o
+"Valor" nos cartões; a comanda com o garçom como aviso (e "Caixa" quando o
+pedido saiu do caixa), a hora de abertura embaixo do nome, "Aguardando envio"
+temporária, "Gerar conta" que não vira "segunda via", e **sem o estado de mesa
+fechada**. "Fechar mesa" deixa de trancar: abre um modal com o valor total e o
+valor restante. Decisão explícita: matar o estado **de ponta a ponta**.
+
+**O que mudou.**
+* **Domínio.** `StatusComanda.EM_CONFERENCIA` e `Comanda.em_conferencia_em`
+  saíram. A migration `c7e2a9f4b613` volta qualquer comanda em conferência para
+  `ABERTA` (itens e pagamentos intactos) e derruba a coluna. Testada em banco de
+  arquivo (`test_migracao_remove_estado_em_conferencia.py`) e numa cópia do banco
+  de teste.
+* **Services.** `fechar_para_conferencia` e `reabrir` saíram. A comanda aberta
+  recebe pagamento direto e fecha quando o restante zera (`PagamentoService`,
+  `ComandaService.fechar`). Como a conta não trava mais, `cancelar_item` e
+  `remover_item` recusam o que deixaria o total abaixo do já recebido; cancelar a
+  comanda inteira continua recusado quando há pagamento. `PainelDaComanda` perdeu
+  `etapa` e `em_conferencia` e ganhou `restante`.
+* **Pré-conta.** Pode ser impressa quantas vezes pedirem, sem mudar nada. Depois
+  de um pagamento parcial ela mostra "Já pago" e o total em destaque é o que falta.
+* **API local.** `POST /comandas/{id}/fechar-conta` só imprime a pré-conta (o
+  totem segue sem pré-conta). O caminho não mudou, então o APK instalado continua
+  funcionando. Contrato atualizado em `docs/mobile/contrato-da-api.md`.
+* **Espelho da nuvem.** Nada muda no documento: o coletor já só subia
+  `FECHADA`/`CANCELADA`; só o comentário foi corrigido.
+* **Mesas.** Cartão sem valor (só número, tag e, se houver, o atendente); filtro e
+  contador "Fechando" saíram, junto com os tokens `mesa_fechando_*`.
+* **Comanda (`MesaDetalheView`).** Cabeçalho com "Mesa N" + "← Mesas", o
+  `CartaoDoGarcom` (só leitura: garçom, ou "Caixa"; "Abriu às HH:MM") e
+  "+ Adicionar item". "Aguardando envio" e "Itens enviados" lado a lado; a
+  primeira só aparece com item para enviar e o "Enviar para cozinha · R$ x" mora
+  no pé dela. Coluna da direita: `TotalDaMesaWidget` (total enviado, "+ R$ x ainda
+  não enviado" e, após pagamento parcial, "Já recebido" e "Falta receber") e os
+  botões Gerar conta (neutro), Fechar mesa (roxo) e Cancelar comanda. Saíram a
+  esteira de status, o relógio do "aberta há", o seletor de garçom e o "Reabrir".
+  Gerar conta e Fechar mesa com item pendente passam pelo mesmo aviso de
+  pendências da saída ("Enviar e Gerar conta", "Enviar e Fechar mesa").
+* **Recebimento.** `PagamentoView` (tela cheia) virou `PagamentoDialog`: valor
+  total, já recebido, valor restante, formas, troco ao vivo, "dividir por" e o
+  consumo com assinatura. Pagar 30 de 60 deixa o modal aberto mostrando "Valor
+  restante R$ 30,00"; quitar fecha a mesa e o `MainWindow` imprime o recibo e
+  volta às Mesas.
+* **Mobile.** `ContaTela`: o botão "Receber pagamento" para conta "em conferência"
+  saiu (a conta só é `ABERTA`, `FECHADA` ou `CANCELADA`); conta paga/cancelada não
+  mostra o botão. Fixtures dos testes passaram de `EM_CONFERENCIA` para `ABERTA`.
+
+**Não feito / decisões abertas.**
+* O mockup não mostra o painel da direita da grade de Mesas ("Em aberto no salão",
+  comandas ativas, balcão e totem). Ele foi mantido (é por ele que se chega às
+  comandas de balcão e do totem), só sem a coluna "Fechando".
+* O stepper `− 1 +` das linhas de "Aguardando envio" do mockup não foi feito: pede
+  um método novo no service para alterar a quantidade de item pendente. Hoje a
+  linha tem "Remover".
+* Os tokens `conferencia_mesa_*` e as regras de QSS do antigo `conferencia_dialog`
+  (§9.23) já estavam sem uso antes desta mudança e não foram tocados.

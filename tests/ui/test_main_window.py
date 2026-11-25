@@ -52,14 +52,13 @@ def test_toda_pagina_empilhada_e_alcancavel(janela):
     """O outro lado — o defeito do §3.11. Tela montada no boot, carregada na
     memória e no `.exe`, sem nenhum caminho de usuário até ela.
 
-    Duas exceções legítimas, as duas telas de DETALHE do fluxo de venda:
-    a da Mesa (§9.27), alcançada por um cartão de mesa, e o Pagamento (§9.25),
-    alcançado pelo "Fechar Mesa" da comanda. Nenhuma das duas tem item de
-    navegação — e é por isso que elas entram na lista à mão.
+    Uma exceção legítima, a tela de DETALHE do fluxo de venda: a da Mesa
+    (§9.27), alcançada por um cartão de mesa. Ela não tem item de navegação —
+    e é por isso que entra na lista à mão. O recebimento deixou de ser tela: é
+    o `PagamentoDialog`, que a própria comanda abre no "Fechar mesa".
     """
     alcancaveis = {id(fabrica()[0]) for fabrica in janela._destinos_nav.values()}
     alcancaveis.add(id(janela._mesa_detalhe_view))
-    alcancaveis.add(id(janela._pagamento_view))
 
     fantasmas = [
         janela._paginas.widget(indice).__class__.__name__
@@ -95,7 +94,7 @@ def test_pagamento_concluido_imprime_o_comprovante_e_volta_as_mesas(janela, impr
     chamadas: list[int] = []
     monkeypatch.setattr(janela, "_imprimir_recibo", chamadas.append)
 
-    janela._pagamento_view.pagamento_concluido.emit(42)
+    janela._mesa_detalhe_view.pagamento_concluido.emit(42)
 
     assert chamadas == [42]
     assert janela._paginas.currentWidget() is janela._mesas_view
@@ -116,3 +115,34 @@ def test_sair_da_loja_para_mesas_continua_trancando(janela):
     janela._navegar_agora("Mesas")
 
     assert janela._loja_desbloqueada is False
+
+
+def test_entrar_na_mesa_esconde_o_menu_da_esquerda_e_a_barra_de_usuario(janela):
+    """"Entrar" na mesa: a comanda ocupa a janela inteira, sem sidebar."""
+    janela._mostrar_pagina(janela._mesa_detalhe_view)
+
+    assert janela._sidebar.isHidden()
+    assert janela._barra_usuario.isHidden()
+
+
+def test_voltar_das_mesas_devolve_o_menu(janela):
+    janela._mostrar_pagina(janela._mesa_detalhe_view)
+
+    janela._mostrar_pagina(janela._mesas_view)
+
+    assert not janela._sidebar.isHidden()
+    assert not janela._barra_usuario.isHidden()
+
+
+def test_o_menu_volta_em_toda_pagina_que_nao_e_a_mesa(janela):
+    janela._mostrar_pagina(janela._mesa_detalhe_view)
+
+    janela._navegar_agora("Mesas")
+
+    assert not janela._sidebar.isHidden()
+
+
+def test_o_nome_do_turno_vai_para_o_cabecalho_das_mesas(janela):
+    janela._mostrar_identidade("Caixa Turno - Manhã")
+
+    assert janela._mesas_view._label_legenda.text() == "Caixa Turno - Manhã"

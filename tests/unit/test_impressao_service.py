@@ -1473,7 +1473,6 @@ def test_da_comanda_ao_recibo_pelo_caminho_de_verdade(
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, lanche.id, 2, "sem cebola")
     envios = impressao.imprimir_comanda(comanda.id)
-    comandas.fechar_para_conferencia(comanda.id)
     resumo = pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, dinheiro("50.00"))
     recibo = impressao.imprimir_recibo(comanda.id)
 
@@ -1502,7 +1501,6 @@ def test_pre_conta_impressa_pelo_caminho_de_verdade(
 
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, lanche.id, 2)
-    comandas.fechar_para_conferencia(comanda.id)
 
     resultado = impressao.imprimir_pre_conta(comanda.id)
 
@@ -1533,7 +1531,6 @@ def test_o_fechamento_impresso_bate_com_o_que_o_caixa_service_calcula(
 
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, lanche.id, 2)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, dinheiro("40.00"))
     caixas.registrar_movimento(TipoMovimento.SANGRIA, dinheiro("50.00"))
     fechado = caixas.fechar(caixa_aberto.id, dinheiro("85.00"), dinheiro("0.00"))

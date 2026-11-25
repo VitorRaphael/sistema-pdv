@@ -241,10 +241,10 @@ class ContaParaPagamento(RespostaBase):
 
 
 class ContaFechada(ContaParaPagamento):
-    """A resposta de "Fechar conta": a conta em conferência e o aviso da pré-conta.
+    """A resposta de "Fechar conta": a conta e o aviso da pré-conta.
 
-    `impressao` é `None` quando a conta JÁ estava em conferência (o garçom voltou
-    e tocou de novo): não sai uma segunda pré-conta em silêncio.
+    `impressao` é `None` quando nada foi ao papel (pedido do totem, ou comanda
+    que já foi paga ou cancelada).
     """
 
     impressao: ResultadoDaImpressao | None = None

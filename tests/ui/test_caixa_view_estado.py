@@ -17,8 +17,7 @@ from gestor_comercial.ui.views.caixa_view import CaixaView
 
 def _textos_do_resumo(tela: CaixaView) -> list[str]:
     return (
-        [tela._label_saldo.text(), tela._label_recebido.text()]
-        + [valor.text() for valor in tela._valores_forma.values()]
+        [tela._label_saldo.text()]
         + [label.text() for label in tela._labels_ajuste.values()]
     )
 
@@ -37,12 +36,11 @@ def test_fechar_o_caixa_zera_metricas_e_esvazia_tabelas(
     tela.atualizar()
 
     assert set(_textos_do_resumo(tela)) == {"R$ 0,00"}
-    assert tela._label_comandas.text() == "0"
     assert tela._tabela.rowCount() == 0
-    assert tela._secao_cancelamentos._tabela_detalhado.rowCount() == 0
+    assert tela._secao_cancelamentos._tabela.rowCount() == 0
     assert not tela._botao_abrir.isHidden()
-    # O histórico continua: é contexto, não dado do turno.
-    assert tela._layout_fechamentos.count() > 0
+    # O histórico continua: é ele que alimenta o "Imprimir fechamento".
+    assert tela._ultimo_caixa_id == caixa_aberto.id
 
 
 def test_colunas_de_movimentos_tem_politica_explicita(qapp, caixas_service, impressao):
@@ -74,22 +72,40 @@ def test_turno_aberto_mostra_so_o_fundo_de_troco_e_mascara_recebimentos(
     qapp, caixas_service, impressao, gerente, caixa_aberto
 ):
     """Fechamento cego: com o turno aberto, o card mostra só a abertura (que o
-    próprio operador digitou) e os totais por forma não aparecem — nem o valor,
-    nem a barra, que entregaria a proporção."""
+    próprio operador digitou) e o recebido fica mascarado."""
     tela = CaixaView(caixas_service, impressao)
     caixas_service.registrar_movimento(TipoMovimento.REFORCO, Decimal("50.00"), "Troco")
     tela.atualizar()
 
     assert tela._label_saldo.text() == "R$ 100,00"
-    assert tela._label_recebido.text() == "R$ ***"
-    assert {valor.text() for valor in tela._valores_forma.values()} == {"R$ ***"}
 
 
-def test_card_de_recebimentos_nao_tem_barras_de_progresso(qapp, caixas_service, impressao):
+def test_a_tela_nao_tem_barras_de_progresso(qapp, caixas_service, impressao):
     """A1-02: as barras eram criadas ocultas e nunca mostradas."""
     tela = CaixaView(caixas_service, impressao)
 
     assert tela.findChildren(QProgressBar) == []
+
+
+def test_a_tela_nao_tem_mais_os_cartoes_de_recebimentos_e_de_ultimos_fechamentos(
+    qapp, caixas_service, impressao
+):
+    """O Caixa ficou só com o essencial: o recebido por forma (que o fechamento
+    cego mascarava mesmo) e o histórico de fechamentos saíram da tela."""
+    from PySide6.QtWidgets import QLabel
+
+    tela = CaixaView(caixas_service, impressao)
+    textos = {rotulo.text() for rotulo in tela.findChildren(QLabel)}
+    assert "RECEBIMENTOS" not in textos
+    assert "Últimos fechamentos" not in textos
+    assert not hasattr(tela, "_valores_forma")
+
+
+def test_o_subtitulo_nao_repete_o_nome_do_turno(qapp, caixas_service, impressao, gerente, caixa_aberto):
+    tela = CaixaView(caixas_service, impressao)
+    tela.atualizar()
+    assert tela._label_subtitulo.text().startswith("Aberto às ")
+    assert tela._label_titulo.text() not in tela._label_subtitulo.text()
 
 
 def test_imprimir_fechamento_fica_desabilitado_com_o_caixa_aberto(

@@ -418,35 +418,33 @@ def ver_conta_para_pagamento(
 @roteador.post("/comandas/{comanda_id}/fechar-conta", response_model=schemas.ContaFechada)
 def fechar_conta(
     comanda_id: int,
-    request: Request,
     contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.ContaFechada:
-    """"Fechar conta": trava os itens e imprime a pré-conta — o "Gerar conta" do PDV.
+    """"Fechar conta": imprime a pré-conta — o "Gerar conta" do PDV.
 
-    Mesma ordem de sempre: **gravar primeiro, imprimir depois**. Se a conta já
-    está em conferência (o garçom voltou à mesa e tocou de novo) nada é
-    regravado nem reimpresso: devolve a conta para ele seguir ao pagamento,
-    como o "Fechar mesa" do PDV faz com quem pulou a pré-conta.
+    Não muda a comanda: ela continua `ABERTA` e aceitando itens até o
+    pagamento quitar (a mesa não tem mais o estado "em conferência"). Por isso
+    o botão pode ser tocado quantas vezes o cliente pedir a conta, e cada
+    toque imprime uma pré-conta.
 
-    Pedido do totem trava sem pré-conta (decisão do Vitor, 2026-11-22): o
+    Pedido do totem não imprime pré-conta (decisão do Vitor, 2026-11-22): o
     cliente já levou a via do totem com o total, e o papel a mais só atrasaria
-    a fila. `impressao` vem `None`, como quando nada foi ao papel.
+    a fila. `impressao` vem `None`, como quando nada foi ao papel. Comanda já
+    paga ou cancelada também não imprime: devolve a conta para o app mostrar
+    o desfecho.
     """
     _assumir_operador_do_turno(contexto)
     comanda = contexto.comandas.buscar(comanda_id)
     do_totem = comanda.origem == "TOTEM"
 
     impressao = None
-    if comanda.status is StatusComanda.ABERTA:
-        contexto.comandas.fechar_para_conferencia(comanda_id)
-        if not do_totem:
-            impressao = _imprimir_sem_levantar(
-                contexto,
-                lambda: [contexto.impressao.imprimir_pre_conta(comanda_id)],
-                "A conta foi fechada, mas a pré-conta não saiu. Avise o caixa.",
-                "Falha ao imprimir pré-conta vinda do app do atendente",
-            )
-        avisar_sem_quebrar(request.app.state.avisar_pedido, comanda_id)
+    if comanda.status is StatusComanda.ABERTA and not do_totem:
+        impressao = _imprimir_sem_levantar(
+            contexto,
+            lambda: [contexto.impressao.imprimir_pre_conta(comanda_id)],
+            "A pré-conta não saiu. Avise o caixa.",
+            "Falha ao imprimir pré-conta vinda do app do atendente",
+        )
 
     conta = _conta(contexto, comanda_id)
     return schemas.ContaFechada(**conta.model_dump(), impressao=impressao)
@@ -814,8 +812,7 @@ def _comanda_do_pedido(
     if pedido.mesa_id is not None:
         return contexto.comandas.abrir_por_mesa(pedido.mesa_id, confirmar=confirmar)
 
-    # Sem conferir o status aqui: quem recusa comanda fechada, em conferência
-    # ou cancelada é `lancar_item`, com a mesma frase que o operador lê na tela
+    # Sem conferir o status aqui: quem recusa comanda fechada ou cancelada é `lancar_item`, com a mesma frase que o operador lê na tela
     # do PDV. Repetir a checagem criaria uma segunda verdade sobre a mesma
     # regra, e seria ela a divergir na primeira manutenção.
     return contexto.comandas.buscar(pedido.comanda_id)

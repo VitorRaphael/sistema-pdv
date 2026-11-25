@@ -22,6 +22,17 @@ TEMA_ESCURO_LOGIN: dict[str, str] = {
     "bg_marca": "#000000",
     "bg_terminal": "#101010",
     "divisor_vertical": "#202020",
+    # Fundos dos painéis do login e relevo das teclas (escuro = como sempre foi).
+    "painel_marca_fundo": (
+        "qradialgradient(cx:0.26, cy:0.42, radius:0.88, fx:0.24, fy:0.38, "
+        "stop:0 rgba(229, 169, 60, 0.24), stop:0.42 rgba(47, 91, 214, 0.14), stop:1 #000000)"
+    ),
+    "painel_terminal_fundo": (
+        "qradialgradient(cx:0.74, cy:0.42, radius:0.88, fx:0.76, fy:0.38, "
+        "stop:0 rgba(192, 132, 252, 0.18), stop:0.42 rgba(192, 132, 252, 0.07), stop:1 #101010)"
+    ),
+    "marca_acento_texto": "#E5A93C",
+    "tecla_borda_baixo": "1px solid #242220",
     "canto_azul": "#2f5bd6",
     "halo_centro": "rgba(229, 169, 60, 0.24)",
     "halo_meio": "rgba(47, 91, 214, 0.14)",
@@ -49,7 +60,6 @@ TEMA_ESCURO_LOGIN: dict[str, str] = {
     "mesa_bg": "#1a1a1a",
     "mesa_ocupada_bg": "#1a1a1a",
     "mesa_ocupada_borda": "#38bdf8",
-    "mesa_fechando_borda": "#f59e0b",
     "mesa_livre_bg": "#1a1a1a",
     "logo_clara": "#ffd873",
     "logo_media": "#E5A93C",
@@ -60,6 +70,18 @@ TEMA_CLARO_LOGIN: dict[str, str] = {
     "bg_marca": "#FAF6EE",
     "bg_terminal": "#F3EFE6",
     "divisor_vertical": "#E4DDD0",
+    # Login claro: degradê linear diagonal laranja->branco na marca (vetor de
+    # direção) e halo roxo forte no terminal; teclas com relevo (borda inferior).
+    "painel_marca_fundo": (
+        "qlineargradient(x1:0, y1:0, x2:1, y2:1, "
+        "stop:0 #FF8A1F, stop:0.30 #FFA652, stop:0.62 #FFFFFF, stop:1 #FFFFFF)"
+    ),
+    "painel_terminal_fundo": (
+        "qradialgradient(cx:0.74, cy:0.42, radius:0.72, fx:0.74, fy:0.42, "
+        "stop:0 #A24FD0, stop:0.35 #C9A0E6, stop:0.75 #E9DDF0, stop:1 #F3EFE6)"
+    ),
+    "marca_acento_texto": "#C2560A",
+    "tecla_borda_baixo": "3px solid #C4B9A6",
     "canto_azul": "rgba(234, 126, 30, 0.50)",
     "halo_centro": "rgba(234, 126, 30, 0.50)",
     "halo_meio": "rgba(244, 162, 82, 0.24)",
@@ -87,7 +109,6 @@ TEMA_CLARO_LOGIN: dict[str, str] = {
     "mesa_bg": "#FFFFFF",
     "mesa_ocupada_bg": "#FEE2E2",
     "mesa_ocupada_borda": "#DC2626",
-    "mesa_fechando_borda": "#2563EB",
     "mesa_livre_bg": "#FFFFFF",
     "logo_clara": "#FDE4C8",
     "logo_media": "#EA7E1E",
@@ -125,7 +146,7 @@ TEMA_ESCURO: dict[str, str] = {
     # de vendas) — deliberadamente diferente do ciano de "ação neutra"
     # (#0891b2) usado em botões, pra não confundir dado com controle.
     "ciano_metrica": "#22D3EE",
-    # Cards de mesa (livre/ocupada/fechando). LIVRE e FECHANDO continuam na
+    # Cards de mesa (livre/ocupada). LIVRE continua na
     # superfície elevada com a barra superior mudando de cor; OCUPADA voltou a
     # ser fundo tingido — Vermelho Ferrari (Rosso Corsa), decisão do Vitor em
     # 2026-09-08. O ciano de antes tratava a mesa cheia como estado neutro, e
@@ -145,11 +166,7 @@ TEMA_ESCURO: dict[str, str] = {
     # ler de pé; `#EF4444` é o mesmo vermelho um degrau acima, que a spec chama
     # de "glow".
     "mesa_ocupada_tag": "#EF4444",
-    # "Fechando" = comanda em conferência (pré-conta emitida, itens travados)
     # numa mesa ocupada — estado intermediário entre ocupada e livre de novo.
-    "mesa_fechando_bg": "#1C1C1A",
-    "mesa_fechando_borda": "#E5A93C",
-    "mesa_fechando_texto": "#FFFFFF",
     "mesa_livre_bg": "#181817",
     # Logo isométrico na mesma tonalidade vívida do acento (botão ENTER/pílula
     # ESCURO), só com camadas mais escuras por baixo pra dar profundidade.
@@ -489,11 +506,11 @@ TEMA_ESCURO: dict[str, str] = {
     "impressora_erro": "#F87171",
     # ---- Conferência da mesa (`conferencia_dialog.py`, §9.23) ----
     # Família PRÓPRIA, pela lição do §9.5: metade destes hex coincide com
-    # `impressora_badge_*`, `visor_valor_bg` e `mesa_fechando_*`, e cada um veste
+    # `impressora_badge_*`, `visor_valor_bg`, e cada um veste
     # outra coisa. O cartão que diz quanto a mesa vai pagar não pode mudar de
     # cor porque alguém ajustou o badge da impressora.
     #
-    # Âmbar no escuro porque é o âmbar da mesa em conferência (`mesa_fechando_*`):
+    # Âmbar no escuro (era o âmbar da antiga mesa em conferência):
     # o garçom fecha a conta aqui e reencontra a mesma cor no card da mesa. O
     # botão "Fechar e imprimir" NÃO está aqui — ele é o `acento` da família
     # compartilhada de confirmação dos modais em cartão.
@@ -570,19 +587,7 @@ TEMA_ESCURO: dict[str, str] = {
     "mesa_detalhe_enviar_bg": "#5EEAD4",
     "mesa_detalhe_enviar_texto": "#082F2C",
     "mesa_detalhe_enviar_hover": "#7FF2DF",
-    # A esteira do cabeçalho: feita, atual e a caminho.
-    "mesa_detalhe_etapa_bg": "#1C1C1B",
-    "mesa_detalhe_etapa_borda": "rgba(255, 255, 255, 0.08)",
-    "mesa_detalhe_etapa_texto": "#71717A",
-    "mesa_detalhe_etapa_feita": "#4ADE80",
-    "mesa_detalhe_etapa_feita_texto": "#A1A1AA",
-    "mesa_detalhe_etapa_atual": "#E5A93C",
-    "mesa_detalhe_etapa_atual_bg": "rgba(229, 169, 60, 0.14)",
-    "mesa_detalhe_etapa_seta": "#3F3F46",
     # O TOTAL ESTIMADO é o único bloco CHEIO da tela, na cor da marca.
-    "mesa_detalhe_total_bg": "#E5A93C",
-    "mesa_detalhe_total_texto": "#0C0E12",
-    "mesa_detalhe_total_rotulo": "#5C4214",
     # "Fechar Mesa" contornado em ciano: é a segunda ação, e não pode
     # disputar com o âmbar cheio do "Gerar Conta".
     "mesa_detalhe_receber_bg": "#0F1A1C",
@@ -639,15 +644,12 @@ TEMA_CLARO: dict[str, str] = {
     "ciano_metrica": "#2563EB",
     # Cards de mesa (experimento do Vitor, 2026-11-24): LIVRE em verde vivo e
     # claro, com número e tag verdes (o preto pesava); OCUPADA toda laranja
-    # Scooby (fundo, borda, número, tag e valor); FECHANDO todo roxo Scooby.
+    # Scooby (fundo, borda, número e tag).
     "mesa_bg": "#FFFFFF",
     "mesa_ocupada_bg": "#FFEDD5",
     "mesa_ocupada_borda": "#EA7E1E",
     "mesa_ocupada_texto": "#C2410C",
     "mesa_ocupada_tag": "#C2410C",
-    "mesa_fechando_bg": "#EFE2FA",
-    "mesa_fechando_borda": "#7B3FA0",
-    "mesa_fechando_texto": "#6B21A8",
     "mesa_livre_bg": "#DCFCE7",
     # Logo isométrico (fallback caso falte `resources/icons/scooby-logo.png`).
     "logo_clara": "#FDE4C8",
@@ -875,24 +877,13 @@ TEMA_CLARO: dict[str, str] = {
     "mesa_detalhe_rotulo": "#5C6270",
     "mesa_detalhe_divisor": "#EFECE4",
     "mesa_detalhe_pilula_bg": "#F2EDE3",
-    "mesa_detalhe_pendente_destaque": "#7B3FA0",
-    "mesa_detalhe_pendente_borda": "rgba(123, 63, 160, 0.42)",
-    "mesa_detalhe_pendente_bg": "rgba(123, 63, 160, 0.08)",
+    "mesa_detalhe_pendente_destaque": "#EA7E1E",
+    "mesa_detalhe_pendente_borda": "#EA7E1E",
+    "mesa_detalhe_pendente_bg": "#FFFFFF",
     "mesa_detalhe_pendente_badge_bg": "rgba(123, 63, 160, 0.14)",
-    "mesa_detalhe_enviar_bg": "#7B3FA0",
+    "mesa_detalhe_enviar_bg": "#EA7E1E",
     "mesa_detalhe_enviar_texto": "#FFFFFF",
-    "mesa_detalhe_enviar_hover": "#6B21A8",
-    "mesa_detalhe_etapa_bg": "#F2EDE3",
-    "mesa_detalhe_etapa_borda": "#E4DDD0",
-    "mesa_detalhe_etapa_texto": "#8B91A0",
-    "mesa_detalhe_etapa_feita": "#16A34A",
-    "mesa_detalhe_etapa_feita_texto": "#15803D",
-    "mesa_detalhe_etapa_atual": "#C25E0A",
-    "mesa_detalhe_etapa_atual_bg": "#FDF1E3",
-    "mesa_detalhe_etapa_seta": "#D8D1C3",
-    "mesa_detalhe_total_bg": "#EA7E1E",
-    "mesa_detalhe_total_texto": "#FFFFFF",
-    "mesa_detalhe_total_rotulo": "#FDF1E3",
+    "mesa_detalhe_enviar_hover": "#D86F10",
     "mesa_detalhe_receber_bg": "#7B3FA0",
     "mesa_detalhe_receber_borda": "#7B3FA0",
     "mesa_detalhe_receber_texto": "#FFFFFF",

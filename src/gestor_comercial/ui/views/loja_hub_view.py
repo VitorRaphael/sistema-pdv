@@ -10,12 +10,15 @@ PDV é só clicar em "Mesas" na sidebar, como qualquer outra tela do shell.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from gestor_comercial.core.resilience import nao_deixa_escapar
 from gestor_comercial.ui.theme.logo import carregar_logo_scooby
-from gestor_comercial.ui.widgets.flow_layout import FlowLayout
+from gestor_comercial.ui.widgets.cartao_clicavel import CartaoClicavel
+from gestor_comercial.ui.widgets.molde_com_sombra import MoldeComSombra
+
+# Três cartões por fileira: é o que a seção de equipe tem, e a de catálogo
+# usa as mesmas colunas, então os cartões ficam alinhados de uma para a outra.
+COLUNAS_DO_HUB = 3
 
 # (rótulo, subtítulo, glifo do ícone)
 _SECAO_CATALOGO = (
@@ -29,32 +32,29 @@ _SECAO_EQUIPE = (
 )
 
 
-class _CardModulo(QFrame):
+class _CardModulo(CartaoClicavel):
     """Card clicável de um módulo administrativo -- QFrame em vez de
     QPushButton porque o layout interno (ícone + título + subtítulo) não
     cabe direito dentro do padding fixo de um botão comum."""
 
-    clicado = Signal()
-
     def __init__(self, rotulo: str, subtitulo: str, glifo: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+        super().__init__(raio=18, parent=parent)
         self.setProperty("variante", "loja-hub-card")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedWidth(300)
-        self.setMinimumHeight(84)
+        self.setMinimumHeight(132)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(20)
 
         icone = QLabel(glifo)
         icone.setProperty("variante", "loja-hub-icone")
-        icone.setFixedSize(48, 48)
+        icone.setFixedSize(76, 76)
         icone.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(icone)
 
         bloco_texto = QVBoxLayout()
-        bloco_texto.setSpacing(3)
+        bloco_texto.setSpacing(4)
         titulo = QLabel(rotulo)
         titulo.setProperty("variante", "loja-hub-card-titulo")
         bloco_texto.addWidget(titulo)
@@ -64,12 +64,6 @@ class _CardModulo(QFrame):
         bloco_texto.addWidget(sub)
         layout.addLayout(bloco_texto, 1)
 
-    @nao_deixa_escapar()
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (override Qt)
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicado.emit()
-        super().mousePressEvent(event)
-
 
 class LojaHubView(QWidget):
     destino_selecionado = Signal(str)
@@ -78,21 +72,21 @@ class LojaHubView(QWidget):
         super().__init__(parent)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 12, 0, 0)
-        layout.setSpacing(4)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        cabecalho = QWidget()
-        cabecalho.setObjectName("centralLojaCabecalho")
+        cabecalho = QFrame()
+        cabecalho.setObjectName("centralLojaCartao")
         layout_cabecalho = QHBoxLayout(cabecalho)
-        layout_cabecalho.setContentsMargins(0, 0, 0, 0)
-        layout_cabecalho.setSpacing(16)
+        layout_cabecalho.setContentsMargins(28, 22, 28, 22)
+        layout_cabecalho.setSpacing(22)
 
-        pixmap_logo = carregar_logo_scooby(56)
+        pixmap_logo = carregar_logo_scooby(84)
         if pixmap_logo is not None:
             logo_label = QLabel()
             logo_label.setObjectName("centralLojaLogo")
             logo_label.setPixmap(pixmap_logo)
-            logo_label.setFixedSize(56, 56)
+            logo_label.setFixedSize(84, 84)
             logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout_cabecalho.addWidget(logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -113,11 +107,11 @@ class LojaHubView(QWidget):
         bloco_titulo.addWidget(subtitulo)
 
         layout_cabecalho.addLayout(bloco_titulo, 1)
-        layout.addWidget(cabecalho)
+        layout.addWidget(MoldeComSombra(cabecalho))
 
-        layout.addSpacing(24)
+        layout.addSpacing(10)
         layout.addWidget(self._montar_secao("CATÁLOGO E PRODUÇÃO", _SECAO_CATALOGO))
-        layout.addSpacing(24)
+        layout.addSpacing(10)
         layout.addWidget(self._montar_secao("EQUIPE, RESULTADOS E SISTEMA", _SECAO_EQUIPE))
 
         layout.addStretch()
@@ -125,19 +119,24 @@ class LojaHubView(QWidget):
     def _montar_secao(self, titulo: str, destinos: tuple[tuple[str, str, str], ...]) -> QWidget:
         secao = QWidget()
         layout = QVBoxLayout(secao)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        layout.setContentsMargins(14, 0, 14, 0)
+        layout.setSpacing(0)
 
         rotulo_secao = QLabel(titulo)
         rotulo_secao.setObjectName("centralLojaSecaoTitulo")
         layout.addWidget(rotulo_secao)
 
         grade = QWidget()
-        fluxo = FlowLayout(grade, spacing=12)
-        for rotulo, subtitulo, glifo in destinos:
+        colunas = QGridLayout(grade)
+        colunas.setContentsMargins(0, 0, 0, 0)
+        colunas.setSpacing(0)
+        for coluna in range(COLUNAS_DO_HUB):
+            colunas.setColumnStretch(coluna, 1)
+        for posicao, (rotulo, subtitulo, glifo) in enumerate(destinos):
             card = _CardModulo(rotulo, subtitulo, glifo)
             card.clicado.connect(lambda r=rotulo: self.destino_selecionado.emit(r))
-            fluxo.addWidget(card)
+            linha, coluna = divmod(posicao, COLUNAS_DO_HUB)
+            colunas.addWidget(MoldeComSombra(card), linha, coluna)
         layout.addWidget(grade)
 
         return secao

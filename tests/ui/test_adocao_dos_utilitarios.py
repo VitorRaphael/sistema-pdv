@@ -53,7 +53,7 @@ ARQUIVO_DO_HELPER = "modais.py"
 # e o PIN da baixa (a assinatura trocou o PIN do caixa e a própria Gestão trocou
 # o antigo modal de baixa, site por site); −1 com a remoção intencional do modal
 # de impressora; +1 com o diálogo obrigatório de troca das senhas padrão (B6).
-SITES_ESPERADOS = 39
+SITES_ESPERADOS = 40
 
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 

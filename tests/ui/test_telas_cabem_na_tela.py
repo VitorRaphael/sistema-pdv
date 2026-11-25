@@ -61,25 +61,3 @@ def test_botoes_de_senha_nao_encolhem_quando_a_pagina_e_baixa(qapp, auth):
     )
 
     moldura.close()
-
-
-def test_linhas_de_recebimentos_nao_encolhem_quando_a_pagina_e_baixa(
-    qapp, caixas_service, impressao
-):
-    tela = CaixaView(caixas_service, impressao)
-    moldura = _emoldurar_pela_metade(tela)
-    qapp.processEvents()
-
-    nomes = ("caixaFormaNome", "caixaFormaValor")
-    linhas = [r for r in tela.findChildren(QLabel) if r.objectName() in nomes]
-    # As 4 formas de recebimento, nome e valor. Eram 5 linhas entre o §9.23 e o
-    # §9.26, quando a taxa de serviço saiu do card.
-    assert len(linhas) == 8, "as 4 formas deveriam ter nome e valor"
-
-    espremidas = [r for r in linhas if r.height() < r.sizeHint().height()]
-    assert not espremidas, (
-        f"{len(espremidas)} de {len(linhas)} linhas de Recebimentos ficaram menores "
-        "que o próprio sizeHint — é assim que o texto sai cortado ao meio"
-    )
-
-    moldura.close()

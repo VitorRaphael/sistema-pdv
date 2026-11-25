@@ -5,7 +5,7 @@ onde `mostrarTela()` trocava `.tela-ativa` por CSS) para um `QStackedWidget`
 duplo: um para login/shell, outro para as páginas dentro do shell.
 
 As views não se conhecem entre si — cada uma só emite sinais (`autenticado`,
-`comanda_aberta`, `voltar`, `pagamento_solicitado`, `comanda_cancelada`) e é
+`comanda_aberta`, `voltar`, `pagamento_concluido`, `comanda_cancelada`) e é
 esta janela quem decide para onde navegar. Isso é o que permite testar cada
 view isolada, como os testes manuais desta sessão já fizeram.
 """
@@ -42,6 +42,7 @@ from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.pagamento_service import PagamentoService
 from gestor_comercial.ui.ponte_do_servidor import PonteDoServidor
 from gestor_comercial.ui.rotulo_identidade import IdentidadeDoTurno
+from gestor_comercial.ui.widgets.molde_com_sombra import FOLGA_PX, MoldeComSombra
 from gestor_comercial.ui.theme.logo import carregar_logo_scooby
 from gestor_comercial.ui.views.caixa_view import CaixaView
 from gestor_comercial.ui.views.cardapio_view import CardapioView
@@ -52,7 +53,6 @@ from gestor_comercial.ui.views.impressoras_view import ImpressorasView
 from gestor_comercial.ui.views.loja_hub_view import LojaHubView
 from gestor_comercial.ui.views.login_view import LoginView
 from gestor_comercial.ui.views.mesas_view import MesasView
-from gestor_comercial.ui.views.pagamento_view import PagamentoView
 from gestor_comercial.ui.views.relatorios_view import RelatoriosView
 from gestor_comercial.ui.widgets.aviso_impressao import AvisoDeImpressao, executar_impressao
 from gestor_comercial.ui.widgets.pin_pad_dialog import PinPadDialog
@@ -76,6 +76,9 @@ _ROTULOS_LOJA = {"Loja", "Cardápio", "Impressoras", "Funcionários", "Relatóri
 _MODULOS_HUB = _ROTULOS_LOJA - {"Loja"}
 
 _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError, AcessoNegadoError)
+
+
+LARGURA_SIDEBAR_PX = 252
 
 
 class MainWindow(QMainWindow):
@@ -149,31 +152,35 @@ class MainWindow(QMainWindow):
     ) -> QWidget:
         shell = QWidget()
         layout_shell = QHBoxLayout(shell)
-        layout_shell.setContentsMargins(0, 0, 0, 0)
+        layout_shell.setContentsMargins(6, 6, 0, 6)
         layout_shell.setSpacing(0)
-        layout_shell.addWidget(self._montar_sidebar())
+        # Guardados porque somem quando o operador ENTRA numa mesa (ver
+        # `_mostrar_pagina`): dentro da comanda só existe a comanda.
+        self._sidebar = MoldeComSombra(self._montar_sidebar(), raio=18)
+        self._sidebar.setFixedWidth(LARGURA_SIDEBAR_PX + 2 * FOLGA_PX)
+        layout_shell.addWidget(self._sidebar)
 
         coluna_direita = QVBoxLayout()
-        coluna_direita.setContentsMargins(24, 20, 24, 20)
-        coluna_direita.addLayout(self._montar_barra_usuario())
+        coluna_direita.setContentsMargins(10, 8, 10, 8)
+        self._barra_usuario = QWidget()
+        layout_barra = self._montar_barra_usuario()
+        layout_barra.setContentsMargins(0, 0, 0, 0)
+        self._barra_usuario.setLayout(layout_barra)
+        coluna_direita.addWidget(self._barra_usuario)
         coluna_direita.addWidget(self._montar_barra_voltar_loja())
 
         self._mesas_view = MesasView(comanda_service)
         self._mesas_view.comanda_aberta.connect(self._abrir_comanda)
 
         self._mesa_detalhe_view = MesaDetalheView(
-            comanda_service, cardapio_service, self._impressao, self._funcionarios
+            comanda_service, cardapio_service, self._impressao, self._pagamentos
         )
         self._mesa_detalhe_view.voltar.connect(self._voltar_para_mesas)
         self._mesa_detalhe_view.comanda_cancelada.connect(self._ao_comanda_cancelada)
-        self._mesa_detalhe_view.pagamento_solicitado.connect(self._abrir_pagamento)
-
-        # O recebimento virou TELA no §9.25 (era o último diálogo de fábrica do
-        # fluxo de venda): entra na pilha como as outras, com "← Voltar à mesa"
-        # no cabeçalho em vez de um botão de fechar janela.
-        self._pagamento_view = PagamentoView(self._pagamentos, self._impressao)
-        self._pagamento_view.voltar.connect(self._voltar_para_comanda)
-        self._pagamento_view.pagamento_concluido.connect(self._ao_pagamento_concluido)
+        # O recebimento é um modal pequeno aberto pela própria comanda ("Fechar
+        # mesa"): quando a conta é quitada ele avisa aqui, e o shell imprime o
+        # recibo e volta para Mesas.
+        self._mesa_detalhe_view.pagamento_concluido.connect(self._ao_pagamento_concluido)
 
         self._caixa_view = CaixaView(caixa_service, self._impressao)
         self._cardapio_view = CardapioView(cardapio_service)
@@ -199,7 +206,6 @@ class MainWindow(QMainWindow):
         for pagina in (
             self._mesas_view,
             self._mesa_detalhe_view,
-            self._pagamento_view,
             self._caixa_view,
             self._cardapio_view,
             self._funcionarios_view,
@@ -217,10 +223,10 @@ class MainWindow(QMainWindow):
     def _montar_sidebar(self) -> QWidget:
         sidebar = PainelPontilhado()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(212)
+        sidebar.setFixedWidth(LARGURA_SIDEBAR_PX)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(12, 20, 12, 20)
-        layout.setSpacing(4)
+        layout.setContentsMargins(16, 26, 16, 24)
+        layout.setSpacing(6)
 
         cabecalho_marca = QWidget()
         cabecalho_marca.setObjectName("sidebarCabecalho")
@@ -228,12 +234,12 @@ class MainWindow(QMainWindow):
         layout_marca.setContentsMargins(4, 0, 4, 0)
         layout_marca.setSpacing(10)
 
-        pixmap_logo = carregar_logo_scooby(44)
+        pixmap_logo = carregar_logo_scooby(54)
         if pixmap_logo is not None:
             logo_label = QLabel()
             logo_label.setObjectName("sidebarLogo")
             logo_label.setPixmap(pixmap_logo)
-            logo_label.setFixedSize(44, 44)
+            logo_label.setFixedSize(54, 54)
             logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout_marca.addWidget(logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -249,7 +255,7 @@ class MainWindow(QMainWindow):
         layout_marca.addLayout(textos_marca, 1)
 
         layout.addWidget(cabecalho_marca)
-        layout.addSpacing(20)
+        layout.addSpacing(28)
 
         # Cada destino recarrega a própria página antes de mostrá-la, para
         # nunca exibir dado velho de quando o app ainda estava no login.
@@ -305,7 +311,8 @@ class MainWindow(QMainWindow):
         layout.addSpacing(8)
 
         botao_sair = QPushButton("Sair")
-        botao_sair.setProperty("variante", "nav")
+        botao_sair.setObjectName("sidebarSair")
+        botao_sair.setCursor(Qt.CursorShape.PointingHandCursor)
         botao_sair.clicked.connect(self._deslogar)
         layout.addWidget(botao_sair)
 
@@ -320,6 +327,10 @@ class MainWindow(QMainWindow):
         barra = QHBoxLayout()
         self._label_usuario = QLabel("")
         self._label_usuario.setProperty("variante", "fraco")
+        # O nome do turno já está no cabeçalho de cada tela (a "pílula" da
+        # Central de Loja, o subtítulo de Mesas): a linha solta aqui em cima só
+        # repetia. O texto continua sendo escrito, e o teste de identidade o lê.
+        self._label_usuario.setVisible(False)
         barra.addWidget(self._label_usuario)
         barra.addStretch()
 
@@ -427,6 +438,11 @@ class MainWindow(QMainWindow):
             self._marcar_nav_ativo(rotulo)
 
     def _mostrar_pagina(self, pagina: QWidget) -> None:
+        # "Entrar" na mesa: a comanda ocupa a janela inteira, sem o menu da
+        # esquerda nem a barra de usuário. A saída é o "← Mesas" dela.
+        dentro_da_mesa = pagina is self._mesa_detalhe_view
+        self._sidebar.setVisible(not dentro_da_mesa)
+        self._barra_usuario.setVisible(not dentro_da_mesa)
         self._paginas.setCurrentWidget(pagina)
 
     def _marcar_nav_ativo(self, rotulo: str | None) -> None:
@@ -479,27 +495,12 @@ class MainWindow(QMainWindow):
         # precisa recarregar para refletir isso.
         self._voltar_para_mesas()
 
-    def _abrir_pagamento(self, comanda_id: int) -> None:
-        """Vai para a tela de recebimento daquela conta (§9.25)."""
-        self._aviso_impressao.limpar()
-        self._pagamento_view.carregar(comanda_id)
-        # Tela de detalhe, alcançada a partir da comanda: nenhum botão da
-        # sidebar fica aceso, como já acontece com a própria comanda.
-        self._mostrar_pagina(self._pagamento_view)
-        self._marcar_nav_ativo(None)
-
-    def _voltar_para_comanda(self) -> None:
-        """O "← Voltar à mesa": a conta continua em conferência, com o que já
-        foi recebido lançado nela."""
-        self._mesa_detalhe_view.atualizar()
-        self._mostrar_pagina(self._mesa_detalhe_view)
-
     def _ao_pagamento_concluido(self, comanda_id: int) -> None:
         """Conta quitada: o comprovante sai, a mesa some do salão e a grade recarrega.
 
-        A impressão é obrigatória — o "Registrar Pagamento" é o único botão
-        da tela de pagamento. Ela sai daqui, e não da `PagamentoView`, porque
-        o aviso do shell é o que continua visível depois de voltar para Mesas.
+        A impressão é obrigatória. Ela sai daqui, e não do `PagamentoDialog`,
+        porque o aviso do shell é o que continua visível depois de voltar para
+        Mesas.
         """
         self._imprimir_recibo(comanda_id)
         self._voltar_para_mesas()
@@ -535,6 +536,7 @@ class MainWindow(QMainWindow):
         clique na sidebar. Consumidor novo entra AQUI, não num segundo cálculo.
         """
         self._label_usuario.setText(rotulo)
+        self._mesas_view.definir_identidade(rotulo)
         maiusculo = rotulo.upper()
         self._loja_hub_view.definir_usuario(maiusculo)
         self._impressoras_view.definir_usuario(maiusculo)

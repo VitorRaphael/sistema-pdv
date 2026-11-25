@@ -3,7 +3,7 @@
  *
  * Depois de parear como atendente (e só atendente), o garçom escolhe o próprio
  * nome antes do salão; a escolha fica no aparelho e aparece no topo do salão
- * ("Atendendo: Fulano · trocar"). Aparelho pareado antes desta versão e sem
+ * ("Atendente: Fulano · trocar"). Aparelho pareado antes desta versão e sem
  * escolha guardada também passa pela escolha antes do salão. Quem já escolheu
  * abre direto no salão: a abertura não ganha um toque a mais.
  */
@@ -156,7 +156,7 @@ describe('depois de parear', () => {
     await fireEvent.press(await screen.findByLabelText('Zé, Garçom'));
 
     expect(await screen.findByText('Salão')).toBeTruthy();
-    expect(screen.getByText('Atendendo: Zé')).toBeTruthy();
+    expect(screen.getByText('Atendente: Zé')).toBeTruthy();
     expect(mockPareamento.guardarAtendente).toHaveBeenCalledWith({ id: 7, nome: 'Zé' });
   });
 
@@ -181,7 +181,7 @@ describe('na abertura', () => {
 
     await fireEvent.press(await screen.findByLabelText('Bia, Caixa'));
 
-    expect(await screen.findByText('Atendendo: Bia')).toBeTruthy();
+    expect(await screen.findByText('Atendente: Bia')).toBeTruthy();
   });
 
   it('com a escolha guardada: direto no salão, com o nome no topo e sem perguntar', async () => {
@@ -189,7 +189,7 @@ describe('na abertura', () => {
     await render(<App />);
 
     expect(await screen.findByText('Salão')).toBeTruthy();
-    expect(screen.getByText('Atendendo: Bia')).toBeTruthy();
+    expect(screen.getByText('Atendente: Bia')).toBeTruthy();
     expect(mockNucleo.funcionariosDoConsumo).not.toHaveBeenCalled();
   });
 });
@@ -209,7 +209,7 @@ describe('trocar e desparear', () => {
 
     await fireEvent.press(screen.getByLabelText('Zé, Garçom'));
 
-    expect(await screen.findByText('Atendendo: Zé')).toBeTruthy();
+    expect(await screen.findByText('Atendente: Zé')).toBeTruthy();
     expect(mockPareamento.guardarAtendente).toHaveBeenCalledWith({ id: 7, nome: 'Zé' });
   });
 
@@ -226,7 +226,7 @@ describe('trocar e desparear', () => {
     await parearAMao();
 
     expect(await screen.findByText('Quem está atendendo?')).toBeTruthy();
-    expect(screen.queryByText('Atendendo: Bia')).toBeNull();
+    expect(screen.queryByText('Atendente: Bia')).toBeNull();
   });
 
   it('presa na escolha (caixa fora do ar), "Desconectar deste caixa" leva de volta ao QR', async () => {
@@ -337,7 +337,7 @@ describe('o pedido leva quem está atendendo', () => {
 
     await fireEvent.press(screen.getByLabelText('Trocar quem está atendendo'));
     await fireEvent.press(await screen.findByLabelText('Bia, Caixa'));
-    await screen.findByText('Atendendo: Bia');
+    await screen.findByText('Atendente: Bia');
     await lancarUmPodraoNaMesa1();
 
     expect(corpoDoPedido(espiao).funcionario_id).toBe(3);

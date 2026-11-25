@@ -16,9 +16,6 @@ class Comanda(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     status: Mapped[StatusComanda] = mapped_column(Enum(StatusComanda), default=StatusComanda.ABERTA, nullable=False)
     aberta_em: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    # Marca a transição ABERTA -> EM_CONFERENCIA (pré-conta emitida, itens
-    # travados). `fechada_em` continua sendo só o instante da quitação final.
-    em_conferencia_em: Mapped[datetime | None] = mapped_column(DateTime)
     fechada_em: Mapped[datetime | None] = mapped_column(DateTime)
     cancelada_em: Mapped[datetime | None] = mapped_column(DateTime)
     motivo_cancelamento: Mapped[str | None] = mapped_column(String(500))

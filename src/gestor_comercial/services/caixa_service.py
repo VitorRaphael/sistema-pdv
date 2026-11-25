@@ -116,6 +116,55 @@ class ItemCanceladoDetalhe:
 
 
 @dataclass(frozen=True)
+class CancelamentoDaAcao:
+    """Uma AÇÃO de cancelamento: o que o operador fez de uma vez.
+
+    "Cancelei 3 bananas às 17:59" é uma ação, mas no banco são três itens
+    cancelados. Aqui eles voltam a ser uma linha só, com a quantidade somada,
+    que é como o gerente lê o histórico.
+    """
+
+    quando: datetime
+    produto_nome: str
+    quantidade: int
+    valor: Decimal
+    motivo: str | None
+
+
+def agrupar_cancelamentos_por_acao(detalhado: Iterable[ItemCanceladoDetalhe]) -> list[CancelamentoDaAcao]:
+    """Junta os itens cancelados que fazem parte da mesma ação.
+
+    Mesma ação = mesmo minuto, mesma origem (mesa), mesmo produto, mesmo
+    motivo e mesmo gerente autorizando. A chave usa o minuto (e não o instante)
+    porque o cancelamento de uma linha grava um item por vez, com milissegundos
+    de diferença entre eles. Devolve da mais recente para a mais antiga, que é
+    a ordem de um histórico.
+    """
+    grupos: dict[tuple, CancelamentoDaAcao] = {}
+    for ocorrencia in detalhado:
+        minuto = ocorrencia.quando.replace(second=0, microsecond=0)
+        chave = (minuto, ocorrencia.origem, ocorrencia.produto_nome, ocorrencia.motivo, ocorrencia.autorizado_por)
+        atual = grupos.get(chave)
+        if atual is None:
+            grupos[chave] = CancelamentoDaAcao(
+                quando=minuto,
+                produto_nome=ocorrencia.produto_nome,
+                quantidade=ocorrencia.quantidade,
+                valor=ocorrencia.valor,
+                motivo=ocorrencia.motivo,
+            )
+        else:
+            grupos[chave] = CancelamentoDaAcao(
+                quando=minuto,
+                produto_nome=atual.produto_nome,
+                quantidade=atual.quantidade + ocorrencia.quantidade,
+                valor=dinheiro(atual.valor + ocorrencia.valor),
+                motivo=atual.motivo,
+            )
+    return sorted(grupos.values(), key=lambda acao: acao.quando, reverse=True)
+
+
+@dataclass(frozen=True)
 class CancelamentoPorProduto:
     """Nível 2 do relatório: total cancelado de um produto no turno."""
 
@@ -346,13 +395,10 @@ class CaixaService:
         # ComandaService.listar_abertas() já esconde (criada ao tocar na mesa
         # e desistir) — bloquear o fechamento por causa dela deixaria o
         # gerente sem como achá-la em tela nenhuma pra resolver.
-        # EM_CONFERENCIA entra na mesma trava: pré-conta emitida não é
-        # pagamento recebido, e o dinheiro dela some do fechamento do mesmo
-        # jeito que uma comanda ABERTA esquecida.
         abertas = [
             comanda
             for comanda in self.uow.comandas.listar_por_caixa(caixa_id)
-            if comanda.status in (StatusComanda.ABERTA, StatusComanda.EM_CONFERENCIA)
+            if comanda.status is StatusComanda.ABERTA
             and self.uow.itens.existe_na_comanda(comanda.id)
         ]
         if abertas and not ignorar_comandas_abertas:

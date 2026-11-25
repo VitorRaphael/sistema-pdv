@@ -116,7 +116,6 @@ def test_cupom_cozinha_e_recibo_mostram_totem_em_destaque_sem_alterar_balcao_nor
     assert "Cliente: Vitor" in texto_via
     assert "PARA LEVAR" in texto_via
 
-    comandas.fechar_para_conferencia(criado.comanda.id)
     pagamentos.registrar(criado.comanda.id, FormaPagamento.PIX, Decimal("20.00"))
     impressao.imprimir_ao_quitar(criado.comanda.id)
 
@@ -141,7 +140,6 @@ def test_cupom_cozinha_e_recibo_mostram_totem_em_destaque_sem_alterar_balcao_nor
     normal = comandas.abrir_balcao()
     comandas.lancar_item(normal.id, prod.id, 1)
     impressao.imprimir_comanda(normal.id)
-    comandas.fechar_para_conferencia(normal.id)
     pagamentos.registrar(normal.id, FormaPagamento.PIX, Decimal("20.00"))
     impressao.imprimir_ao_quitar(normal.id)
 

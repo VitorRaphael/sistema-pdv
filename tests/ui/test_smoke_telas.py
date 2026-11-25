@@ -27,7 +27,7 @@ def test_todas_as_telas_montam(todas_as_telas):
     for nome, tela in todas_as_telas.items():
         assert isinstance(tela, QWidget), f"{nome} não montou"
     # As telas que mexem em dinheiro não podem sumir da lista sem ninguém notar.
-    assert {"Pagamento", "Caixa", "Histórico de Caixa", "Dashboard Mensal"} <= set(todas_as_telas)
+    assert {"Detalhe da Mesa", "Caixa", "Histórico de Caixa", "Dashboard Mensal"} <= set(todas_as_telas)
 
 
 def test_todas_as_telas_sobrevivem_a_um_atualizar(todas_as_telas):
@@ -47,7 +47,6 @@ def test_todas_as_telas_sobrevivem_a_um_atualizar(todas_as_telas):
     # Sem caixa aberto, a tela do Caixa não mostra dinheiro nenhum do turno.
     caixa = todas_as_telas["Caixa"]
     assert caixa._label_saldo.text() == "R$ 0,00"
-    assert caixa._label_recebido.text() == "R$ 0,00"
 
 
 def test_telas_com_dado_real_montam(

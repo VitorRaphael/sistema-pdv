@@ -153,36 +153,12 @@ def test_repopular_muitas_vezes_nao_acumula(qapp, assentar):
 
 
 def _widgets_do_layout(layout) -> set:
-    """Só o que o layout de fato segura.
-
-    Não serve olhar todos os filhos do container: o card do Caixa tem um título
-    estático ("Últimos fechamentos") que é irmão do layout e sobrevive a toda
-    recarga por construção — contá-lo acusaria bug onde não há.
-    """
+    """Só o que o layout de fato segura."""
     return {
         item.widget()
         for indice in range(layout.count())
         if (item := layout.itemAt(indice)) is not None and item.widget() is not None
     }
-
-
-def test_caixa_view_nao_deixa_fechamento_antigo_por_baixo_do_novo(
-    qapp, caixas_service, impressao, gerente, caixa_aberto
-):
-    """`_atualizar_fechamentos()` roda a cada abertura da tela do Caixa."""
-    view = CaixaView(caixas_service, impressao)
-    view.atualizar()
-    container = view._layout_fechamentos.parentWidget()
-    antes = _widgets_do_layout(view._layout_fechamentos)
-    assert antes, "o layout de fechamentos ficou vazio — o teste não provaria nada"
-
-    view.atualizar()  # sem assentar(): o repaint acontece ANTES do ciclo de eventos
-
-    ainda_na_arvore = {w for w in antes if w.parent() is container}
-    assert not ainda_na_arvore, (
-        f"{len(ainda_na_arvore)} widget(s) da leva anterior continuam filhos do container "
-        "depois de repopular — é o texto sobreposto do §3.7 de volta."
-    )
 
 
 def test_mesas_view_nao_deixa_cartao_antigo_por_baixo_do_novo(qapp, comandas, mesa):
@@ -199,20 +175,4 @@ def test_mesas_view_nao_deixa_cartao_antigo_por_baixo_do_novo(qapp, comandas, me
     ainda_na_arvore = {w for w in antes if w.parent() is container}
     assert not ainda_na_arvore, (
         f"{len(ainda_na_arvore)} cartão(ões) da leva anterior continuam filhos da grade."
-    )
-
-
-def test_mesas_view_preserva_o_espacador_da_lista_de_comandas(qapp, comandas, mesa):
-    """`manter_ao_final=1` não é detalhe: o último item do layout é um stretch
-    fixo, e a lista de comandas ativas é inserida ANTES dele. Perder o stretch
-    espalharia as linhas pela altura toda do painel."""
-    view = MesasView(comandas)
-    layout = view._layout_lista_comandas
-
-    view.carregar_mesas()
-    view.carregar_mesas()
-
-    assert layout.count() >= 1
-    assert layout.itemAt(layout.count() - 1).spacerItem() is not None, (
-        "o stretch fixo do fim da lista foi levado junto na limpeza"
     )

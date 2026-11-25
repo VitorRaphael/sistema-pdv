@@ -12,7 +12,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from enum import IntEnum
 
 from sqlalchemy.exc import IntegrityError
 
@@ -87,19 +86,6 @@ class PedidoDoTotemAguardando:
     quantidade_itens: int
 
 
-class EtapaDaComanda(IntEnum):
-    """Onde a conta está na esteira do cabeçalho da mesa (§9.27).
-
-    `IntEnum` porque a esteira pinta pela ORDEM: toda etapa antes da atual já foi
-    feita, e toda etapa depois ainda não chegou.
-    """
-
-    ATENDIMENTO = 1
-    PRODUCAO = 2
-    CONFERENCIA = 3
-    PAGAMENTO = 4
-
-
 @dataclass(frozen=True, slots=True)
 class LinhaDoPainel:
     """Uma linha das listas de itens da tela da mesa.
@@ -167,10 +153,6 @@ class PainelDaComanda:
         return self.status is StatusComanda.ABERTA
 
     @property
-    def em_conferencia(self) -> bool:
-        return self.status is StatusComanda.EM_CONFERENCIA
-
-    @property
     def tem_itens(self) -> bool:
         return bool(self.pendentes or self.enviados)
 
@@ -191,20 +173,9 @@ class PainelDaComanda:
         return sum(linha.quantidade for linha in self.enviados)
 
     @property
-    def etapa(self) -> EtapaDaComanda | None:
-        """A etapa acesa na esteira. `None` na comanda cancelada, que não anda.
-
-        Atendimento enquanto nada foi para a cozinha; Produção a partir do
-        primeiro envio; Conferência com a pré-conta emitida; Pagamento quando a
-        conta em conferência já recebeu parte do dinheiro (e na fechada).
-        """
-        if self.status is StatusComanda.CANCELADA:
-            return None
-        if self.status is StatusComanda.FECHADA or (self.em_conferencia and self.total_pago > ZERO):
-            return EtapaDaComanda.PAGAMENTO
-        if self.em_conferencia:
-            return EtapaDaComanda.CONFERENCIA
-        return EtapaDaComanda.PRODUCAO if self.enviados else EtapaDaComanda.ATENDIMENTO
+    def restante(self) -> Decimal:
+        """O que ainda falta receber: o total menos o que já entrou (nunca negativo)."""
+        return dinheiro(max(self.total - self.total_pago, ZERO))
 
 
 @transacional
@@ -332,7 +303,7 @@ class ComandaService:
         ]
 
     def listar_comandas_balcao_ativas(self) -> list[Comanda]:
-        """Comandas de balcão/totem em uso (ABERTA ou EM_CONFERENCIA) que já têm itens."""
+        """Comandas de balcão/totem em uso (ABERTA) que já têm itens."""
         return [
             comanda
             for comanda in self.uow.comandas.listar_balcao_em_uso()
@@ -340,7 +311,7 @@ class ComandaService:
         ]
 
     def pedidos_do_totem_aguardando_pagamento(self) -> list[PedidoDoTotemAguardando]:
-        """Pedidos do totem ainda não quitados (ABERTA ou EM_CONFERENCIA), o mais antigo primeiro.
+        """Pedidos do totem ainda não quitados (ABERTA), o mais antigo primeiro.
 
         Temporário (B2.3): é o painel do app do atendente para cobrar o que o
         totem gerou enquanto o totem não cobra sozinho. Duas consultas, qualquer
@@ -738,8 +709,39 @@ class ComandaService:
                 "Use Cancelar, que registra quem autorizou e por quê."
             )
 
+        self._exigir_que_o_total_cubra_o_pago(item)
         self.uow.itens.remover(item)
         self.uow.commit()
+
+    def alterar_quantidade(self, item_id: int, quantidade: int) -> ItemComanda:
+        """Muda a quantidade de um item que a cozinha ainda não viu (o `− 1 +` da tela).
+
+        Só vale para rascunho, pelo mesmo motivo de `remover_item`: item enviado
+        está na chapa, e mexer na quantidade dele sumiria com a venda sem PIN e
+        sem rastro — quem precisa disso usa Cancelar. Reduzir também respeita o
+        que o cliente já pagou.
+        """
+        self.auth.usuario_atual()
+        item = self._buscar_item(item_id)
+        comanda = self.buscar(item.comanda_id)
+        self._exigir_aberta(comanda, "alterar itens")
+        if item.cancelado:
+            raise RegraDeNegocioError("Este item já foi cancelado e não pode ser alterado.")
+        if item.impresso_em is not None:
+            raise RegraDeNegocioError(
+                "Este item já foi enviado para a produção e não pode ser alterado. "
+                "Use Cancelar, que registra quem autorizou e por quê."
+            )
+        if isinstance(quantidade, bool) or not isinstance(quantidade, int):
+            raise RegraDeNegocioError("Informe a quantidade em número inteiro.")
+        if quantidade <= 0:
+            raise RegraDeNegocioError("A quantidade deve ser maior que zero.")
+        if quantidade < item.quantidade:
+            self._exigir_que_o_total_cubra_o_pago(item, item.quantidade - quantidade)
+        item.quantidade = quantidade
+        self.uow.itens.salvar(item)
+        self.uow.commit()
+        return item
 
     def cancelar_item(self, item_id: int, motivo: str, pin_gerente: str) -> ItemComanda:
         return self._cancelar_item(
@@ -771,6 +773,7 @@ class ComandaService:
 
         motivo_limpo = self._exigir_motivo(motivo)
         gerente = autorizar()
+        self._exigir_que_o_total_cubra_o_pago(item)
 
         item.cancelado = True
         item.cancelado_em = datetime.now()
@@ -781,69 +784,15 @@ class ComandaService:
         return item
 
     # ------------------------------------------------------------------
-    # Conferência / pré-conta (fechamento do lançamento de itens)
-    # ------------------------------------------------------------------
-
-    def fechar_para_conferencia(
-        self,
-        comanda_id: int,
-    ) -> Comanda:
-        """ABERTA -> EM_CONFERENCIA: trava novos itens.
-
-        A partir daqui `lancar_item`/`remover_item`/`cancelar_item` recusam a
-        comanda (mesmo caminho de `_exigir_aberta` que já barra FECHADA e
-        CANCELADA) até que `reabrir` devolva o controle ao garçom. É o ponto
-        em que a pré-conta pode ser impressa e o cliente pode pagar direto na
-        mesa, sem passar pelo caixa central.
-        """
-        comanda = self.buscar(comanda_id)
-        if comanda.status is not StatusComanda.ABERTA:
-            situacao = {
-                StatusComanda.EM_CONFERENCIA: "já está em conferência",
-                StatusComanda.FECHADA: "já foi fechada",
-                StatusComanda.CANCELADA: "foi cancelada",
-            }[comanda.status]
-            raise RegraDeNegocioError(
-                f"A comanda {comanda_id} {situacao} e não pode ser enviada para conferência."
-            )
-
-        comanda.status = StatusComanda.EM_CONFERENCIA
-        comanda.em_conferencia_em = datetime.now()
-        self.uow.comandas.salvar(comanda)
-        self.uow.commit()
-        return comanda
-
-    def reabrir(self, comanda_id: int, pin_gerente: str) -> Comanda:
-        """EM_CONFERENCIA -> ABERTA: volta a aceitar itens (conta fechada errado, cliente pediu mais).
-
-        Exige gerente pelo mesmo motivo de `cancelar_item`: destravar uma
-        comanda que já teve a pré-conta emitida ao cliente é uma decisão que
-        não pode ficar na mão de qualquer atendente.
-        """
-        comanda = self.buscar(comanda_id)
-        if comanda.status is not StatusComanda.EM_CONFERENCIA:
-            raise RegraDeNegocioError(
-                f"A comanda {comanda_id} não está em conferência e não pode ser reaberta."
-            )
-
-        self.auth.validar_pin_gerente(pin_gerente)
-
-        comanda.status = StatusComanda.ABERTA
-        comanda.em_conferencia_em = None
-        self.uow.comandas.salvar(comanda)
-        self.uow.commit()
-        return comanda
-
-    # ------------------------------------------------------------------
     # Fechamento e cancelamento (porte de ComandaService.fechar / cancelar)
     # ------------------------------------------------------------------
 
     def fechar(
         self, comanda_id: int, pin_gerente: str | None = None, *, confirmar: bool = True
     ) -> Comanda:
-        """Fecha (quita) a comanda que já está em conferência. Exige que ela
-        esteja quitada, a menos que um gerente autorize fechar com saldo em
-        aberto (venda fiada, brinde, erro de conta)."""
+        """Fecha (quita) a comanda aberta. Exige que ela esteja quitada, a menos
+        que um gerente autorize fechar com saldo em aberto (venda fiada, brinde,
+        erro de conta)."""
         comanda = self.buscar(comanda_id)
         if comanda.status is StatusComanda.FECHADA:
             raise RegraDeNegocioError(f"A comanda {comanda_id} já está fechada.")
@@ -851,12 +800,6 @@ class ComandaService:
             raise RegraDeNegocioError(
                 f"A comanda {comanda_id} foi cancelada e não pode ser fechada."
             )
-        if comanda.status is not StatusComanda.EM_CONFERENCIA:
-            raise RegraDeNegocioError(
-                f"A comanda {comanda_id} ainda está aberta. "
-                "Feche para conferência (emita a pré-conta) antes de finalizar o pagamento."
-            )
-
         # Fechar sem receber é a mesma classe de risco que cancelar (§3.7):
         # dinheiro que deveria entrar na gaveta simplesmente some do fechamento
         # do caixa sem deixar rastro. PagamentoService.registrar chama este
@@ -883,6 +826,29 @@ class ComandaService:
         if confirmar:
             self.uow.commit()
         return comanda
+
+    def _exigir_que_o_total_cubra_o_pago(self, item: ItemComanda, unidades: int | None = None) -> None:
+        """Recusa tirar da conta o que faria o total ficar abaixo do já recebido.
+
+        `unidades` é quantas unidades do item saem (todas, se omitido).
+
+        Com a conta aberta durante o recebimento (não há mais "conferência"
+        travando os itens), o cliente pode ter pago parte e o operador cancelar
+        um item depois: o total cairia abaixo do que já entrou na gaveta, e o
+        dinheiro a mais ficaria sem destino. A saída é estornar antes.
+        """
+        pago = ZERO
+        for pagamento in self.uow.pagamentos.listar_por_comanda(item.comanda_id):
+            pago += dinheiro(pagamento.valor)
+        if pago <= ZERO:
+            return
+        retirado = dinheiro(item.preco_unit_congelado * (item.quantidade if unidades is None else unidades))
+        total = self.calcular_total_a_pagar(item.comanda_id)
+        if dinheiro(total - retirado) < dinheiro(pago):
+            raise RegraDeNegocioError(
+                f"A comanda {item.comanda_id} já recebeu R$ {pago}: tirar este item "
+                "deixaria o total abaixo do que o cliente já pagou."
+            )
 
     def _restante(self, comanda_id: int) -> Decimal:
         total = self.calcular_total_a_pagar(comanda_id)
@@ -961,7 +927,6 @@ class ComandaService:
         if comanda.status is StatusComanda.ABERTA:
             return
         situacao = {
-            StatusComanda.EM_CONFERENCIA: "está em conferência (pré-conta já emitida)",
             StatusComanda.FECHADA: "já foi fechada",
             StatusComanda.CANCELADA: "foi cancelada",
         }[comanda.status]

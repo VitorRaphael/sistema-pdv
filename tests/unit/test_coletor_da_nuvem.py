@@ -38,7 +38,6 @@ def coletor(uow):
 def _venda_fechada(comandas, pagamentos, mesa, produto):
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, produto.id, quantidade=1)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
     return comanda
 
@@ -52,13 +51,13 @@ def test_a_comanda_aberta_nao_sobe(coletor, comandas, mesa, produto, gerente, ca
     assert uow.fila_nuvem.contar_pendentes() == 0
 
 
-def test_a_comanda_em_conferencia_nao_sobe(
-    coletor, comandas, mesa, produto, gerente, caixa_aberto, uow
+def test_a_comanda_com_pagamento_parcial_nao_sobe(
+    coletor, comandas, pagamentos, mesa, produto, gerente, caixa_aberto, uow
 ):
-    """A pré-conta saiu, mas o cliente ainda pode pedir mais uma cerveja."""
+    """Pagou uma parte, mas o cliente ainda pode pedir mais uma cerveja."""
     comanda = comandas.abrir_por_mesa(mesa.id)
-    comandas.lancar_item(comanda.id, produto.id, quantidade=1)
-    comandas.fechar_para_conferencia(comanda.id)
+    comandas.lancar_item(comanda.id, produto.id, quantidade=2)
+    pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
 
     assert coletor.varrer() == 0
 
@@ -114,8 +113,6 @@ def test_fechada_e_cancelada_sao_terminais(
 
     with pytest.raises(RegraDeNegocioError):
         comandas.cancelar(comanda.id, "Erro de lançamento", PIN_GERENTE)
-    with pytest.raises(RegraDeNegocioError):
-        comandas.reabrir(comanda.id, PIN_GERENTE)
     with pytest.raises(RegraDeNegocioError):
         pagamentos.registrar(comanda.id, FormaPagamento.PIX, Decimal("1.00"))
 

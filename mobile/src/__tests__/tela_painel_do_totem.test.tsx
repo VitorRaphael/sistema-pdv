@@ -62,7 +62,7 @@ const lista = (...comandas: ComandaDoTotem[]) => ({ versao_contrato: 1, comandas
 const CONTA: ContaParaPagamento = {
   versao_contrato: 1,
   comanda_id: 412,
-  status: 'EM_CONFERENCIA',
+  status: 'ABERTA',
   mesa_numero: null,
   atendente: null,
   itens: [{ produto_id: 7, quantidade: 2, descricao: 'X-Burger', valor: '38.00' }],

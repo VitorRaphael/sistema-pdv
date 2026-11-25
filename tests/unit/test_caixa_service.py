@@ -284,15 +284,6 @@ def test_fechar_pluraliza_a_contagem_de_comandas_abertas(
         caixas.fechar(caixa_aberto.id, Decimal("100.00"), dinheiro("0.00"))
 
 
-def test_fechar_bloqueia_com_comanda_em_conferencia(uow, caixas, gerente, caixa_aberto, produto):
-    """Pré-conta emitida não é pagamento recebido — mesma trava de comanda ABERTA."""
-    comanda = _nova_comanda(uow, caixa_aberto, gerente, status=StatusComanda.EM_CONFERENCIA)
-    _novo_item(uow, comanda, produto)
-
-    with pytest.raises(RegraDeNegocioError, match="1 comanda aberta"):
-        caixas.fechar(caixa_aberto.id, Decimal("100.00"), dinheiro("0.00"))
-
-
 def test_fechar_ignora_comanda_aberta_sem_item(uow, caixas, gerente, caixa_aberto):
     # Rascunho: nasce quando o atendente toca na mesa e desiste antes de
     # lançar qualquer item. Invisível em ComandaService.listar_abertas(), então
@@ -1348,3 +1339,33 @@ def test_as_duas_contagens_do_fechamento_sempre_viajam_juntas(
 
     assert depois.valor_contado_dinheiro is not None
     assert depois.valor_contado_maquininha is not None
+
+
+def test_cancelamentos_da_mesma_acao_viram_uma_linha_so():
+    """"Cancelei 3 bananas às 17:59" são três itens no banco e UMA linha na tela."""
+    from datetime import datetime
+    from decimal import Decimal
+
+    from gestor_comercial.services.caixa_service import ItemCanceladoDetalhe, agrupar_cancelamentos_por_acao
+
+    def item(numero, quando, produto="Banana", motivo="Teste", origem="Mesa 26"):
+        return ItemCanceladoDetalhe(
+            item_id=numero, quando=quando, origem=origem, quantidade=1, produto_nome=produto,
+            valor=Decimal("3.00"), autorizado_por="Caixa", motivo=motivo,
+        )
+
+    t = datetime(2026, 11, 24, 17, 59, 10)
+    itens = [
+        item(1, t), item(2, t.replace(second=11, microsecond=500)), item(3, t.replace(second=12)),
+        item(4, t, produto="Manga"),
+        item(5, t, motivo="Outro"),
+        item(6, datetime(2026, 11, 24, 18, 5, 0)),
+    ]
+    acoes = agrupar_cancelamentos_por_acao(itens)
+
+    bananas = [a for a in acoes if a.produto_nome == "Banana" and a.motivo == "Teste" and a.quando.minute == 59]
+    assert len(bananas) == 1
+    assert bananas[0].quantidade == 3 and bananas[0].valor == Decimal("9.00")
+    assert len(acoes) == 4
+    # Da mais recente para a mais antiga.
+    assert [a.quando for a in acoes] == sorted((a.quando for a in acoes), reverse=True)

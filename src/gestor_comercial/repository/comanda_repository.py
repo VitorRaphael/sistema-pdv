@@ -10,16 +10,9 @@ class ComandaRepository(Repository[Comanda]):
     modelo = Comanda
 
     def buscar_aberta_por_mesa(self, mesa_id: int) -> Comanda | None:
-        """A comanda "em uso" da mesa: ainda lançando itens, ou já em conferência.
-
-        Inclui EM_CONFERENCIA de propósito — sem isso, reabrir a tela de uma
-        mesa cuja pré-conta já foi emitida não encontraria "existente" em
-        `abrir_por_mesa` e criaria uma segunda comanda por cima da primeira,
-        ainda não paga.
-        """
+        """A comanda "em uso" da mesa: a que ainda não foi paga nem cancelada."""
         stmt = select(Comanda).where(
-            Comanda.mesa_id == mesa_id,
-            Comanda.status.in_([StatusComanda.ABERTA, StatusComanda.EM_CONFERENCIA]),
+            Comanda.mesa_id == mesa_id, Comanda.status == StatusComanda.ABERTA
         )
         return self.session.scalars(stmt).first()
 
@@ -36,13 +29,10 @@ class ComandaRepository(Repository[Comanda]):
         return list(self.session.scalars(stmt))
 
     def listar_balcao_em_uso(self) -> list[Comanda]:
-        """Comandas sem mesa ainda em aberto ou em conferência (inclui pedidos do totem)."""
+        """Comandas sem mesa ainda em aberto (inclui pedidos do totem)."""
         stmt = (
             select(Comanda)
-            .where(
-                Comanda.mesa_id.is_(None),
-                Comanda.status.in_([StatusComanda.ABERTA, StatusComanda.EM_CONFERENCIA]),
-            )
+            .where(Comanda.mesa_id.is_(None), Comanda.status == StatusComanda.ABERTA)
             .order_by(Comanda.id)
         )
         return list(self.session.scalars(stmt))
@@ -69,8 +59,8 @@ class ComandaRepository(Repository[Comanda]):
         serviço do turno. A taxa foi removida do sistema, e com ela a segunda
         coluna do retorno.
 
-        Só FECHADA: é a venda concluída. Comanda em conferência ainda pode ser
-        reaberta, e o fechamento do caixa já recusa turno com conta em aberto.
+        Só FECHADA: é a venda concluída. O fechamento do caixa já recusa turno
+        com conta em aberto.
         """
         stmt = select(func.count()).where(
             Comanda.caixa_id == caixa_id, Comanda.status == StatusComanda.FECHADA
@@ -86,17 +76,14 @@ class ComandaRepository(Repository[Comanda]):
         após mês, para achar uma linha. Era o custo que crescia sem teto com as
         semanas de operação, e na tela mais usada do PDV (§3.6).
 
-        Mesmo critério de `buscar_aberta_por_mesa`: ABERTA ou EM_CONFERENCIA.
+        Mesmo critério de `buscar_aberta_por_mesa`: só ABERTA.
         Comandas de balcão (sem mesa) ficam de fora — a grade só mostra mesas.
         `atendente` e `usuario` vêm carregados porque a grade escreve o nome de
         quem atende em cada card.
         """
         stmt = (
             select(Comanda)
-            .where(
-                Comanda.mesa_id.is_not(None),
-                Comanda.status.in_([StatusComanda.ABERTA, StatusComanda.EM_CONFERENCIA]),
-            )
+            .where(Comanda.mesa_id.is_not(None), Comanda.status == StatusComanda.ABERTA)
             .order_by(Comanda.id)
             .options(selectinload(Comanda.atendente), selectinload(Comanda.usuario))
         )

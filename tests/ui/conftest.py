@@ -39,7 +39,6 @@ from gestor_comercial.ui.views.loja_hub_view import LojaHubView
 from gestor_comercial.ui.views.login_view import LoginView
 from gestor_comercial.ui.views.mesa_detalhe_view import MesaDetalheView
 from gestor_comercial.ui.views.mesas_view import MesasView
-from gestor_comercial.ui.views.pagamento_view import PagamentoView
 from gestor_comercial.ui.views.relatorios_view import RelatoriosView
 
 
@@ -139,8 +138,7 @@ def todas_as_telas(
     telas = {
         "Login": LoginView(auth),
         "Mesas": MesasView(comandas),
-        "Detalhe da Mesa": MesaDetalheView(comandas, cardapio, impressao, funcionarios),
-        "Pagamento": PagamentoView(pagamentos, impressao),
+        "Detalhe da Mesa": MesaDetalheView(comandas, cardapio, impressao, pagamentos),
         "Caixa": CaixaView(caixas_service, impressao),
         "Histórico de Caixa": HistoricoCaixaView(caixas_service, auth, impressao, funcionarios),
         "Dashboard Mensal": DashboardMensalView(caixas_service, funcionarios),

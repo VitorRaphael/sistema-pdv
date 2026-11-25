@@ -554,7 +554,7 @@ def test_totem_cozinha_so_imprime_ao_quitar_e_nao_na_criacao_nem_no_parcial(
         itens_apos_criacao = uow.itens.listar_por_comanda(comanda_id)
         assert all(i.impresso_em is None for i in itens_apos_criacao)
 
-        # 2. Fecha para conferência e paga PARCIAL (10 de 19): ainda não imprime produção nem recibo
+        # 2. Pede a conta e paga PARCIAL (10 de 19): ainda não imprime produção nem recibo
         assert (
             cliente.post(
                 f"/api/v1/comandas/{comanda_id}/fechar-conta", headers=cabecalho_atendente
@@ -656,7 +656,7 @@ def test_totem_sair_aceita_operacional_e_master_recusa_login_e_bloqueia_atendent
     assert r_master.status_code == 204
 
 
-def test_imprimir_comanda_recusa_totem_aberta_e_em_conferencia_e_aceita_fechada(
+def test_imprimir_comanda_recusa_totem_aberta_e_aceita_fechada(
     uow, gerente, caixa_aberto, produtos, impressora_padrao
 ):
     """F2a: trava no ImpressaoService — TOTEM só vai para a cozinha depois de FECHADA."""
@@ -690,14 +690,6 @@ def test_imprimir_comanda_recusa_totem_aberta_e_em_conferencia_e_aceita_fechada(
     comanda_id = criado.comanda.id
 
     # ABERTA → recusa
-    with pytest.raises(
-        RegraDeNegocioError,
-        match="Pedido do totem vai para a cozinha quando o pagamento for registrado.",
-    ):
-        impressao.imprimir_comanda(comanda_id)
-
-    # EM_CONFERENCIA → recusa
-    comandas.fechar_para_conferencia(comanda_id)
     with pytest.raises(
         RegraDeNegocioError,
         match="Pedido do totem vai para a cozinha quando o pagamento for registrado.",

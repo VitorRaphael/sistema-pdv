@@ -171,8 +171,8 @@ export type ContaParaPagamento = {
   por_pessoa: string[];
 };
 
-/** `POST /comandas/{id}/fechar-conta`. `impressao` é `null` se a conta já estava fechada
- * ou se é pedido do totem (que não tem pré-conta). */
+/** `POST /comandas/{id}/fechar-conta`. `impressao` é `null` se a conta já foi paga ou
+ * cancelada, ou se é pedido do totem (que não tem pré-conta). */
 export type ContaFechada = ContaParaPagamento & {
   impressao: ResultadoDaImpressao | null;
 };

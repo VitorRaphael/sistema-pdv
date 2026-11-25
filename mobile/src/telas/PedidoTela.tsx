@@ -41,7 +41,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
@@ -58,6 +57,7 @@ import {
 import { criarControleDeChave } from '../idempotencia';
 import { Conexao, FalhaDoNucleo, cardapio as buscarCardapio, enviarPedido, fotosDoCardapio } from '../nucleo';
 import { Cartao, Toque } from '../ui';
+import { EntradaDeTexto } from './EntradaDeTexto';
 import {
   IconeBusca,
   IconeMais,
@@ -321,21 +321,17 @@ export function PedidoTela({
         ) : null}
       </View>
 
-      <View style={estilos.busca}>
-        <IconeBusca cor={visual.textoFraco} tamanho={18} />
-        <TextInput
-          style={estilos.buscaCampo}
-          value={busca}
-          onChangeText={setBusca}
-          placeholder="Buscar no cardápio"
-          placeholderTextColor={visual.textoFraco}
-          autoCorrect={false}
-          returnKeyType="search"
-          clearButtonMode="while-editing"
-          selectionColor={visual.acento}
-          cursorColor={visual.acento}
-        />
-      </View>
+      {/* Teclado próprio de letras (ver `EntradaDeTexto`): a lista de trás já filtra a cada letra. */}
+      <EntradaDeTexto
+        valor={busca}
+        aoMudar={setBusca}
+        tipo="letras"
+        rotulo="Buscar no cardápio"
+        placeholder="Buscar no cardápio"
+        maxLength={60}
+        icone={<IconeBusca cor={visual.textoFraco} tamanho={18} />}
+        style={estilos.busca}
+      />
 
       {!busca.trim() ? (
         <View style={estilos.abasCaixa}>
@@ -451,15 +447,14 @@ export function PedidoTela({
                     </View>
                     <View style={estilos.linhaTexto}>
                       <Text style={estilos.produtoNome}>{linha.produto.nome}</Text>
-                      <TextInput
-                        style={estilos.observacao}
-                        value={linha.observacao}
-                        onChangeText={(texto) => mudarObservacao(indice, texto)}
+                      <EntradaDeTexto
+                        valor={linha.observacao}
+                        aoMudar={(texto) => mudarObservacao(indice, texto)}
+                        tipo="letras"
+                        rotulo={`Observação de ${linha.produto.nome}`}
                         placeholder="Observação (ex.: sem cebola)"
                         maxLength={OBSERVACAO_MAXIMA}
-                        placeholderTextColor={visual.textoFraco}
-                        selectionColor={visual.acento}
-                        cursorColor={visual.acento}
+                        style={estilos.observacao}
                       />
                     </View>
                   </View>
@@ -607,7 +602,6 @@ const estilos = StyleSheet.create({
     borderWidth: 1,
     borderColor: visual.borda,
   },
-  buscaCampo: { flex: 1, color: visual.texto, fontSize: 16, padding: 0 },
 
   // `alignItems: flex-start` no contêiner impede o ScrollView horizontal de
   // esticar as pílulas na vertical (o defeito de "pílulas gigantes" da versão anterior).
@@ -690,8 +684,6 @@ const estilos = StyleSheet.create({
     backgroundColor: visual.superficie,
     borderWidth: 1,
     borderColor: visual.borda,
-    color: visual.texto,
-    fontSize: 14,
   },
   barraDoPedido: {
     height: 48,

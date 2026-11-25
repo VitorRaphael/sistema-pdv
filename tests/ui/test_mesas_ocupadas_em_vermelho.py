@@ -172,10 +172,14 @@ def test_a_mesa_ocupada_escura_segue_no_vermelho_ferrari():
     assert PALETAS["escuro"]["mesa_ocupada_borda"] == VERMELHO_FERRARI
 
 
-def test_o_tema_claro_pinta_ocupada_de_laranja_e_fechando_de_roxo():
+def test_o_tema_claro_pinta_ocupada_de_laranja():
     claro = PALETAS["claro"]
     assert claro["mesa_ocupada_borda"] == LARANJA_SCOOBY
-    assert claro["mesa_fechando_borda"] == ROXO_SCOOBY
+
+
+@pytest.mark.parametrize("nome", sorted(PALETAS))
+def test_a_mesa_nao_tem_mais_o_estado_fechando_na_paleta(nome):
+    assert not [chave for chave in PALETAS[nome] if chave.startswith("mesa_fechando_")]
 
 
 @pytest.mark.parametrize("nome", sorted(PALETAS))
@@ -195,43 +199,23 @@ def test_nenhum_token_de_mesa_ocupada_guarda_a_cor_antiga(nome):
 
 
 @pytest.mark.parametrize("claro", [False, True], ids=["escuro", "claro"])
-def test_o_card_da_mesa_ocupada_pinta_numero_valor_e_tag(qapp, tema, salao, claro):
-    """O que a spec chama de "destacar o número da mesa e o valor parcial em
-    aberto": os dois deixam de usar `texto` e passam a usar a cor própria do
-    card ocupado — sem isso, no tema claro eles sairiam quase pretos sobre o
-    pastel avermelhado."""
+def test_o_card_da_mesa_ocupada_pinta_numero_e_tag(qapp, tema, salao, claro):
+    """O número da mesa deixa de usar `texto` e passa a usar a cor própria do
+    card ocupado — sem isso, no tema claro ele sairia quase preto sobre o
+    pastel. O valor em aberto NÃO aparece mais no card (decisão do Vitor): a
+    grade só diz quem está livre e quem está ocupado."""
     tema.alternar_para(claro)
     qapp.processEvents()
     paleta = tema.tokens_atuais
     cartao = _cartao_ocupado(salao)
 
     assert _cor(_por_nome(cartao, "mesaCartaoNumero")) == paleta["mesa_ocupada_texto"].lower()
-    assert _cor(_por_nome(cartao, "mesaCartaoValor")) == paleta["mesa_ocupada_texto"].lower()
     assert _cor(_por_nome(cartao, "mesaCartaoTag")) == paleta["mesa_ocupada_tag"].lower()
 
 
-@pytest.mark.parametrize("claro", [False, True], ids=["escuro", "claro"])
-def test_a_legenda_e_o_painel_de_comandas_seguem_a_mesma_cor(qapp, tema, salao, claro):
-    """Os dois pontinhos que a spec pede: o `● OCUPADA` do resumo do salão e o
-    da comanda listada no painel da direita. Eles leem o mesmo token do card, e
-    é isso que impede a legenda de continuar ciano depois de o card virar
-    vermelho."""
-    tema.alternar_para(claro)
-    qapp.processEvents()
-    esperado = tema.tokens_atuais["mesa_ocupada_borda"].lower()
-
-    assert _cor(_por_nome(salao, "painelMiniStatDotOcupada")) == esperado
-    assert _cor(_por_nome(salao, "comandaListaPontoOcupada")) == esperado
-
-
-def test_a_mesa_fechando_continua_ambar(qapp, tema, salao):
-    """"Fechando" (comanda em conferência) NÃO entrou nesta mudança: continua no
-    âmbar de sempre. Se um dia ela virar vermelha também, os dois estados param
-    de se distinguir na grade — que é o que a cor existe para fazer."""
-    assert tema.tokens_atuais["mesa_fechando_borda"] != VERMELHO_FERRARI
-    assert _cor(_por_nome(salao, "painelMiniStatDotFechando")) == tema.tokens_atuais[
-        "mesa_fechando_borda"
-    ].lower()
+def test_a_grade_nao_tem_mais_filtro_nem_cartao_fechando(qapp, salao):
+    assert "fechando" not in salao._botoes_filtro
+    assert not hasattr(salao, "_mini_stats")
 
 
 # ---------------------------------------------------------------------------
@@ -292,38 +276,19 @@ def test_nenhum_card_de_mesa_e_desenhado_menor_que_o_proprio_conteudo(qapp, sala
     assert apertados == [], "card de mesa menor que o conteúdo:\n  " + "\n  ".join(apertados)
 
 
-def test_o_valor_em_aberto_aparece_inteiro_no_card_ocupado(qapp, salao):
-    """A consequência do teste acima, escrita como o pai do Vitor a veria: o
-    card da mesa 1 tem que mostrar o total da comanda, e não meio total.
+def test_o_card_da_mesa_ocupada_nao_mostra_o_valor(qapp, salao):
+    """Decisão do Vitor: a mesa não mostra mais o "Valor" — só o número e se está
+    livre ou ocupada, para a grade ficar limpa. O valor segue no painel da direita."""
+    cartao = _cartao_ocupado(salao)
 
-    A medida é a mesma de `test_telas_cabem_na_tela.py` — rótulo menor que o
-    próprio `sizeHint` é exatamente como um texto sai cortado ao meio —, e não
-    a geometria dentro do card: o Qt recorta o rótulo junto com o pai, então
-    ele "cabe" mesmo quando não cabe.
-    """
-    valor = _por_nome(_cartao_ocupado(salao), "mesaCartaoValor")
-
-    assert valor.text() == "R$ 20,00"
-    assert valor.height() >= valor.sizeHint().height(), (
-        f"o valor está com {valor.height()}px de {valor.sizeHint().height()}px"
-    )
+    assert cartao.findChildren(QLabel, "mesaCartaoValor") == []
+    assert all("R$" not in rotulo.text() for rotulo in cartao.findChildren(QLabel))
 
 
-def test_a_grade_mostra_o_atendente_da_mesa_ocupada(qapp, salao, gerente):
-    """A quarta linha do card. Este é o teste de CONTEÚDO da fixture — quem
-    reprova o piso de altura antigo são os dois acima; aqui se garante que o
-    card ocupado realmente tem as quatro linhas, sem as quais aqueles dois
-    mediriam um card curto e passariam sem ter olhado nada."""
-    nome = _por_nome(_cartao_ocupado(salao), "mesaCartaoNome")
-
-    assert nome.text() == gerente.nome
-    assert nome.height() >= nome.sizeHint().height(), (
-        f"o atendente está com {nome.height()}px de {nome.sizeHint().height()}px"
-    )
-
-
-def test_o_total_do_salao_bate_com_a_comanda_aberta(qapp, salao):
-    """Guarda da fixture: sem item lançado o card não teria valor nenhum e os
-    testes de corte passariam sem ter olhado nada."""
-    assert salao._label_total_aberto.text() == "R$ 20,00"
-    assert sum(r.valor for r in salao._resumos) == Decimal("20.00")
+def test_o_cartao_ocupado_nao_mostra_quem_atende(qapp, salao, gerente):
+    """O nome de quem abriu a mesa (ou do turno) saiu do cartão: ele só diz
+    o número e que a mesa está ocupada. Quem atende aparece dentro da comanda."""
+    cartao = _cartao_ocupado(salao)
+    textos = [rotulo.text() for rotulo in cartao.findChildren(QLabel)]
+    assert gerente.nome not in textos
+    assert len(textos) == 2

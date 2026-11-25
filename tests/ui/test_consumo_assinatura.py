@@ -40,7 +40,6 @@ def com_duas_retiradas(uow, comandas, pagamentos, gerente, caixa_aberto, categor
     for quantidade in (1, 2):
         comanda = comandas.abrir_balcao()
         comandas.lancar_item(comanda.id, produto.id, quantidade)
-        comandas.fechar_para_conferencia(comanda.id)
         pagamentos.registrar(
             comanda.id,
             FormaPagamento.CONSUMO_INTERNO,

@@ -110,7 +110,7 @@ class ImpressorasView(QWidget):
 
         self._breadcrumb = QLabel("GERENTE")
         self._breadcrumb.setObjectName("centralLojaBreadcrumb")
-        layout.addWidget(self._breadcrumb)
+        layout.addWidget(self._breadcrumb, 0, Qt.AlignmentFlag.AlignLeft)
 
         cabecalho = QHBoxLayout()
         bloco_titulo = QVBoxLayout()

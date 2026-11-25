@@ -1054,7 +1054,7 @@ def _pagar(api, cabecalho, comanda_id, forma="PIX", valor="10.00", **extra):
     )
 
 
-def test_fechar_conta_trava_a_comanda_e_imprime_a_pre_conta(
+def test_fechar_conta_imprime_a_pre_conta_e_a_comanda_continua_aberta(
     api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver, uow
 ):
     comanda_id = _pedir(api, cabecalho, mesa, produto, quantidade=2)
@@ -1064,25 +1064,26 @@ def test_fechar_conta_trava_a_comanda_e_imprime_a_pre_conta(
 
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert corpo["status"] == "EM_CONFERENCIA"
+    assert corpo["status"] == "ABERTA"
     assert corpo["total"] == "20.00"
     assert corpo["restante"] == "20.00"
     assert corpo["por_pessoa"][:3] == ["20.00", "10.00", "6.67"]
     assert corpo["impressao"]["sucesso"] is True
     assert driver.cupons_de("Cozinha") == cupons_antes + 1
-    assert uow.comandas.buscar_por_id(comanda_id).status.value == "EM_CONFERENCIA"
-    # Travada: item novo na conta em conferência é recusado, como no PDV.
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "ABERTA"
+    # Não trava: a mesa pode pedir mais uma rodada depois da conta.
     de_novo = api.post(
         "/api/v1/pedidos",
         headers=cabecalho,
         json=_pedido(comanda_id=comanda_id, itens=[{"produto_id": produto.id, "quantidade": 1}]),
     )
-    assert de_novo.status_code == 409
+    assert de_novo.status_code == 201
 
 
-def test_fechar_conta_de_novo_nao_imprime_uma_segunda_pre_conta(
+def test_fechar_conta_de_novo_imprime_outra_pre_conta(
     api, cabecalho, mesa, produto, caixa_do_gerente, impressora, driver
 ):
+    """"Gerar conta" é um botão só e pode ser tocado quantas vezes o cliente pedir."""
     comanda_id = _pedir(api, cabecalho, mesa, produto)
     _fechar(api, cabecalho, comanda_id)
     cupons = driver.cupons_de("Cozinha")
@@ -1090,19 +1091,21 @@ def test_fechar_conta_de_novo_nao_imprime_uma_segunda_pre_conta(
     resposta = _fechar(api, cabecalho, comanda_id)
 
     assert resposta.status_code == 200
-    assert resposta.json()["impressao"] is None
-    assert driver.cupons_de("Cozinha") == cupons
+    assert resposta.json()["impressao"]["sucesso"] is True
+    assert driver.cupons_de("Cozinha") == cupons + 1
 
 
-def test_pagamento_antes_de_fechar_a_conta_devolve_409(
-    api, cabecalho, mesa, produto, caixa_do_gerente, impressora
+def test_pagamento_sem_fechar_a_conta_antes_e_aceito(
+    api, cabecalho, mesa, produto, caixa_do_gerente, impressora, uow
 ):
+    """Não existe passo obrigatório de pré-conta: a comanda aberta já recebe."""
     comanda_id = _pedir(api, cabecalho, mesa, produto)
 
     resposta = _pagar(api, cabecalho, comanda_id, valor="10.00")
 
-    assert resposta.status_code == 409
-    assert "Feche para conferência" in resposta.json()["mensagem"]
+    assert resposta.status_code == 201
+    assert resposta.json()["comanda_fechada"] is True
+    assert uow.comandas.buscar_por_id(comanda_id).status.value == "FECHADA"
 
 
 def test_pagamento_que_quita_fecha_a_mesa_e_imprime_o_recibo(

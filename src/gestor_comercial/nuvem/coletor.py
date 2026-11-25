@@ -17,8 +17,7 @@ Foi recusada por três motivos, nesta ordem de peso:
 
 **A linha enfileirada guarda um retrato, e isso só é seguro porque
 `FECHADA` e `CANCELADA` são terminais.** Nenhum service tira uma comanda desses
-dois estados: `cancelar` exige `ABERTA`, `reabrir` exige `EM_CONFERENCIA`, e
-`registrar` pagamento exige `EM_CONFERENCIA`. O mesmo vale para o caixa
+dois estados: `cancelar` e `registrar` pagamento exigem `ABERTA`. O mesmo vale para o caixa
 `FECHADO`. Se algum dia isso mudar — um "cancelar venda já fechada", por
 exemplo — o espelho passa a guardar para sempre o retrato de uma venda que não
 existe mais, e o faturamento do dashboard fica **maior** que o do caixa, que é
@@ -58,9 +57,9 @@ from gestor_comercial.repository.unit_of_work import UnitOfWork
 # minutos — e mantém a consulta barata num Celeron.
 JANELA_DA_VARREDURA = 200
 
-# Os estados que contam como "terminado". `EM_CONFERENCIA` fica de fora de
-# propósito: a pré-conta saiu, mas o cliente ainda pode pedir mais uma cerveja,
-# e o valor que subisse agora estaria errado daqui a dez minutos.
+# Os estados que contam como "terminado". `ABERTA` fica de fora de propósito:
+# a conta pode receber pagamento parcial e o cliente ainda pode pedir mais uma
+# cerveja, e o valor que subisse agora estaria errado daqui a dez minutos.
 STATUS_CONCLUIDOS = (StatusComanda.FECHADA, StatusComanda.CANCELADA)
 
 

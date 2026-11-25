@@ -17,7 +17,7 @@
  * Tocar num pedido abre o MESMO `PagamentoTela` da mesa, aqui dentro, para não
  * mexer na navegação do `App.tsx`; voltar ou concluir reabre o painel, que relê.
  *
- * O topo diz quem está atendendo neste celular ("Atendendo: Fulano · trocar",
+ * O topo diz quem está atendendo neste celular ("Atendente: Fulano · trocar",
  * B2.2): é com esse nome que os pedidos saem. "trocar" volta à lista do App.
  */
 
@@ -26,10 +26,10 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
@@ -39,13 +39,7 @@ import { Conexao, FalhaDoNucleo, mesas as buscarMesas } from '../nucleo';
 import { Cartao, Toque } from '../ui';
 import { PagamentoTela } from './PagamentoTela';
 import { PainelDoTotem } from './PainelDoTotem';
-import {
-  IconeBusca,
-  IconeSair,
-  PilulaNova,
-  numerosTabulares,
-  visual,
-} from './visualAtendente';
+import { IconeSair, numerosTabulares, visual } from './visualAtendente';
 
 type Filtro = 'todas' | 'livres' | 'ocupadas';
 
@@ -65,7 +59,7 @@ type Props = {
   recarregarEm?: number;
 };
 
-const COLUNAS = 5;
+const COLUNAS = 6;
 
 export function SalaoTela({
   conexao,
@@ -84,8 +78,6 @@ export function SalaoTela({
   const [recarregando, setRecarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('todas');
-  /** Busca rápida pelo número da mesa (só dígitos). */
-  const [numeroBuscado, setNumeroBuscado] = useState('');
   const [painelDoTotem, setPainelDoTotem] = useState(false);
   /** O pedido do totem em pagamento, com o aviso da pré-conta (ou `null`). */
   const [pagandoTotem, setPagandoTotem] = useState<{
@@ -134,22 +126,12 @@ export function SalaoTela({
     })();
   }, [buscar, recarregarEm]);
 
-  // Contagem de mesas, não de dinheiro: a regra 1 do contrato fala de valores.
-  const { ocupadas, livres, visiveis } = useMemo(() => {
+  const visiveis = useMemo(() => {
     const todas = salao ?? [];
-    const cheias = todas.filter((m) => m.status === 'OCUPADA').length;
-    const porSituacao =
-      filtro === 'todas'
-        ? todas
-        : todas.filter((m) => (m.status === 'OCUPADA') === (filtro === 'ocupadas'));
-    return {
-      ocupadas: cheias,
-      livres: todas.length - cheias,
-      visiveis: numeroBuscado
-        ? porSituacao.filter((m) => String(m.numero).startsWith(numeroBuscado))
-        : porSituacao,
-    };
-  }, [salao, filtro, numeroBuscado]);
+    return filtro === 'todas'
+      ? todas
+      : todas.filter((m) => (m.status === 'OCUPADA') === (filtro === 'ocupadas'));
+  }, [salao, filtro]);
 
   if (pagandoTotem !== null) {
     const voltarAoPainel = () => {
@@ -184,45 +166,28 @@ export function SalaoTela({
     <View style={estilos.tela}>
       <View style={estilos.cabecalho}>
         <View style={estilos.topoLinha}>
-          <View style={estilos.topoEsquerda}>
-            <Text style={estilos.marca} numberOfLines={1}>
-              {loja.toUpperCase()}
-            </Text>
-            <Text accessibilityRole="header" style={estilos.titulo}>
-              Salão
-            </Text>
-          </View>
-          <View style={estilos.topoDireita}>
-            <View style={[estilos.badge, estilos.badgeLivre]}>
-              <Text style={[estilos.badgeTextoLivre, numerosTabulares]}>{livres} livres</Text>
-            </View>
-            <View style={[estilos.badge, estilos.badgeOcupada]}>
-              <Text style={[estilos.badgeTextoOcupada, numerosTabulares]}>{ocupadas} ocupadas</Text>
-            </View>
-            <Toque
-              accessibilityRole="button"
-              accessibilityLabel="Abrir pedidos do totem"
-              onPress={() => setPainelDoTotem(true)}
-              hitSlop={6}
-              style={[estilos.badge, estilos.badgeTotem]}
-            >
-              <Text style={estilos.badgeTextoTotem}>Totem</Text>
-            </Toque>
-            <Toque
-              accessibilityRole="button"
-              accessibilityLabel="Desconectar deste caixa"
-              onPress={aoDesconectar}
-              hitSlop={8}
-              style={estilos.sair}
-            >
-              <IconeSair cor={visual.textoFraco} tamanho={20} />
-            </Toque>
-          </View>
+          <Image
+            source={require('../../assets/scooby-logo.png')}
+            resizeMode="contain"
+            accessibilityLabel={loja}
+            accessibilityIgnoresInvertColors
+            style={estilos.logo}
+          />
+          <Toque
+            accessibilityRole="button"
+            accessibilityLabel="Desconectar deste caixa"
+            onPress={aoDesconectar}
+            hitSlop={8}
+            style={estilos.sair}
+          >
+            <IconeSair cor={visual.textoFraco} tamanho={26} />
+          </Toque>
         </View>
 
         <View style={estilos.atendendo}>
           <Text style={estilos.atendendoTexto} numberOfLines={1}>
-            Atendendo: <Text style={estilos.atendendoNome}>{atendente}</Text>
+            {'Atendente: '}
+            <Text style={estilos.atendendoNome}>{atendente}</Text>
           </Text>
           <Text style={estilos.atendendoTexto}>·</Text>
           <Toque
@@ -235,33 +200,28 @@ export function SalaoTela({
           </Toque>
         </View>
 
+        <Text accessibilityRole="header" style={estilos.titulo}>
+          Salão
+        </Text>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
           contentContainerStyle={estilos.filtros}
         >
-          <View style={estilos.busca}>
-            <IconeBusca cor={visual.textoFraco} tamanho={14} />
-            <TextInput
-              style={[estilos.buscaCampo, numerosTabulares]}
-              value={numeroBuscado}
-              onChangeText={(t) => setNumeroBuscado(t.replace(/\D/g, ''))}
-              placeholder="Nº"
-              placeholderTextColor={visual.textoFraco}
-              keyboardType="number-pad"
-              maxLength={3}
-              selectionColor={visual.acento}
-              cursorColor={visual.acento}
-              accessibilityLabel="Buscar mesa pelo número"
-            />
-          </View>
-          <PilulaNova rotulo="Todas" ativa={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
-          <PilulaNova rotulo="Livres" ativa={filtro === 'livres'} aoTocar={() => setFiltro('livres')} />
-          <PilulaNova
+          <PilulaDoTopo rotulo="Todas" ativa={filtro === 'todas'} aoTocar={() => setFiltro('todas')} />
+          <PilulaDoTopo rotulo="Livres" ativa={filtro === 'livres'} aoTocar={() => setFiltro('livres')} />
+          <PilulaDoTopo
             rotulo="Ocupadas"
             ativa={filtro === 'ocupadas'}
+            perigo
             aoTocar={() => setFiltro('ocupadas')}
+          />
+          <PilulaDoTopo
+            rotulo="Totem"
+            ativa={false}
+            nome="Abrir pedidos do totem"
+            aoTocar={() => setPainelDoTotem(true)}
           />
         </ScrollView>
       </View>
@@ -319,7 +279,7 @@ export function SalaoTela({
   );
 }
 
-/** A última linha da grade de 5 colunas não pode esticar os cartões que sobram. */
+/** A última linha da grade de 6 colunas não pode esticar os cartões que sobram. */
 function comEnchimento(mesas: MesaDoSalao[]): MesaDoSalao[] {
   const sobra = (COLUNAS - (mesas.length % COLUNAS)) % COLUNAS;
   const vazias: MesaDoSalao[] = Array.from({ length: sobra }, (_, i) => ({
@@ -330,6 +290,39 @@ function comEnchimento(mesas: MesaDoSalao[]): MesaDoSalao[] {
     total: '0,00',
   }));
   return [...mesas, ...vazias];
+}
+
+/** A pílula de filtro do topo: laranja quando ativa; "Ocupadas" tem o texto vermelho. */
+function PilulaDoTopo({
+  rotulo,
+  ativa,
+  aoTocar,
+  perigo = false,
+  nome,
+}: {
+  rotulo: string;
+  ativa: boolean;
+  aoTocar: () => void;
+  perigo?: boolean;
+  nome?: string;
+}) {
+  return (
+    <Toque
+      accessibilityRole="button"
+      accessibilityLabel={nome ?? rotulo}
+      accessibilityState={{ selected: ativa }}
+      vibrar={false}
+      onPress={aoTocar}
+      style={[estilos.filtro, ativa && estilos.filtroAtivo]}
+    >
+      <Text
+        numberOfLines={1}
+        style={[estilos.filtroTexto, perigo && estilos.filtroTextoPerigo, ativa && estilos.filtroTextoAtivo]}
+      >
+        {rotulo}
+      </Text>
+    </Toque>
+  );
 }
 
 function CartaoDeMesa({
@@ -343,30 +336,18 @@ function CartaoDeMesa({
   return (
     <Toque
       accessibilityRole="button"
-      accessibilityLabel={
-        ocupada ? `Mesa ${mesa.numero}, ocupada, total R$ ${mesa.total}` : `Mesa ${mesa.numero}, livre`
-      }
+      accessibilityLabel={ocupada ? `Mesa ${mesa.numero}, ocupada` : `Mesa ${mesa.numero}, livre`}
       style={[estilos.cartao, ocupada && estilos.cartaoOcupado]}
       onPress={() => aoTocar(mesa)}
     >
+      {/* "01": o número com dois dígitos, para a grade ficar alinhada. */}
       <Text style={[estilos.numero, ocupada && estilos.numeroOcupado, numerosTabulares]}>
-        {mesa.numero}
+        {String(mesa.numero).padStart(2, '0')}
       </Text>
-      {/* Escrito como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
-      {ocupada ? (
-        <Text
-          style={[estilos.total, numerosTabulares]}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-          numberOfLines={1}
-        >
-          R$ {mesa.total}
-        </Text>
-      ) : (
-        <Text style={estilos.situacao} numberOfLines={1}>
-          livre
-        </Text>
-      )}
+      {/* O salão só diz quem está livre e quem está ocupada, como o PDV: sem valor. */}
+      <Text style={[estilos.situacao, ocupada && estilos.situacaoOcupada]} numberOfLines={1}>
+        {ocupada ? 'ocupada' : 'livre'}
+      </Text>
     </Toque>
   );
 }
@@ -375,82 +356,61 @@ const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: visual.fundo },
   centro: { justifyContent: 'center', alignItems: 'center' },
   cabecalho: {
-    paddingTop: 10,
-    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingHorizontal: 16,
     borderBottomWidth: 1,
     borderBottomColor: visual.borda,
     backgroundColor: visual.fundo,
   },
-  topoLinha: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  topoEsquerda: { flexShrink: 1 },
-  topoDireita: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  marca: { color: visual.acento, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
-  titulo: { color: visual.texto, fontSize: 22, fontWeight: '800', lineHeight: 26 },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  badgeLivre: { backgroundColor: visual.livreFundo },
-  badgeOcupada: { backgroundColor: visual.ocupadaPilula },
-  badgeTextoLivre: { color: visual.livreTexto, fontSize: 12, fontWeight: '700' },
-  badgeTextoOcupada: { color: visual.ocupadaTag, fontSize: 12, fontWeight: '700' },
-  badgeTotem: {
-    backgroundColor: visual.cartaoNoPedido,
-    borderWidth: 1,
-    borderColor: visual.acentoBordaSuave,
-  },
-  badgeTextoTotem: { color: visual.acentoDestaque, fontSize: 12, fontWeight: '800' },
-  sair: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
-  atendendo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },
-  atendendoTexto: { color: visual.textoFraco, fontSize: 13, flexShrink: 1 },
+  topoLinha: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  logo: { width: 132, height: 52 },
+  sair: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  atendendo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 6 },
+  atendendoTexto: { color: visual.textoFraco, fontSize: 15, flexShrink: 1 },
   atendendoNome: { color: visual.texto, fontWeight: '700' },
-  trocar: { color: visual.acentoDestaque, fontSize: 13, fontWeight: '700' },
-  filtros: { alignItems: 'center', gap: 8, paddingTop: 10, paddingBottom: 10 },
-  busca: {
-    width: 82,
-    height: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
+  trocar: { color: visual.acentoDestaque, fontSize: 15, fontWeight: '800' },
+  titulo: { color: visual.texto, fontSize: 32, fontWeight: '900', paddingTop: 12 },
+  filtros: { alignItems: 'center', gap: 10, paddingTop: 12, paddingBottom: 14 },
+  filtro: {
+    height: 44,
+    paddingHorizontal: 22,
+    justifyContent: 'center',
     borderRadius: 999,
-    backgroundColor: visual.superficie,
+    backgroundColor: visual.controle,
     borderWidth: 1,
     borderColor: visual.borda,
+    flexShrink: 0,
   },
-  buscaCampo: { flex: 1, color: visual.texto, fontSize: 14, padding: 0 },
+  filtroAtivo: { backgroundColor: visual.acento, borderColor: visual.acento },
+  filtroTexto: { color: visual.textoFraco, fontSize: 18, fontWeight: '700' },
+  filtroTextoPerigo: { color: visual.ocupadaTag },
+  filtroTextoAtivo: { color: visual.acentoTexto },
   enchimento: { flex: 1 },
   erroCartao: { marginHorizontal: 14, marginTop: 8 },
-  grade: { paddingHorizontal: 10, paddingTop: 10, paddingBottom: 28 },
-  linha: { gap: 7 },
+  grade: { paddingHorizontal: 14, paddingTop: 14, paddingBottom: 28 },
+  linha: { gap: 8 },
   cartao: {
     flex: 1,
-    marginBottom: 7,
-    minHeight: 66,
-    borderRadius: 13,
-    paddingVertical: 7,
-    paddingHorizontal: 3,
+    marginBottom: 8,
+    minHeight: 74,
+    borderRadius: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 2,
     backgroundColor: visual.cartao,
     borderWidth: 1.5,
     borderColor: visual.livreBorda,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 1,
+    gap: 2,
   },
   cartaoOcupado: {
     backgroundColor: visual.ocupadaFundo,
     borderColor: visual.ocupadaBorda,
   },
-  numero: { color: visual.texto, fontSize: 18, fontWeight: '800' },
+  numero: { color: visual.texto, fontSize: 24, fontWeight: '800' },
   numeroOcupado: { color: visual.ocupadaTexto },
-  situacao: { color: visual.textoFraco, fontSize: 11, fontWeight: '500' },
-  total: { color: visual.ocupada, fontSize: 10.5, fontWeight: '800' },
+  situacao: { color: visual.livre, fontSize: 13, fontWeight: '500' },
+  situacaoOcupada: { color: visual.ocupadaTag },
   vazio: { color: cores.textoFraco, padding: 24, textAlign: 'center', lineHeight: 21 },
   erro: { color: cores.perigo, lineHeight: 21 },
 });

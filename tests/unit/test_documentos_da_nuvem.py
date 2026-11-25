@@ -113,7 +113,6 @@ def test_o_pagamento_sobe_com_a_forma_e_o_troco(
 ):
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, produto.id, quantidade=1)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
     uow.commit()
 

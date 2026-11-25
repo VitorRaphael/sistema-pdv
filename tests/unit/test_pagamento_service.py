@@ -40,17 +40,14 @@ def burger(uow, categoria):
 
 @pytest.fixture
 def conta_36(comandas, gerente, caixa_aberto, mesa, burger):
-    """Comanda em conferência na mesa 1 com três itens de R$ 12,00 = R$ 36,00.
+    """Comanda aberta na mesa 1 com três itens de R$ 12,00 = R$ 36,00.
 
     São três lançamentos separados (e não um de quantidade 3) para os testes
-    conseguirem cancelar parte da conta depois de um pagamento parcial (via
-    `reabrir`, já que a comanda sai daqui em EM_CONFERENCIA — pagamento só
-    é aceito depois da pré-conta emitida, § Fechamento de Comanda).
+    conseguirem cancelar parte da conta depois de um pagamento parcial.
     """
     comanda = comandas.abrir_por_mesa(mesa.id)
     for _ in range(3):
         comandas.lancar_item(comanda.id, burger.id, 1)
-    comandas.fechar_para_conferencia(comanda.id)
     return comanda
 
 
@@ -58,7 +55,6 @@ def lancar_consumo(comandas, pagamentos, produto, quantidade, funcionario_id):
     """Abre uma comanda de balcão e paga tudo como consumo interno do funcionário."""
     comanda = comandas.abrir_balcao()
     comandas.lancar_item(comanda.id, produto.id, quantidade)
-    comandas.fechar_para_conferencia(comanda.id)
     pagamentos.registrar(
         comanda.id,
         FormaPagamento.CONSUMO_INTERNO,
@@ -122,7 +118,7 @@ def test_registrar_pagamento_parcial_em_duas_formas_ate_quitar(pagamentos, coman
     assert parcial.total_pago == Decimal("20.00")
     assert parcial.restante == Decimal("16.00")
     assert parcial.comanda_fechada is False
-    assert comandas.buscar(conta_36.id).status is StatusComanda.EM_CONFERENCIA
+    assert comandas.buscar(conta_36.id).status is StatusComanda.ABERTA
 
     final = pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("16.00"))
 
@@ -208,26 +204,35 @@ def test_registrar_em_comanda_sem_itens_e_bloqueado(pagamentos, comandas, gerent
         pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
 
 
-def test_registrar_em_comanda_ainda_aberta_e_bloqueado(pagamentos, comandas, gerente, caixa_aberto, mesa, burger):
-    """§ Fechamento de Comanda: sem pré-conta emitida, não há o que pagar."""
+def test_registrar_em_comanda_aberta_nao_pede_pre_conta_antes(
+    pagamentos, comandas, gerente, caixa_aberto, mesa, burger
+):
+    """Não existe mais o passo "emitir a pré-conta": a comanda aberta já recebe."""
     comanda = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(comanda.id, burger.id, 1)
 
-    with pytest.raises(RegraDeNegocioError, match="conferência"):
-        pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("12.00"))
+    resumo = pagamentos.registrar(comanda.id, FormaPagamento.DINHEIRO, Decimal("12.00"))
+
+    assert resumo.comanda_fechada is True
+    assert comandas.buscar(comanda.id).status is StatusComanda.FECHADA
+
+
+def test_nao_recebe_pagamento_de_comanda_ja_fechada(pagamentos, comandas, conta_36):
+    pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("36.00"))
+
+    with pytest.raises(RegraDeNegocioError, match="já foi fechada"):
+        pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("1.00"))
 
 
 def test_registrar_em_comanda_ja_quitada_e_bloqueado(pagamentos, comandas, conta_36):
-    """Conta quitada sem ter fechado: itens cancelados (via reabertura) depois do pagamento."""
+    """Conta quitada sem ter fechado: itens cancelados depois do pagamento parcial."""
     pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("12.00"))
-    comandas.reabrir(conta_36.id, PIN_GERENTE)
     itens = comandas.listar_itens(conta_36.id)
     comandas.cancelar_item(itens[0].id, "Cliente desistiu", PIN_GERENTE)
     comandas.cancelar_item(itens[1].id, "Cliente desistiu", PIN_GERENTE)
-    comandas.fechar_para_conferencia(conta_36.id)
 
     assert pagamentos.calcular_restante(conta_36.id) == Decimal("0.00")
-    assert comandas.buscar(conta_36.id).status is StatusComanda.EM_CONFERENCIA
+    assert comandas.buscar(conta_36.id).status is StatusComanda.ABERTA
 
     with pytest.raises(RegraDeNegocioError):
         pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("5.00"))
@@ -388,12 +393,39 @@ def test_calcular_total_pago_de_comanda_inexistente(pagamentos, gerente, caixa_a
 
 def test_calcular_restante_nunca_fica_negativo(pagamentos, comandas, conta_36):
     pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("24.00"))
-    comandas.reabrir(conta_36.id, PIN_GERENTE)
     itens = comandas.listar_itens(conta_36.id)
     comandas.cancelar_item(itens[0].id, "Saiu errado", PIN_GERENTE)
-    comandas.cancelar_item(itens[1].id, "Saiu errado", PIN_GERENTE)
 
     assert pagamentos.calcular_restante(conta_36.id) == Decimal("0.00")
+
+
+def test_nao_cancela_item_que_deixaria_o_total_abaixo_do_ja_pago(pagamentos, comandas, conta_36):
+    """Sem o estado de conferência a conta segue aberta durante o recebimento, e
+    o dinheiro que já entrou não pode ficar sem conta que o justifique."""
+    pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("24.00"))
+    itens = comandas.listar_itens(conta_36.id)
+    comandas.cancelar_item(itens[0].id, "Saiu errado", PIN_GERENTE)  # 36 -> 24: ainda cobre
+
+    with pytest.raises(RegraDeNegocioError, match="já recebeu R\\$ 24.00"):
+        comandas.cancelar_item(itens[1].id, "Saiu errado", PIN_GERENTE)
+
+    assert pagamentos.calcular_restante(conta_36.id) == Decimal("0.00")
+
+
+def test_nao_remove_item_pendente_que_deixaria_o_total_abaixo_do_ja_pago(pagamentos, comandas, conta_36):
+    pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("36.00") - Decimal("12.00"))
+    itens = comandas.listar_itens(conta_36.id)
+    comandas.remover_item(itens[0].id)  # 36 -> 24: cobre os 24 pagos
+
+    with pytest.raises(RegraDeNegocioError, match="já recebeu"):
+        comandas.remover_item(itens[1].id)
+
+
+def test_comanda_com_pagamento_parcial_nao_pode_ser_cancelada(pagamentos, comandas, conta_36):
+    pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
+
+    with pytest.raises(RegraDeNegocioError, match="já tem pagamento registrado"):
+        comandas.cancelar(conta_36.id, "desistiu", PIN_GERENTE)
 
 
 # ----------------------------------------------------------------------
@@ -700,3 +732,15 @@ def test_dar_baixa_com_pin_errado_nao_mexe_em_nada(pagamentos, comandas, funcion
 
     assert pagamentos.calcular_saldo_devedor(funcionario.id) == Decimal("12.00")
     assert pagamentos.sessoes_de_retirada(funcionario.id)[0].ativa is True
+
+
+def test_nao_reduz_a_quantidade_abaixo_do_ja_pago(pagamentos, comandas, conta_36):
+    """Três itens de R$ 12 e R$ 24 pagos: tirar uma unidade ainda cobre (24), duas não."""
+    pagamentos.registrar(conta_36.id, FormaPagamento.DINHEIRO, Decimal("24.00"))
+    itens = comandas.listar_itens(conta_36.id)
+    comandas.alterar_quantidade(itens[0].id, 2)  # item de 12 -> 24: aumenta, sempre pode
+    comandas.alterar_quantidade(itens[0].id, 1)  # volta a 12: total 36, ainda cobre
+
+    comandas.remover_item(itens[1].id)  # total 24: ainda cobre os 24 pagos
+    with pytest.raises(RegraDeNegocioError, match="já recebeu"):
+        comandas.remover_item(itens[2].id)

@@ -377,9 +377,10 @@ class ImpressaoService:
         """Extrato de conferência: o garçom leva até a mesa, cliente confere e paga.
 
         Diferente de `imprimir_recibo` (que mostra o que já foi pago e o que
-        falta), este cupom não lista pagamento nenhum — a comanda em
-        EM_CONFERENCIA ainda não recebeu baixa. Sempre na impressora padrão,
-        igual ao recibo: é o cupom do cliente, não o da cozinha.
+        falta), este cupom não lista cada pagamento: só mostra o total e, se o
+        cliente já pagou uma parte, quanto falta. Pode ser impresso quantas
+        vezes o cliente pedir — não muda nada na comanda. Sempre na impressora
+        padrão, igual ao recibo: é o cupom do cliente, não o da cozinha.
         """
         comanda = self._buscar_comanda(comanda_id)
         itens = [
@@ -1060,13 +1061,20 @@ class ImpressaoService:
     ) -> Documento:
         """Extrato de conferência: itens, subtotal e total a pagar.
 
-        Sem seção de pagamento — a conta ainda não foi quitada. O rodapé
-        avisa explicitamente que isto não substitui o recibo/pagamento, para
-        o cliente não confundir a pré-conta com prova de quitação.
+        Sem seção de pagamentos — a conta ainda não foi quitada. Se uma parte
+        já entrou, ela aparece numa linha "Já pago" e o total em destaque passa
+        a ser o que falta. O rodapé avisa explicitamente que isto não substitui
+        o recibo/pagamento, para o cliente não confundir a pré-conta com prova
+        de quitação.
         """
         largura, escala, corpo, destaque = _tamanhos_do_cupom(impressora)
         subtotal = self._comandas.calcular_total(comanda.id)
-        total_a_pagar = self._comandas.calcular_total_a_pagar(comanda.id)
+        total_da_conta = self._comandas.calcular_total_a_pagar(comanda.id)
+        ja_pago = sum(
+            (dinheiro(p.valor) for p in self.uow.pagamentos.listar_por_comanda(comanda.id)),
+            ZERO,
+        )
+        total_a_pagar = dinheiro(max(total_da_conta - ja_pago, ZERO))
 
         documento = recibo.cabecalho(
             self._dados_da_loja(),
@@ -1079,6 +1087,8 @@ class ImpressaoService:
         )
         documento.extend(recibo.tabela_de_itens(self._itens_do_recibo(itens), largura))
         documento.append(BlocoTexto(cupom.linha_de_valor("Subtotal", subtotal, largura)))
+        if ja_pago > ZERO:
+            documento.append(BlocoTexto(cupom.linha_de_valor("Já pago", ja_pago, largura)))
         documento.extend(
             recibo.total_em_destaque(
                 "TOTAL A PAGAR", total_a_pagar, largura, escala, preenchimento="."
@@ -1093,7 +1103,7 @@ class ImpressaoService:
             recibo.rodape(
                 self._nome_do_atendente(comanda),
                 local_rodape,
-                recibo.permanencia(comanda.aberta_em, comanda.em_conferencia_em or agora),
+                recibo.permanencia(comanda.aberta_em, agora),
                 largura,
                 despedida="Pague na mesa ou no caixa",
             )

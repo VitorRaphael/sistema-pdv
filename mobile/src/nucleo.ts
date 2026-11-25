@@ -265,9 +265,10 @@ export async function contaParaPagamento(
 }
 
 /**
- * "Fechar conta": trava os itens e o Núcleo imprime a pré-conta. Não leva
- * senha. **Quem chama tem que impedir o segundo toque** — o Núcleo aguenta
- * (não reimprime), mas o botão girando é o que diz ao garçom que está em curso.
+ * "Fechar conta": o Núcleo imprime a pré-conta e a conta continua aberta (não
+ * há mais o estado "em conferência"). Não leva senha. **Quem chama tem que
+ * impedir o segundo toque** — cada chamada imprime uma pré-conta, e o botão
+ * girando é o que diz ao garçom que está em curso.
  */
 export async function fecharConta(conexao: Conexao, comandaId: number): Promise<ContaFechada> {
   return chamar<ContaFechada>(`${conexao.url}/api/v1/comandas/${comandaId}/fechar-conta`, {

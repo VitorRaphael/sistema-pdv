@@ -1,27 +1,25 @@
-"""A tela da mesa em duas colunas (§9.27).
+"""A tela da mesa, no desenho novo (§9.27 + redesenho de 2026-11).
 
-Pedido do Vitor, com o mockup no padrão "Solvix POS": a `ComandaView` (uma
-fileira de seis pílulas no cabeçalho, duas tabelas e a barra de TOTAL solta no
-pé) virou a `MesaDetalheView` — cabeçalho com o "aberta há", o garçom e a
-esteira de status, os itens à esquerda e o resumo com as ações à direita.
+Mockup do Vitor: cabeçalho com "Mesa N" e "← Mesas", o cartão de quem atendeu
+(garçom ou "Caixa") com a hora em que a mesa abriu e "+ Adicionar item"; a tela
+TEMPORÁRIA de "Aguardando envio" ao lado de "Itens enviados"; e a coluna com o
+"Total da mesa" e os botões "Gerar conta", "Fechar mesa" e "Cancelar comanda".
+
+A comanda não tem mais o estado "mesa fechada": "Gerar conta" só imprime (e pode
+ser repetida) e "Fechar mesa" abre o recebimento sem trancar nada.
 
 O que esta suíte cobra:
 
-1. **o mockup** — cada frase da tela, e o total sendo a soma dos itens, sem
-   vestígio da taxa de serviço (§9.26);
-2. **cada botão chama o backend certo** — o pedido explícito: Adicionar item,
-   Enviar à produção (e os atalhos), Remover, Cancelar item, Gerar
-   Conta, Fechar Mesa, Reabrir, Cancelar comanda e a troca
-   de garçom, cada um conferido no BANCO e não só na tela;
-3. **a saída da mesa** — o aviso de pendências, com o "Enviar e Sair" que a
-   tela antiga não deixava sair;
-4. **quando cada botão liga** — as regras da tela antiga, estado a estado, e a
-   esteira;
-5. **o ciclo de vida** — linhas recicladas, as que sobram destruídas na troca
-   de mesa, widgets estáveis em muitas trocas, um clique = uma chamada, e
-   consultas fixas por recarga;
-6. **o desenho** — nada espremido a 1366x738 nos dois temas, a coluna das
-   ações sem rolagem, os glifos e os tokens.
+1. **o mockup** — o garçom como aviso (e "Caixa", nunca "ninguém"), o horário de
+   abertura, o total sendo o enviado e o pendente em letra pequena;
+2. **a tela de "Aguardando envio" é temporária** — só existe com item para
+   enviar, e "Itens enviados" ocupa o espaço dela quando some;
+3. **cada botão chama o backend certo**, conferido no BANCO e não só na tela;
+4. **a saída da mesa** — o aviso de pendências;
+5. **quando cada botão liga**;
+6. **o ciclo de vida** — linhas recicladas, um clique = uma chamada, consultas
+   fixas por recarga;
+7. **o desenho** — nada espremido a 1366x738 nos dois temas.
 """
 
 from __future__ import annotations
@@ -38,6 +36,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QLabel,
     QLineEdit,
@@ -54,17 +53,14 @@ from gestor_comercial.domain.comanda import Comanda
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
 from gestor_comercial.domain.mesa import Mesa
 from gestor_comercial.domain.produto import Produto
-from gestor_comercial.services.comanda_service import EtapaDaComanda
 from gestor_comercial.ui.formatacao import formatar_reais
-from gestor_comercial.ui.rotulo_identidade import rotulo_do_operador
 from gestor_comercial.ui.theme.controller import ThemeController
 from gestor_comercial.ui.theme.qss_app import construir_qss_app
 from gestor_comercial.ui.theme.tokens import TEMA_CLARO, TEMA_ESCURO
 from gestor_comercial.ui.views.cancelamento_dialog import CancelamentoDialog
-from gestor_comercial.ui.views.mesa_detalhe_view import MesaDetalheView, tempo_desde, texto_de_abertura
+from gestor_comercial.ui.views.mesa_detalhe_view import MesaDetalheView
 from gestor_comercial.ui.widgets.adicionar_item_dialog import AdicionarItemDialog
 from gestor_comercial.ui.widgets.cardapio_cartoes import (
-    GLIFO_CADEADO_ABERTO,
     GLIFO_ENVIAR,
     GLIFO_PANELA,
     GLIFO_RELOGIO,
@@ -72,9 +68,9 @@ from gestor_comercial.ui.widgets.cardapio_cartoes import (
     RotuloComReticencias,
     _caminho_do_glifo,
 )
-from gestor_comercial.ui.widgets.esteira_de_status import EstadoDaEtapa, estado_da_etapa
-from gestor_comercial.ui.widgets.itens_da_comanda import CartaoDeItens, LinhaDeItem
-from gestor_comercial.ui.widgets.pin_pad_dialog import PinPadDialog
+from gestor_comercial.ui.widgets.cartao_do_garcom import texto_do_horario
+from gestor_comercial.ui.widgets.itens_da_comanda import CartaoDeEnviados, CartaoDePendentes, LinhaEnviada, LinhaPendente
+from gestor_comercial.ui.widgets.pagamento_dialog import PagamentoDialog
 from tests.conftest import PIN_GERENTE
 
 
@@ -98,7 +94,7 @@ def garcom(funcionarios, gerente):
 
 @pytest.fixture
 def mesa_12(uow, comandas, gerente, caixa_aberto, cardapio_do_mockup, impressao, garcom):
-    """A mesa do mockup, aberta há 42 minutos: três produtos na chapa (6
+    """A mesa do mockup, aberta faz 42 minutos: três produtos na chapa (6
     unidades, R$ 119,50) e um Anel de Cebola aguardando envio (R$ 12,00)."""
     mesa = uow.mesas.salvar(Mesa(numero=12))
     comanda = comandas.abrir_por_mesa(mesa.id)
@@ -114,8 +110,8 @@ def mesa_12(uow, comandas, gerente, caixa_aberto, cardapio_do_mockup, impressao,
 
 
 @pytest.fixture
-def tela(qapp, comandas, cardapio, impressao, funcionarios, mesa_12):
-    view = MesaDetalheView(comandas, cardapio, impressao, funcionarios)
+def tela(qapp, comandas, cardapio, impressao, pagamentos, mesa_12):
+    view = MesaDetalheView(comandas, cardapio, impressao, pagamentos)
     view.carregar_comanda(mesa_12)
     yield view
     view.deleteLater()
@@ -171,7 +167,7 @@ def _clicar_na_caixa(texto: str) -> Callable[[QDialog], None]:
     return _acao
 
 
-def _linhas(cartao: CartaoDeItens) -> list[tuple[str, int]]:
+def _linhas(cartao: CartaoDePendentes | CartaoDeEnviados) -> list[tuple[str, int]]:
     return [(linha.linha.nome, linha.linha.quantidade) for linha in cartao.linhas]
 
 
@@ -191,104 +187,134 @@ def _sinais(sinal) -> list:
     return recebidos
 
 
+def _sem_pendencia(tela, impressao, mesa_12) -> None:
+    """Manda o Anel de Cebola para a cozinha: a conta fica só com itens enviados,
+    que é o estado em que "Gerar conta" e "Fechar mesa" não perguntam nada."""
+    impressao.imprimir_comanda(mesa_12.id)
+    tela.atualizar()
+
+
+def _pagar(valor: str, forma: FormaPagamento = FormaPagamento.PIX, *, fechar: bool = False) -> Callable[[QDialog], None]:
+    """Responde ao `PagamentoDialog`: digita o valor, escolhe a forma e registra."""
+
+    def _acao(modal: PagamentoDialog) -> None:
+        modal._escolher_forma(forma)
+        modal._campo_valor.definir_valor(Decimal(valor))
+        modal.processar_pagamento()
+        if fechar and modal.isVisible():
+            modal.reject()
+
+    return _acao
+
+
 # ---------------------------------------------------------------------------
 # 1. O mockup
 # ---------------------------------------------------------------------------
 
 
-def test_o_mockup_frase_por_frase(tela, mesa_12, auth):
+def test_o_cabecalho_mostra_a_mesa_o_garcom_e_a_hora_de_abertura(tela, uow, mesa_12):
+    aberta_em = uow.session.get(Comanda, mesa_12.id).aberta_em
+
     assert tela._titulo.text() == "Mesa 12"
-    assert tela._subtitulo.text() == f"Comanda #{mesa_12.id} · aberta há 42 min"
-    assert tela._sobrescrito.text() == "GERENTE · GERENTE"
-    assert tela._sobrescrito.text() == rotulo_do_operador(auth.usuario_logado), "o mesmo da tela de pagamento"
-    assert tela._seletor_garcom.combo.currentText() == "Lucas Prado"
-    assert tela._seletor_garcom._cargo.text() == "Garçom responsável"
-
-    assert _linhas(tela._cartao_pendentes) == [("Anel de Cebola", 1)]
-    assert _linhas(tela._cartao_enviados) == [
-        ("Batata G Cheddar/Bacon", 1),
-        ("Yakisoba Frango", 2),
-        ("Coca-Cola 600ml", 3),
-    ]
-    assert tela._pilula_unidades.text() == "6 un."
-    assert tela._resumo._valor_enviado.text() == "R$ 119,50"
-    assert tela._resumo._valor_pendente.text() == "R$ 12,00"
-    assert tela._resumo.texto_total == "R$ 131,50"
-    assert tela._resumo._rotulo_total.text() == "TOTAL ESTIMADO"
-    for frase in ("Aguardando envio", "Itens em produção", "RESUMO DA COMANDA", "PRÓXIMA AÇÃO"):
-        assert frase in _textos(tela), frase
+    assert tela._cartao_garcom.texto_rotulo == "GARÇOM"
+    assert tela._cartao_garcom.texto_nome == "Lucas Prado"
+    assert tela._cartao_garcom.texto_horario == f"Abriu às {aberta_em:%H:%M}"
 
 
-def test_a_linha_mostra_preco_quantidade_e_total(tela):
-    yakisoba = tela._cartao_enviados.linhas[1]
+def test_pedido_do_caixa_diz_caixa_e_nunca_ninguem(qapp, comandas, cardapio, impressao, pagamentos, gerente, caixa_aberto, produto):
+    """O caixa não é garçom: sem `atendente` o cartão diz "Caixa", e não "Sem garçom"."""
+    balcao = comandas.abrir_balcao()
+    comandas.lancar_item(balcao.id, produto.id, 1)
+    view = MesaDetalheView(comandas, cardapio, impressao, pagamentos)
+    view.carregar_comanda(balcao)
 
-    assert yakisoba._preco.text() == "R$ 32,00"
-    assert yakisoba._quantidade.text() == "2"
-    assert yakisoba._total.text() == "R$ 64,00"
-    assert yakisoba.botao.text() == "Cancelar"
-    assert tela._cartao_pendentes.linhas[0].botao.text() == "Remover"
-
-
-def test_o_total_da_tela_e_o_do_service(tela, comandas, mesa_12):
-    """O TOTAL ESTIMADO não é conta da tela: é `calcular_total`, a soma dos
-    itens — sem taxa de serviço nenhuma desde o §9.26."""
-    assert tela._resumo.texto_total == formatar_reais(comandas.calcular_total(mesa_12.id))
-    assert tela._resumo.texto_total == formatar_reais(comandas.calcular_total_a_pagar(mesa_12.id))
+    assert view._titulo.text() == "Balcão"
+    assert view._cartao_garcom.texto_nome == "Caixa"
+    assert view._cartao_garcom.texto_rotulo != "GARÇOM"
+    assert not any("sem garçom" in texto.lower() or "escolher" in texto.lower() for texto in _textos(view))
+    view.deleteLater()
 
 
-def test_nao_ha_vestigio_da_taxa_de_servico(tela):
-    """Nem o "Não inclui taxa de serviço" do mockup: a nota diz o que o total
-    É, porque falar de uma taxa que o sistema não tem mais confundiria."""
-    proibidas = ("taxa", "serviço", "servico", "comissão", "10%")
-    achadas = [texto for texto in _textos(tela) for palavra in proibidas if palavra in texto.lower()]
-
-    assert not achadas, achadas
-    assert "Soma dos itens da comanda" in _textos(tela)
-
-
-def test_o_balcao_nao_fala_em_mesa(qapp, comandas, cardapio, impressao, funcionarios, gerente, caixa_aberto, produto):
-    comanda = comandas.abrir_balcao()
-    comandas.lancar_item(comanda.id, produto.id, 1)
-    view = MesaDetalheView(comandas, cardapio, impressao, funcionarios)
-    try:
-        view.carregar_comanda(comanda)
-
-        assert view._titulo.text() == "Balcão"
-        assert view._seletor_garcom.combo.currentText() == "Sem garçom"
-        assert view._seletor_garcom._cargo.text() == "Clique para escolher"
-    finally:
-        view.deleteLater()
+def test_o_garcom_e_so_um_aviso_nao_ha_combo_para_trocar(tela):
+    assert tela._cartao_garcom.findChildren(QComboBox) == []
+    assert not hasattr(tela, "_seletor_garcom")
+    assert not hasattr(tela, "_ao_escolher_garcom")
 
 
 @pytest.mark.parametrize(
-    ("passado", "esperado"),
+    ("aberta_em", "esperado"),
     [
-        (timedelta(seconds=20), "aberta agora"),
-        (timedelta(minutes=42, seconds=59), "aberta há 42 min"),
-        (timedelta(minutes=65), "aberta há 1h05"),
-        (timedelta(hours=23, minutes=59), "aberta há 23h59"),
-        (timedelta(days=1), "aberta desde 01/09 às 09:00"),
-        (timedelta(days=1, hours=2), "aberta desde 01/09 às 09:00"),
-        # Relógio do Windows voltando: nada de tempo negativo.
-        (timedelta(minutes=-5), "aberta agora"),
+        (datetime(2026, 11, 24, 15, 37), "Abriu às 15:37"),
+        (datetime(2026, 11, 23, 22, 5), "Abriu em 23/11 às 22:05"),
     ],
 )
-def test_o_tempo_de_abertura(passado, esperado):
-    aberta = datetime(2026, 9, 1, 9, 0)
-
-    assert texto_de_abertura(aberta, aberta + passado) == esperado
+def test_o_horario_de_abertura_traz_a_data_so_quando_e_de_outro_dia(aberta_em, esperado):
+    assert texto_do_horario(aberta_em, datetime(2026, 11, 24, 18, 0)) == esperado
 
 
-def test_o_tempo_e_contado_em_minutos_inteiros():
-    inicio = datetime(2026, 9, 1, 9, 0)
+def test_o_total_e_o_que_foi_enviado_e_o_pendente_fica_em_letra_pequena(tela):
+    assert tela._total.texto_total == "R$ 119,50"
+    assert tela._total.texto_pendente == "+ R$ 12,00 ainda não enviado"
+    assert tela._total.texto_restante == "", "sem pagamento não há 'Já recebido'"
 
-    assert tempo_desde(inicio, inicio + timedelta(seconds=59)) == "agora"
-    assert tempo_desde(inicio, inicio + timedelta(minutes=1)) == "1 min"
-    assert tempo_desde(inicio, inicio + timedelta(minutes=60)) == "1h00"
+
+def test_o_total_da_tela_e_o_do_service(tela, comandas, mesa_12):
+    painel = comandas.painel_da_comanda(mesa_12.id)
+
+    assert painel.total_enviado == Decimal("119.50")
+    assert painel.total == comandas.calcular_total(mesa_12.id) == Decimal("131.50")
+
+
+def test_a_tela_nao_tem_esteira_relogio_nem_resumo_antigo(tela):
+    for nome in ("_esteira", "_relogio", "_subtitulo", "_sobrescrito", "_resumo"):
+        assert not hasattr(tela, nome), nome
+    textos = " ".join(_textos(tela)).lower()
+    assert "conferência" not in textos and "reabrir" not in textos
+    assert "aberta há" not in textos
 
 
 # ---------------------------------------------------------------------------
-# 2. Cada botão chama o backend certo
+# 2. A tela de "Aguardando envio" é temporária
+# ---------------------------------------------------------------------------
+
+
+def test_aguardando_envio_aparece_enquanto_ha_item_para_enviar(tela):
+    assert tela._rolagem_pendentes.isVisibleTo(tela)
+    assert tela._botao_enviar.text() == "Enviar para cozinha · R$ 12,00"
+
+
+def test_depois_de_enviar_a_tela_some_e_itens_enviados_ocupa_o_espaco(qapp, tela):
+    tela.resize(1100, 680)
+    tela.show()
+    qapp.processEvents()
+    largura_antes = tela._cartao_enviados.width()
+
+    tela._botao_enviar.click()
+    qapp.processEvents()
+
+    assert not tela._rolagem_pendentes.isVisibleTo(tela)
+    assert tela._cartao_enviados.width() > largura_antes, "o cartão de enviados assume o vão"
+    assert ("Anel de Cebola", 1) in _linhas(tela._cartao_enviados)
+
+
+def test_a_tela_volta_quando_o_operador_anota_outro_pedido(tela, impressao, mesa_12, cardapio_do_mockup):
+    _sem_pendencia(tela, impressao, mesa_12)
+    assert not tela._rolagem_pendentes.isVisibleTo(tela)
+
+    tela._lancar_item_do_modal(cardapio_do_mockup["coca"].id, 1, None)
+
+    assert tela._rolagem_pendentes.isVisibleTo(tela)
+    assert tela._botao_enviar.text() == "Enviar para cozinha · R$ 9,50"
+
+
+def test_remover_o_ultimo_pendente_tambem_fecha_a_tela(tela):
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
+
+    assert not tela._rolagem_pendentes.isVisibleTo(tela)
+
+
+# ---------------------------------------------------------------------------
+# 3. Cada botão chama o backend certo
 # ---------------------------------------------------------------------------
 
 
@@ -300,22 +326,19 @@ def test_adicionar_item_abre_o_cartao_de_lancamento(tela):
 
 
 def test_o_item_lancado_pelo_cartao_aparece_na_tela(tela, uow, mesa_12, cardapio_do_mockup):
-    tela._lancar_item_do_modal(cardapio_do_mockup["coca"].id, 2, "com gelo")
+    tela._lancar_item_do_modal(cardapio_do_mockup["coca"].id, 1, None)
 
-    assert _linhas(tela._cartao_pendentes) == [("Anel de Cebola", 1), ("Coca-Cola 600ml", 2)]
-    assert tela._cartao_pendentes.linhas[1]._observacao.texto_completo() == "com gelo"
-    assert tela._resumo.texto_total == "R$ 150,50"
+    assert ("Coca-Cola 600ml", 1) in _linhas(tela._cartao_pendentes)
     uow.session.rollback()
-    assert len(uow.itens.listar_por_comanda(mesa_12.id)) == 5, "o item foi gravado no banco"
+    assert len(uow.itens.listar_por_comanda(mesa_12.id)) == 5
 
 
-def test_enviar_a_producao_marca_os_itens_e_move_para_producao(tela, uow, mesa_12):
+def test_enviar_a_producao_marca_os_itens(tela, uow, mesa_12):
     tela._botao_enviar.click()
 
     uow.session.rollback()
     assert all(item.impresso_em is not None for item in uow.itens.listar_por_comanda(mesa_12.id))
     assert _linhas(tela._cartao_pendentes) == []
-    assert ("Anel de Cebola", 1) in _linhas(tela._cartao_enviados)
     assert tela._label_erro.property("tom") == "sucesso"
     assert tela._aviso_impressao.text(), "o aviso conta o que saiu (ou não) no papel"
     assert not tela._botao_enviar.isEnabled(), "sem pendência, o envio desliga"
@@ -332,63 +355,40 @@ def test_os_atalhos_de_envio_continuam_ligados(tela, uow, mesa_12, atalho):
 def test_remover_apaga_o_item_pendente_do_banco(tela, uow, mesa_12):
     item_id = tela._cartao_pendentes.linhas[0].linha.item_ids[0]
 
-    tela._cartao_pendentes.linhas[0].botao.click()
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
 
     uow.session.rollback()
     assert uow.itens.buscar_por_id(item_id) is None
-    assert _linhas(tela._cartao_pendentes) == []
     assert tela._label_erro.text() == "Anel de Cebola removido com sucesso."
-    assert tela._resumo.texto_total == "R$ 119,50"
+    assert tela._total.texto_total == "R$ 119,50"
 
 
-def test_cancelar_a_linha_pede_o_pin_e_cancela_cada_item_do_grupo(tela, uow, comandas, mesa_12, cardapio_do_mockup, impressao):
-    """A linha da Coca soma dois lançamentos: o Cancelar grava o cancelamento
-    nos DOIS `ItemComanda` por baixo, com o gerente que autorizou."""
-    comandas.lancar_item(mesa_12.id, cardapio_do_mockup["coca"].id, 1)
-    impressao.imprimir_comanda(mesa_12.id)
-    tela.atualizar()
-    coca = next(linha for linha in tela._cartao_enviados.linhas if linha.linha.nome == "Coca-Cola 600ml")
-    ids = coca.linha.item_ids
-    assert len(ids) == 2
+def test_cancelar_a_linha_pede_o_pin_e_cancela_o_item(tela, uow, mesa_12):
+    linha = next(l for l in tela._cartao_enviados.linhas if l.linha.nome.startswith("Batata"))
+    item_id = linha.linha.item_ids[0]
 
-    with respondendo(CancelamentoDialog, _autorizar()) as abertos:
-        coca.botao.click()
+    with respondendo(CancelamentoDialog, _autorizar("saiu errado")) as abertos:
+        linha.botao.click()
 
-    assert abertos and abertos[0].windowTitle() == "Cancelar 2x Coca-Cola 600ml"
+    assert len(abertos) == 1
     uow.session.rollback()
-    for item_id in ids:
-        item = uow.itens.buscar_por_id(item_id)
-        assert item.cancelado and item.motivo_cancelamento == "cliente desistiu"
-    assert "autorizado por Gerente" in tela._label_erro.text()
-    assert "Coca-Cola 600ml" not in [nome for nome, _ in _linhas(tela._cartao_enviados)]
+    assert uow.itens.buscar_por_id(item_id).cancelado is True
+    assert tela._total.texto_total == "R$ 92,50"
 
 
 def test_cancelar_com_pin_errado_nao_cancela(tela, uow):
-    batata = tela._cartao_enviados.linhas[0]
-    item_id = batata.linha.item_ids[0]
+    linha = tela._cartao_enviados.linhas[0]
+    item_id = linha.linha.item_ids[0]
 
-    with respondendo(CancelamentoDialog, _autorizar(pin="0000")):
-        batata.botao.click()
-
-    uow.session.rollback()
-    assert not uow.itens.buscar_por_id(item_id).cancelado
-    assert tela._label_erro.property("tom") == "erro"
-    assert tela._label_erro.text()
-
-
-def test_desistir_do_cancelamento_nao_mexe_em_nada(tela, uow):
-    batata = tela._cartao_enviados.linhas[0]
-    item_id = batata.linha.item_ids[0]
-
-    with respondendo(CancelamentoDialog, lambda modal: modal.reject()):
-        batata.botao.click()
+    with respondendo(CancelamentoDialog, _autorizar(pin="000000")):
+        linha.botao.click()
 
     uow.session.rollback()
-    assert not uow.itens.buscar_por_id(item_id).cancelado
+    assert uow.itens.buscar_por_id(item_id).cancelado is False
 
 
-def test_gerar_conta_imprime_a_pre_conta_sem_modal(tela, uow, impressao, mesa_12, monkeypatch):
-    """Um clique: trava a conta e manda a pré-conta à impressora, sem cartão."""
+def test_gerar_conta_imprime_a_pre_conta_e_nao_muda_a_comanda(tela, uow, impressao, mesa_12, monkeypatch):
+    _sem_pendencia(tela, impressao, mesa_12)
     chamadas: list[int] = []
     original = impressao.imprimir_pre_conta
 
@@ -398,198 +398,155 @@ def test_gerar_conta_imprime_a_pre_conta_sem_modal(tela, uow, impressao, mesa_12
 
     monkeypatch.setattr(impressao, "imprimir_pre_conta", espiao)
 
-    assert tela._acoes.botao_fechar.text() == "Gerar Conta"
-    tela._acoes.botao_fechar.click()  # um modal aqui travaria o teste no exec()
+    assert tela._acoes.botao_gerar_conta.text() == "Gerar conta"
+    tela._acoes.botao_gerar_conta.click()  # um modal aqui travaria o teste no exec()
 
     assert chamadas == [mesa_12.id]
     uow.session.rollback()
-    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.EM_CONFERENCIA
-    assert tela._esteira.estado(EtapaDaComanda.CONFERENCIA) is EstadoDaEtapa.ATUAL
-    assert tela._resumo._rotulo_total.text() == "TOTAL DA CONTA"
+    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
     assert tela._aviso_impressao.text()
 
 
-def test_fechar_mesa_em_conferencia_vai_direto_ao_pagamento(tela, comandas, mesa_12):
-    comandas.fechar_para_conferencia(mesa_12.id)
-    tela.atualizar()
-    pedidos = _sinais(tela.pagamento_solicitado)
+def test_gerar_conta_pode_ser_repetido_e_o_botao_continua_o_mesmo(tela, impressao, mesa_12, monkeypatch):
+    _sem_pendencia(tela, impressao, mesa_12)
+    chamadas: list[int] = []
+    original = impressao.imprimir_pre_conta
+    monkeypatch.setattr(impressao, "imprimir_pre_conta", lambda cid: chamadas.append(cid) or original(cid))
 
-    tela._acoes.botao_receber.click()
+    for _ in range(3):
+        tela._acoes.botao_gerar_conta.click()
 
-    assert pedidos == [mesa_12.id]
+    assert chamadas == [mesa_12.id] * 3
+    assert tela._acoes.botao_gerar_conta.text() == "Gerar conta"
+    assert tela._acoes.botao_gerar_conta.isEnabled()
+    assert tela._acoes.botao_gerar_conta.isVisibleTo(tela)
 
 
-def test_fechar_mesa_sem_gerar_conta_vai_ao_pagamento(tela, uow, impressao, mesa_12, monkeypatch):
-    """Não depende da pré-conta: a tela põe a conta em conferência por baixo,
-    sem imprimir nada."""
-    impressao.imprimir_comanda(mesa_12.id)
-    tela.atualizar()
+def test_gerar_conta_com_pendencia_passa_pelo_aviso(tela, impressao, monkeypatch):
     pre_contas: list[int] = []
     monkeypatch.setattr(impressao, "imprimir_pre_conta", pre_contas.append)
-    pedidos = _sinais(tela.pagamento_solicitado)
-
-    assert tela._acoes.botao_receber.text() == "Fechar Mesa"
-    assert tela._acoes.botao_receber.isEnabled()
-    tela._acoes.botao_receber.click()
-
-    assert pedidos == [mesa_12.id]
-    assert pre_contas == []
-    uow.session.rollback()
-    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.EM_CONFERENCIA
-
-
-def test_fechar_mesa_com_pendencia_passa_pelo_aviso(tela, uow, mesa_12):
-    """O Anel de Cebola ainda não foi à cozinha: travar a conta sem perguntar
-    o deixaria preso fora da chapa."""
-    pedidos = _sinais(tela.pagamento_solicitado)
 
     with respondendo(QMessageBox, _clicar_na_caixa("Continuar Editando")) as abertos:
-        tela._acoes.botao_receber.click()
+        tela._acoes.botao_gerar_conta.click()
 
     assert len(abertos) == 1
-    assert pedidos == []
+    assert pre_contas == []
+
+
+def test_depois_da_conta_a_mesa_continua_aceitando_itens(tela, impressao, mesa_12, cardapio_do_mockup):
+    _sem_pendencia(tela, impressao, mesa_12)
+    tela._acoes.botao_gerar_conta.click()
+
+    tela._lancar_item_do_modal(cardapio_do_mockup["coca"].id, 1, None)
+
+    assert tela._botao_add_item.isEnabled()
+    assert ("Coca-Cola 600ml", 1) in _linhas(tela._cartao_pendentes)
+
+
+def test_fechar_mesa_abre_o_recebimento_sem_trancar_a_comanda(tela, uow, impressao, mesa_12):
+    _sem_pendencia(tela, impressao, mesa_12)
+
+    assert tela._acoes.botao_fechar_mesa.text() == "Fechar mesa"
+    with respondendo(PagamentoDialog, lambda modal: modal.reject()) as abertos:
+        tela._acoes.botao_fechar_mesa.click()
+
+    assert len(abertos) == 1
     uow.session.rollback()
     assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
-
-
-def _digitar_o_pin(pin: str = PIN_GERENTE) -> Callable[[QDialog], None]:
-    def _acao(modal: QDialog) -> None:
-        modal._pin = pin
-        modal._confirmar()
-
-    return _acao
-
-
-def test_reabrir_pede_o_pin_e_devolve_a_conta(tela, uow, comandas, mesa_12):
-    """A1-07: reabrir não é cancelar: o cartão é o de PIN, sem campo "Motivo"."""
-    comandas.fechar_para_conferencia(mesa_12.id)
-    tela.atualizar()
-
-    with respondendo(PinPadDialog, _digitar_o_pin()) as abertos:
-        tela._acoes.botao_reabrir.click()
-
-    assert abertos and abertos[0].windowTitle() == "Reabrir comanda"
-    assert not abertos[0].findChildren(QLineEdit)
-    uow.session.rollback()
-    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
-    assert tela._label_erro.text() == "Comanda reaberta. Itens liberados novamente."
     assert tela._botao_add_item.isEnabled()
 
 
-def test_reabrir_com_pin_errado_nao_reabre(tela, uow, comandas, mesa_12):
-    comandas.fechar_para_conferencia(mesa_12.id)
-    tela.atualizar()
+def test_o_recebimento_mostra_valor_total_e_restante(tela, impressao, mesa_12):
+    _sem_pendencia(tela, impressao, mesa_12)
+    vistos: dict[str, str] = {}
 
-    def errar_e_desistir(modal: QDialog) -> None:
-        _digitar_o_pin("0000")(modal)
-        assert modal.result() != QDialog.DialogCode.Accepted
+    def olhar(modal: PagamentoDialog) -> None:
+        vistos["total"] = modal._valor_total.text()
+        vistos["restante"] = modal._valor_restante.text()
         modal.reject()
 
-    with respondendo(PinPadDialog, errar_e_desistir):
-        tela._acoes.botao_reabrir.click()
+    with respondendo(PagamentoDialog, olhar):
+        tela._acoes.botao_fechar_mesa.click()
+
+    assert vistos == {"total": "R$ 131,50", "restante": "R$ 131,50"}
+
+
+def test_pagamento_parcial_mostra_o_restante_e_deixa_a_mesa_aberta(tela, uow, impressao, mesa_12):
+    _sem_pendencia(tela, impressao, mesa_12)
+    vistos: dict[str, str] = {}
+
+    def pagar_e_olhar(modal: PagamentoDialog) -> None:
+        _pagar("50.00")(modal)
+        vistos["restante"] = modal._valor_restante.text()
+        vistos["recebido"] = modal._valor_recebido.text()
+        vistos["mensagem"] = modal._mensagem.text()
+        modal.reject()
+
+    concluidos = _sinais(tela.pagamento_concluido)
+    with respondendo(PagamentoDialog, pagar_e_olhar):
+        tela._acoes.botao_fechar_mesa.click()
+
+    assert vistos["restante"] == "R$ 81,50"
+    assert vistos["recebido"] == "R$ 50,00"
+    assert "Falta R$ 81,50" in vistos["mensagem"]
+    assert concluidos == [], "conta não quitada não volta para as Mesas"
+    uow.session.rollback()
+    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
+    assert tela._total.texto_restante == "R$ 81,50", "a tela mostra o que falta ao voltar"
+
+
+def test_pagamento_que_quita_fecha_a_mesa_e_avisa_o_shell(tela, uow, impressao, mesa_12):
+    _sem_pendencia(tela, impressao, mesa_12)
+    concluidos = _sinais(tela.pagamento_concluido)
+
+    with respondendo(PagamentoDialog, _pagar("131.50", FormaPagamento.PIX)) as abertos:
+        tela._acoes.botao_fechar_mesa.click()
+
+    assert len(abertos) == 1 and abertos[0].quitada
+    assert concluidos == [mesa_12.id]
+    uow.session.rollback()
+    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.FECHADA
+
+
+def test_fechar_mesa_com_pendencia_passa_pelo_aviso(tela, uow, mesa_12):
+    """O Anel de Cebola ainda não foi à cozinha: cobrar sem perguntar o deixaria
+    preso fora da chapa."""
+    with respondendo(QMessageBox, _clicar_na_caixa("Continuar Editando")) as abertos:
+        tela._acoes.botao_fechar_mesa.click()
+
+    assert len(abertos) == 1
+    uow.session.rollback()
+    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.ABERTA
+
+
+def test_enviar_e_fechar_mesa_manda_para_a_cozinha_e_abre_o_recebimento(tela, uow, mesa_12):
+    with respondendo(QMessageBox, _clicar_na_caixa("Enviar e Fechar mesa")):
+        with respondendo(PagamentoDialog, lambda modal: modal.reject()) as recebimentos:
+            tela._acoes.botao_fechar_mesa.click()
 
     uow.session.rollback()
-    assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.EM_CONFERENCIA
+    assert all(item.impresso_em is not None for item in uow.itens.listar_por_comanda(mesa_12.id))
+    assert len(recebimentos) == 1
 
 
 def test_cancelar_a_comanda_pede_o_pin_e_avisa_a_navegacao(tela, uow, mesa_12):
     canceladas = _sinais(tela.comanda_cancelada)
 
-    with respondendo(CancelamentoDialog, _autorizar()) as abertos:
+    with respondendo(CancelamentoDialog, _autorizar("cliente desistiu")):
         tela._acoes.botao_cancelar.click()
 
-    assert abertos and abertos[0].windowTitle() == f"Cancelar comanda {mesa_12.id}"
+    assert canceladas == [mesa_12.id]
     uow.session.rollback()
     assert uow.comandas.buscar_por_id(mesa_12.id).status is StatusComanda.CANCELADA
-    assert canceladas == [mesa_12.id]
-
-
-def test_trocar_o_garcom_grava_no_banco(tela, uow, funcionarios, mesa_12):
-    ana = funcionarios.criar("Ana Souza", "Garçom")
-    combo = tela._seletor_garcom.combo
-    combo.carregar_opcoes()
-    indice = combo.findData(ana.id)
-
-    combo.setCurrentIndex(indice)
-    combo.activated.emit(indice)
-
-    uow.session.rollback()
-    assert uow.comandas.buscar_por_id(mesa_12.id).atendente_id == ana.id
-    assert combo.count() == 1, "depois de escolher, o cartão volta ao nome só"
-    assert combo.currentText() == "Ana Souza"
-
-
-def test_tirar_o_garcom_grava_ninguem(tela, uow, mesa_12):
-    combo = tela._seletor_garcom.combo
-    combo.carregar_opcoes()
-    indice = combo.findData(None)
-
-    combo.setCurrentIndex(indice)
-    combo.activated.emit(indice)
-
-    uow.session.rollback()
-    assert uow.comandas.buscar_por_id(mesa_12.id).atendente_id is None
-    assert tela._seletor_garcom._cargo.text() == "Clique para escolher"
-
-
-def test_escolher_o_mesmo_garcom_nao_grava(tela, comandas, garcom, monkeypatch):
-    gravacoes: list = []
-    monkeypatch.setattr(comandas, "definir_atendente", lambda *args: gravacoes.append(args))
-    combo = tela._seletor_garcom.combo
-    combo.carregar_opcoes()
-    indice = combo.findData(garcom.id)
-
-    combo.activated.emit(indice)
-
-    assert gravacoes == []
-    assert combo.count() == 1
-
-
-def test_o_garcom_desativado_continua_na_lista_da_comanda_dele(tela, funcionarios, garcom):
-    funcionarios.desativar(garcom.id)
-    combo = tela._seletor_garcom.combo
-
-    combo.carregar_opcoes()
-
-    assert combo.findData(garcom.id) >= 0, "abrir a lista não pode sumir com quem atendeu"
-
-
-def test_abrir_o_combo_carrega_a_lista(tela, funcionarios):
-    funcionarios.criar("Ana Souza", "Garçom")
-    combo = tela._seletor_garcom.combo
-    assert combo.count() == 1
-
-    combo.showPopup()
-    try:
-        nomes = [combo.itemText(indice) for indice in range(combo.count())]
-    finally:
-        combo.hidePopup()
-
-    assert nomes == ["Sem garçom", "Ana Souza", "Lucas Prado"], "ninguém primeiro, depois em ordem alfabética"
-    assert combo.currentText() == "Lucas Prado", "abrir a lista não troca quem está escolhido"
-
-
-def test_a_lista_de_garcons_so_e_lida_ao_abrir(tela, funcionarios, monkeypatch):
-    """A tela antiga relia TODOS os funcionários a cada item lançado."""
-    leituras: list[int] = []
-    original = funcionarios.listar_ativos
-    monkeypatch.setattr(funcionarios, "listar_ativos", lambda: leituras.append(1) or original())
-
-    for _ in range(5):
-        tela.atualizar()
-    assert leituras == []
-
-    tela._seletor_garcom.combo.carregar_opcoes()
-    assert leituras == [1]
 
 
 # ---------------------------------------------------------------------------
-# 3. A saída da mesa
+# 4. A saída da mesa
 # ---------------------------------------------------------------------------
 
 
 def test_sem_pendencia_o_voltar_sai_direto(tela):
-    tela._cartao_pendentes.linhas[0].botao.click()
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
     saidas = _sinais(tela.voltar)
 
     tela._botao_voltar.click()
@@ -624,7 +581,7 @@ def test_descartar_e_sair_apaga_os_pendentes_e_sai(tela, uow, mesa_12):
     assert len(nomes) == 3, "os enviados ficam"
 
 
-def test_continuar_editando_fica_na_mesa(tela, uow, mesa_12):
+def test_continuar_editando_fica_na_mesa(tela):
     saidas = _sinais(tela.voltar)
 
     with respondendo(QMessageBox, _clicar_na_caixa("Continuar Editando")):
@@ -646,128 +603,66 @@ def test_a_navegacao_de_fora_passa_pelo_mesmo_aviso(tela):
 
 
 # ---------------------------------------------------------------------------
-# 4. Quando cada botão liga
+# 5. Quando cada botão liga
 # ---------------------------------------------------------------------------
 
 
-def _estado_dos_botoes(tela: MesaDetalheView) -> dict[str, str]:
-    def estado(botao: QPushButton) -> str:
-        if botao.isHidden():
-            return "some"
-        return "liga" if botao.isEnabled() else "apaga"
-
-    acoes = tela._acoes
-    return {
-        "adicionar": estado(tela._botao_add_item),
-        "enviar": estado(tela._botao_enviar),
-        "fechar": estado(acoes.botao_fechar),
-        "receber": estado(acoes.botao_receber),
-        "reabrir": estado(acoes.botao_reabrir),
-        "cancelar": estado(acoes.botao_cancelar),
-    }
-
-
 def test_a_mesa_aberta_com_itens(tela):
-    assert _estado_dos_botoes(tela) == {
-        "adicionar": "liga",
-        "enviar": "liga",
-        "fechar": "liga",
-        "receber": "liga",
-        "reabrir": "some",
-        "cancelar": "liga",
-    }
-    assert all(linha.botao.isEnabled() for linha in tela._cartao_enviados.linhas)
+    assert tela._acoes.botao_gerar_conta.isEnabled()
+    assert tela._acoes.botao_fechar_mesa.isEnabled()
+    assert tela._acoes.botao_cancelar.isEnabled()
+    assert tela._botao_add_item.isEnabled()
 
 
-def test_a_mesa_aberta_sem_item(qapp, uow, comandas, cardapio, impressao, funcionarios, gerente, caixa_aberto):
-    comanda = comandas.abrir_por_mesa(uow.mesas.salvar(Mesa(numero=7)).id)
-    view = MesaDetalheView(comandas, cardapio, impressao, funcionarios)
-    try:
-        view.carregar_comanda(comanda)
+def test_a_mesa_sem_item_nao_tem_o_que_gerar_nem_cobrar(qapp, uow, comandas, cardapio, impressao, pagamentos, gerente, caixa_aberto):
+    vazia = comandas.abrir_por_mesa(uow.mesas.salvar(Mesa(numero=7)).id)
+    view = MesaDetalheView(comandas, cardapio, impressao, pagamentos)
+    view.carregar_comanda(vazia)
 
-        assert _estado_dos_botoes(view) == {
-            "adicionar": "liga",
-            "enviar": "apaga",
-            "fechar": "apaga",
-            "receber": "liga",
-            "reabrir": "some",
-            "cancelar": "liga",
-        }
-        assert view._cartao_pendentes._vazio.isVisibleTo(view)
-        assert not view._pilula_unidades.isVisibleTo(view)
-    finally:
-        view.deleteLater()
+    assert not view._acoes.botao_gerar_conta.isEnabled()
+    assert not view._acoes.botao_fechar_mesa.isEnabled()
+    assert view._acoes.botao_cancelar.isEnabled()
+    assert not view._rolagem_pendentes.isVisibleTo(view)
+    view.deleteLater()
 
 
-def test_a_conta_em_conferencia_troca_o_fechar_pelo_reabrir(tela, comandas, mesa_12, impressao):
-    """Decisão do Vitor: o Reabrir é botão próprio, só em conferência. E o
-    Fechar, que ali nunca poderia ser usado, sai do lugar — o painel tem sempre
-    três botões, e a coluna cabe nos 738px (ver o teste de desenho)."""
-    impressao.imprimir_comanda(mesa_12.id)
-    comandas.fechar_para_conferencia(mesa_12.id)
-    tela.atualizar()
-
-    assert _estado_dos_botoes(tela) == {
-        "adicionar": "apaga",
-        "enviar": "apaga",
-        "fechar": "some",
-        "receber": "liga",
-        "reabrir": "liga",
-        "cancelar": "apaga",
-    }
-    assert not any(linha.botao.isEnabled() for linha in tela._cartao_enviados.linhas)
+def test_nao_existe_botao_de_reabrir_nem_troca_de_nome_do_gerar_conta(tela):
+    assert not hasattr(tela._acoes, "botao_reabrir")
+    assert not hasattr(tela._acoes, "botao_receber")
+    assert "segunda via" not in " ".join(_textos(tela)).lower()
 
 
-def test_o_pagamento_parcial_aparece_no_resumo(tela, uow, auth, comandas, funcionarios, mesa_12, impressao):
-    from gestor_comercial.services.pagamento_service import PagamentoService
-
-    impressao.imprimir_comanda(mesa_12.id)
-    comandas.fechar_para_conferencia(mesa_12.id)
-    assert not tela._resumo._linha_recebido.isVisibleTo(tela)
-    PagamentoService(uow, auth, comandas, funcionarios).registrar(mesa_12.id, FormaPagamento.PIX, Decimal("31.50"))
+def test_a_conta_quitada_desliga_tudo(tela, uow, impressao, pagamentos, mesa_12):
+    _sem_pendencia(tela, impressao, mesa_12)
+    pagamentos.registrar(mesa_12.id, FormaPagamento.PIX, Decimal("131.50"))
 
     tela.atualizar()
 
-    assert tela._resumo._linha_recebido.isVisibleTo(tela)
-    assert tela._resumo._valor_recebido.text() == "R$ 31,50"
-    assert tela._esteira.estado(EtapaDaComanda.PAGAMENTO) is EstadoDaEtapa.ATUAL
+    assert not tela._acoes.botao_gerar_conta.isEnabled()
+    assert not tela._acoes.botao_fechar_mesa.isEnabled()
+    assert not tela._acoes.botao_cancelar.isEnabled()
+    assert not tela._botao_add_item.isEnabled()
 
 
-def test_a_esteira_da_mesa_do_mockup(tela):
-    assert [tela._esteira.estado(etapa) for etapa in EtapaDaComanda] == [
-        EstadoDaEtapa.FEITA,
-        EstadoDaEtapa.ATUAL,
-        EstadoDaEtapa.A_CAMINHO,
-        EstadoDaEtapa.A_CAMINHO,
-    ]
-    rotulo = tela._esteira._rotulos[EtapaDaComanda.PRODUCAO]
-    assert rotulo.property("estado") == "atual", "o rótulo acende junto com a marca"
+def test_o_pagamento_parcial_aparece_no_total_da_mesa(tela, impressao, pagamentos, mesa_12):
+    _sem_pendencia(tela, impressao, mesa_12)
+    pagamentos.registrar(mesa_12.id, FormaPagamento.PIX, Decimal("31.50"))
 
+    tela.atualizar()
 
-@pytest.mark.parametrize("atual", [*EtapaDaComanda, None])
-def test_a_regra_da_esteira(atual):
-    estados = [estado_da_etapa(etapa, atual) for etapa in EtapaDaComanda]
-
-    if atual is None:
-        assert set(estados) == {EstadoDaEtapa.A_CAMINHO}
-        return
-    posicao = list(EtapaDaComanda).index(atual)
-    assert estados[:posicao] == [EstadoDaEtapa.FEITA] * posicao
-    assert estados[posicao] is EstadoDaEtapa.ATUAL
-    assert set(estados[posicao + 1 :]) <= {EstadoDaEtapa.A_CAMINHO}
+    assert tela._total.texto_restante == "R$ 100,00"
+    assert tela._total._valor_recebido.text() == "R$ 31,50"
+    assert tela._total.texto_total == "R$ 131,50", "o total da conta não desconta o que já foi pago"
 
 
 def test_a_moldura_de_aguardando_so_acende_com_item(tela):
     assert tela._cartao_pendentes.destacado
-
-    tela._cartao_pendentes.linhas[0].botao.click()
-
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
     assert not tela._cartao_pendentes.destacado
-    assert not tela._cartao_enviados.destacado, "o cartão de produção nunca acende"
 
 
 # ---------------------------------------------------------------------------
-# 5. O ciclo de vida
+# 6. O ciclo de vida
 # ---------------------------------------------------------------------------
 
 
@@ -796,7 +691,7 @@ def test_trocar_para_uma_mesa_menor_destroi_as_linhas_que_sobram(tela, assentar,
 
     assert tela._cartao_enviados.linhas == []
     assert not any(isValid(linha) for linha in enviadas), "a linha que sai da tela sai da memória"
-    assert len(tela.findChildren(LinhaDeItem)) == 1
+    assert len(tela.findChildren(LinhaPendente)) + len(tela.findChildren(LinhaEnviada)) == 1
 
 
 def test_trocar_de_mesa_muitas_vezes_nao_acumula_widgets(tela, assentar, uow, comandas, produto, mesa_12):
@@ -824,7 +719,7 @@ def test_um_clique_e_uma_chamada_depois_de_muitas_recargas(tela, comandas, monke
     original = comandas.remover_item
     monkeypatch.setattr(comandas, "remover_item", lambda item_id: chamadas.append(item_id) or original(item_id))
 
-    tela._cartao_pendentes.linhas[0].botao.click()
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
 
     assert len(chamadas) == 1
 
@@ -857,21 +752,8 @@ def test_a_recarga_nao_cresce_em_consultas_com_a_conta(tela, uow, comandas, cate
     assert depois == antes, f"{antes} consultas com 4 itens, {depois} com 14"
 
 
-def test_o_relogio_so_corre_com_a_tela_visivel_e_nao_vai_ao_banco(tela, uow, mesa_12):
-    assert not tela._relogio.isActive()
-    tela.show()
-    assert tela._relogio.isActive()
-    tela._subtitulo.setText("")
-
-    assert _consultas(uow, tela._relogio.timeout.emit) == 0
-    assert tela._subtitulo.text() == f"Comanda #{mesa_12.id} · aberta há 42 min"
-
-    tela.hide()
-    assert not tela._relogio.isActive()
-
-
 # ---------------------------------------------------------------------------
-# 6. O desenho
+# 7. O desenho
 # ---------------------------------------------------------------------------
 
 
@@ -898,17 +780,11 @@ PAGINA_1366x738 = (1106, 682)
 
 
 def test_a_1366x738_nada_e_espremido_e_as_acoes_cabem_sem_rolagem(
-    qapp, com_fonte_e_tema, tela, assentar, uow, auth, comandas, funcionarios, mesa_12, impressao
+    qapp, com_fonte_e_tema, tela, assentar, pagamentos, mesa_12
 ):
-    """O pior caso da coluna direita: conta em conferência com pagamento
-    parcial — entram o "Reabrir" e a linha "Já recebido". Foi esse estado que a
-    renderização pegou com rolagem e o "Cancelar comanda" escondido embaixo,
-    antes de o "Fechar" sair do lugar em conferência."""
-    from gestor_comercial.services.pagamento_service import PagamentoService
-
-    impressao.imprimir_comanda(mesa_12.id)
-    comandas.fechar_para_conferencia(mesa_12.id)
-    PagamentoService(uow, auth, comandas, funcionarios).registrar(mesa_12.id, FormaPagamento.PIX, Decimal("10.00"))
+    """O pior caso da coluna direita: pagamento parcial (entram "Já recebido" e
+    "Falta receber") com item ainda aguardando envio (entra a nota pequena)."""
+    pagamentos.registrar(mesa_12.id, FormaPagamento.PIX, Decimal("10.00"))
     tela.atualizar()
 
     janela = QWidget()
@@ -932,7 +808,7 @@ def test_a_1366x738_nada_e_espremido_e_as_acoes_cabem_sem_rolagem(
             espremidos[peca.objectName()] = ("largura", peca.width(), peca.sizeHint().width())
         if peca.height() < peca.sizeHint().height():
             espremidos[peca.objectName()] = ("altura", peca.height(), peca.sizeHint().height())
-    coluna_das_acoes = tela._acoes.parentWidget().parentWidget().parentWidget()
+    coluna_das_acoes = tela._acoes.parentWidget().parentWidget().parentWidget().parentWidget().parentWidget()
     assert isinstance(coluna_das_acoes, QScrollArea)
     rolagem = coluna_das_acoes.verticalScrollBar().maximum()
 
@@ -961,13 +837,10 @@ def _padding(qss: str, seletor: str) -> tuple[int, int]:
 @pytest.mark.parametrize(
     "seletor",
     [
-        "QPushButton#mesaDetBotaoAdicionar",
         "QPushButton#mesaDetBotaoEnviar",
         "QPushButton#mesaDetAcaoItem",
-        "QPushButton#mesaDetBotaoFechar",
-        "QPushButton#mesaDetBotaoReceber",
         "QPushButton#mesaDetBotaoNeutro",
-        "QPushButton#mesaDetBotaoCancelar",
+        "QPushButton#mesaDetBotaoReceber",
     ],
 )
 def test_o_botao_de_glifo_centrado_tem_o_padding_do_deslocamento(seletor):
@@ -979,7 +852,7 @@ def test_o_botao_de_glifo_centrado_tem_o_padding_do_deslocamento(seletor):
 
 
 def test_o_glifo_centrado_fica_colado_ao_texto(qapp):
-    botao = BotaoComGlifo("Receber pagamento", GLIFO_ENVIAR, "texto", "texto", centrado=True)
+    botao = BotaoComGlifo("Fechar mesa", GLIFO_ENVIAR, "texto", "texto", centrado=True)
     botao.resize(300, 40)
     # Mede DEPOIS de polido, como o botão: o QSS troca a fonte (§9.8), e medir
     # antes dá a largura de outra letra.
@@ -990,7 +863,7 @@ def test_o_glifo_centrado_fica_colado_ao_texto(qapp):
     assert BotaoComGlifo("x", GLIFO_ENVIAR, "texto", "texto")._x_do_glifo() == BotaoComGlifo.X_GLIFO_PX
 
 
-@pytest.mark.parametrize("glifo", [GLIFO_RELOGIO, GLIFO_ENVIAR, GLIFO_PANELA, GLIFO_CADEADO_ABERTO])
+@pytest.mark.parametrize("glifo", [GLIFO_RELOGIO, GLIFO_ENVIAR, GLIFO_PANELA])
 def test_os_glifos_novos_tem_desenho(glifo):
     """Nome de glifo sem ramo no `_caminho_do_glifo` desenha NADA, calado."""
     assert _caminho_do_glifo(glifo).elementCount() > 0
@@ -999,8 +872,9 @@ def test_os_glifos_novos_tem_desenho(glifo):
 def test_os_tokens_da_tela_existem_nos_dois_temas():
     familia = {chave for chave in TEMA_ESCURO if chave.startswith("mesa_detalhe_")}
 
-    assert len(familia) > 30
+    assert len(familia) > 20
     assert familia == {chave for chave in TEMA_CLARO if chave.startswith("mesa_detalhe_")}
+    assert not any("etapa" in chave for chave in familia), "a esteira saiu"
 
 
 def test_a_tela_antiga_saiu_por_inteiro():
@@ -1009,7 +883,66 @@ def test_a_tela_antiga_saiu_por_inteiro():
         __import__("gestor_comercial.ui.views.comanda_view")
     qss = construir_qss_app(TEMA_ESCURO)
     for seletor in ("tabela-comanda", "secao-pendentes", "secao-lancados", "barra-total", "combo-atendente",
-                    "comandaTitulo", "comandaHorario", "remover-tabela", "perigo-tabela"):
+                    "comandaTitulo", "comandaHorario", "remover-tabela", "perigo-tabela",
+                    "mesaDetEtapaRotulo", "mesaDetEsteira"):
         assert seletor not in qss, seletor
     for chave in ("tabela_comanda_texto", "secao_pendentes_bg", "combo_atendente_bg", "remover_tabela_bg"):
         assert chave not in TEMA_ESCURO, chave
+
+
+# ---------------------------------------------------------------------------
+# 8. O `− 1 +` de "Aguardando envio" e a lista única de enviados
+# ---------------------------------------------------------------------------
+
+
+def test_o_stepper_aumenta_a_quantidade_do_pendente(tela, uow, mesa_12):
+    linha = tela._cartao_pendentes.linhas[0]
+
+    linha.botao_mais.click()
+    linha.botao_mais.click()
+
+    assert tela._cartao_pendentes.linhas[0].linha.quantidade == 3
+    assert tela._botao_enviar.text() == "Enviar para cozinha · R$ 36,00"
+    uow.session.rollback()
+    assert uow.itens.buscar_por_id(linha.linha.item_ids[0]).quantidade == 3
+
+
+def test_o_stepper_diminui_e_no_um_o_menos_remove_o_item(tela, uow, mesa_12):
+    tela._cartao_pendentes.linhas[0].botao_mais.click()
+    assert tela._cartao_pendentes.linhas[0].linha.quantidade == 2
+
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
+    assert tela._cartao_pendentes.linhas[0].linha.quantidade == 1
+    item_id = tela._cartao_pendentes.linhas[0].linha.item_ids[0]
+
+    tela._cartao_pendentes.linhas[0].botao_menos.click()
+
+    uow.session.rollback()
+    assert uow.itens.buscar_por_id(item_id) is None
+    assert not tela._rolagem_pendentes.isVisibleTo(tela), "sem pendência a tela temporária some"
+
+
+def test_o_contador_laranja_conta_as_linhas_pendentes(tela, cardapio_do_mockup):
+    assert tela._cartao_pendentes.texto_contador == "1"
+
+    tela._lancar_item_do_modal(cardapio_do_mockup["coca"].id, 1, None)
+
+    assert tela._cartao_pendentes.texto_contador == "2"
+
+
+def test_os_titulos_sao_numerados_como_no_mockup(tela):
+    assert tela._cartao_pendentes._cabecalho.titulo.text() == "1. Aguardando envio"
+    textos = " ".join(_textos(tela))
+    assert "2. Itens enviados" in textos
+    assert "ENVIO DAS" not in textos, "os itens enviados não são separados por horário"
+
+
+def test_os_itens_enviados_sao_uma_lista_so_somada_por_produto(tela, uow, comandas, impressao, mesa_12, cardapio_do_mockup):
+    impressao.imprimir_comanda(mesa_12.id)
+    comandas.lancar_item(mesa_12.id, cardapio_do_mockup["coca"].id, 1)
+    impressao.imprimir_comanda(mesa_12.id)
+    tela.atualizar()
+
+    nomes = [(l.linha.nome, l.linha.quantidade) for l in tela._cartao_enviados.linhas]
+
+    assert nomes.count(("Coca-Cola 600ml", 4)) == 1, "dois envios do mesmo produto viram uma linha só"

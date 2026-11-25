@@ -11,6 +11,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ComandaDetalhada } from '../contrato';
+import { apagarNoCampo, escreverNoCampo } from '../testes/teclado';
 import { FalhaDoNucleo } from '../nucleo';
 import { ContaTela } from '../telas/ContaTela';
 
@@ -79,7 +80,7 @@ beforeEach(() => {
 async function abrirCancelamentoDoPrimeiroItem() {
   await screen.findByText('2× X-Burger');
   await fireEvent.press(screen.getAllByLabelText('Cancelar item')[0]);
-  return screen.findByLabelText('Senha do caixa');
+  await screen.findByLabelText('Senha do caixa');
 }
 
 /** O botão que confirma é o último com este rótulo: o do cartão vem depois dos das linhas. */
@@ -100,7 +101,7 @@ describe('a conta', () => {
   });
 
   it('não oferece cancelar numa conta que não está aberta', async () => {
-    mockNucleo.comanda.mockResolvedValue({ ...CONTA, status: 'EM_CONFERENCIA' });
+    mockNucleo.comanda.mockResolvedValue({ ...CONTA, status: 'FECHADA' });
     await montar();
 
     await screen.findByText('2× X-Burger');
@@ -112,7 +113,7 @@ describe('a conta', () => {
 describe('fechar a conta (2026-11-07)', () => {
   const FECHADA = (impressao: unknown) => ({
     ...CONTA,
-    status: 'EM_CONFERENCIA',
+    status: 'ABERTA',
     restante: '60.00',
     total_pago: '0.00',
     por_pessoa: [],
@@ -176,17 +177,28 @@ describe('fechar a conta (2026-11-07)', () => {
     expect(props.aoFecharConta).not.toHaveBeenCalled();
   });
 
-  it('conta já em conferência não aceita item novo: o botão vira "Receber pagamento"', async () => {
-    mockNucleo.comanda.mockResolvedValue({ ...CONTA, status: 'EM_CONFERENCIA' });
+  it('conta já paga não aceita item novo e não tem o que cobrar: o botão some', async () => {
+    mockNucleo.comanda.mockResolvedValue({ ...CONTA, status: 'FECHADA' });
     const props = await montar();
     await screen.findByText('2× X-Burger');
 
     expect(screen.queryByLabelText('Adicionar itens')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('Receber pagamento'));
-
-    // Sem nova chamada: a pré-conta já saiu uma vez, não sai outra em silêncio.
+    expect(screen.queryByLabelText('Fechar conta')).toBeNull();
+    expect(screen.queryByLabelText('Receber pagamento')).toBeNull();
     expect(mockNucleo.fecharConta).not.toHaveBeenCalled();
-    expect(props.aoFecharConta).toHaveBeenCalledWith(null);
+    expect(props.aoFecharConta).not.toHaveBeenCalled();
+  });
+
+  it('fechar a conta de novo imprime outra pré-conta: o botão continua o mesmo', async () => {
+    mockNucleo.fecharConta.mockResolvedValue(FECHADA({ sucesso: true, mensagem: null }));
+    const props = await montar();
+    await screen.findByText('2× X-Burger');
+
+    await fireEvent.press(screen.getByLabelText('Fechar conta'));
+    await fireEvent.press(screen.getByLabelText('Fechar conta'));
+
+    expect(mockNucleo.fecharConta).toHaveBeenCalledTimes(2);
+    expect(props.aoFecharConta).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -194,18 +206,18 @@ describe('cancelar um item', () => {
   it('só liga o botão com motivo E senha, e manda os dois', async () => {
     mockNucleo.cancelarItem.mockResolvedValue(ACEITO());
     const props = await montar();
-    const campoSenha = await abrirCancelamentoDoPrimeiroItem();
+    await abrirCancelamentoDoPrimeiroItem();
 
     expect(confirmar().props.accessibilityState.disabled).toBe(true);
     // Só a senha, sem motivo: o cancelamento sem motivo é recusado pelo Núcleo
     // (409), então o botão nem liga.
-    await fireEvent.changeText(campoSenha, SENHA_DE_TESTE);
+    await escreverNoCampo('Senha do caixa', SENHA_DE_TESTE);
     expect(confirmar().props.accessibilityState.disabled).toBe(true);
-    await fireEvent.changeText(campoSenha, '');
+    await apagarNoCampo('Senha do caixa', SENHA_DE_TESTE.length);
     // Só o motivo, sem senha.
-    await fireEvent.changeText(screen.getByLabelText('Motivo do cancelamento'), 'Cliente desistiu');
+    await escreverNoCampo('Motivo do cancelamento', 'Cliente desistiu');
     expect(confirmar().props.accessibilityState.disabled).toBe(true);
-    await fireEvent.changeText(campoSenha, SENHA_DE_TESTE);
+    await escreverNoCampo('Senha do caixa', SENHA_DE_TESTE);
     expect(confirmar().props.accessibilityState.disabled).toBe(false);
 
     await fireEvent.press(confirmar());
@@ -224,14 +236,15 @@ describe('cancelar um item', () => {
   it('senha errada mostra o aviso, limpa a senha e NÃO derruba o pareamento', async () => {
     mockNucleo.cancelarItem.mockRejectedValue(new FalhaDoNucleo('SENHA', 'Senha inválida.'));
     const props = await montar();
-    const campoSenha = await abrirCancelamentoDoPrimeiroItem();
+    await abrirCancelamentoDoPrimeiroItem();
 
-    await fireEvent.changeText(screen.getByLabelText('Motivo do cancelamento'), 'Erro de lançamento');
-    await fireEvent.changeText(campoSenha, '000000');
+    await escreverNoCampo('Motivo do cancelamento', 'Erro de lançamento');
+    await escreverNoCampo('Senha do caixa', '000000');
     await fireEvent.press(confirmar());
 
     expect(await screen.findByText('Senha inválida.')).toBeTruthy();
-    expect(screen.getByLabelText('Senha do caixa').props.value).toBe('');
+    // A senha é descartada: o botão volta a ficar desligado até digitar de novo.
+    expect(confirmar().props.accessibilityState.disabled).toBe(true);
     expect(props.aoFalhar).not.toHaveBeenCalled();
     expect(props.aoMudar).not.toHaveBeenCalled();
   });
@@ -241,10 +254,10 @@ describe('cancelar um item', () => {
       new FalhaDoNucleo('TOKEN', 'Este aparelho não está pareado com o caixa.'),
     );
     const props = await montar();
-    const campoSenha = await abrirCancelamentoDoPrimeiroItem();
+    await abrirCancelamentoDoPrimeiroItem();
 
-    await fireEvent.changeText(screen.getByLabelText('Motivo do cancelamento'), 'x');
-    await fireEvent.changeText(campoSenha, SENHA_DE_TESTE);
+    await escreverNoCampo('Motivo do cancelamento', 'x');
+    await escreverNoCampo('Senha do caixa', SENHA_DE_TESTE);
     await fireEvent.press(confirmar());
 
     await waitFor(() => expect(props.aoFalhar).toHaveBeenCalled());
@@ -253,10 +266,10 @@ describe('cancelar um item', () => {
   it('cupom que não saiu é âmbar: diz para avisar a cozinha e não oferece tentar de novo', async () => {
     mockNucleo.cancelarItem.mockResolvedValue(ACEITO(false));
     await montar();
-    const campoSenha = await abrirCancelamentoDoPrimeiroItem();
+    await abrirCancelamentoDoPrimeiroItem();
 
-    await fireEvent.changeText(screen.getByLabelText('Motivo do cancelamento'), 'Cliente desistiu');
-    await fireEvent.changeText(campoSenha, SENHA_DE_TESTE);
+    await escreverNoCampo('Motivo do cancelamento', 'Cliente desistiu');
+    await escreverNoCampo('Senha do caixa', SENHA_DE_TESTE);
     await fireEvent.press(confirmar());
 
     expect(await screen.findByText(/Avise a cozinha/)).toBeTruthy();
@@ -271,8 +284,9 @@ describe('cancelar a conta inteira', () => {
     await screen.findByText('2× X-Burger');
 
     await fireEvent.press(screen.getByLabelText('Cancelar a conta inteira'));
-    await fireEvent.changeText(await screen.findByLabelText('Motivo do cancelamento'), 'Mesa foi embora');
-    await fireEvent.changeText(screen.getByLabelText('Senha do caixa'), SENHA_DE_TESTE);
+    await screen.findByLabelText('Motivo do cancelamento');
+    await escreverNoCampo('Motivo do cancelamento', 'Mesa foi embora');
+    await escreverNoCampo('Senha do caixa', SENHA_DE_TESTE);
     await fireEvent.press(screen.getByLabelText('Cancelar conta'));
 
     await waitFor(() =>

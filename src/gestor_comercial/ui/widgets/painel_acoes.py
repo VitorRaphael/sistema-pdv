@@ -1,45 +1,33 @@
-"""O painel "Próxima ação" da tela da mesa (§9.27).
+"""Os botões da conta, no pé da coluna da direita da comanda.
 
-Substitui a fileira de seis pílulas do cabeçalho da tela antiga, onde "Receber
-pagamento" e "Cancelar comanda" moravam lado a lado com o mesmo peso. Aqui a
-ordem é a do fluxo, de cima para baixo:
+Só três, e todos com o mesmo significado de sempre:
 
-1. **Gerar Conta** — o âmbar cheio: imprime a pré-conta e passa a conta para
-   conferência num clique só, sem modal de confirmação;
-2. **Fechar Mesa** — contornado, SEMPRE ligado: o operador pode ir direto ao
-   pagamento sem gerar a conta antes (a `MesaDetalheView` põe a conta em
-   conferência por baixo);
-3. **Reabrir comanda** — só EXISTE com a conta em conferência (decisão do
-   Vitor, perguntada antes de começar: botão próprio, e não escondido num menu
-   "Mais"). Numa mesa aberta ele seria um botão sempre apagado — e pelo mesmo
-   motivo o "Gerar Conta" some quando a conta JÁ está em conferência: os dois
-   trocam de lugar, e o painel tem sempre três botões;
-4. **Cancelar comanda** — isolado na base, depois de um divisor, em texto
+1. **Gerar conta** — imprime a pré-conta e não muda nada na comanda. É um botão
+   só e fica sempre o mesmo: se o cliente quiser a conta três vezes, são três
+   cliques. A tela da mesa não tem mais o estado "mesa fechada" nem a troca para
+   "gerar segunda via";
+2. **Fechar mesa** — abre o recebimento (um modal pequeno, com o valor total e o
+   que falta). Não tranca a mesa: ela só fecha quando o último centavo entra;
+3. **Cancelar comanda** — isolado na base, depois de um divisor, em texto
    vermelho sem fundo: é destrutivo e exige PIN, e não pode estar a um
-   escorregão do "Fechar Mesa".
-
-A "2ª via" da cozinha saiu do painel: era a quarta opção de impressão perto
-do fechamento e confundia com a pré-conta.
+   escorregão do "Fechar mesa".
 
 O painel NÃO conhece service nenhum: emite um sinal por botão, e quem decide o
 que cada clique faz é a `MesaDetalheView`. As regras de quando cada botão liga
-são as mesmas da tela antiga, lidas do `PainelDaComanda`.
+são lidas do `PainelDaComanda`.
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QPushButton, QVBoxLayout, QWidget
 
 from gestor_comercial.services.comanda_service import PainelDaComanda
 from gestor_comercial.ui.widgets.cardapio_cartoes import (
-    GLIFO_CADEADO_ABERTO,
     GLIFO_CIFRAO,
     GLIFO_DOCUMENTO_VISTO,
-    GLIFO_LIXEIRA,
     BotaoComGlifo,
 )
-from gestor_comercial.ui.widgets.painel_pontilhado import PainelPontilhado
 
 _TOKEN_DESLIGADO = "pilula_disabled_texto"
 
@@ -52,82 +40,55 @@ def _botao(texto: str, glifo: str, token: str, nome_objeto: str, dica: str) -> B
     return botao
 
 
-class PainelAcoesWidget(PainelPontilhado):
+class PainelAcoesWidget(QFrame):
     """Os botões da mesa, na ordem do fluxo."""
 
-    fechar_conferencia = Signal()
-    receber_pagamento = Signal()
-    reabrir = Signal()
+    gerar_conta = Signal()
+    fechar_mesa = Signal()
     cancelar_comanda = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("mesaDetCartao")
+        self.setObjectName("mesaDetBloco")
         coluna = QVBoxLayout(self)
-        coluna.setContentsMargins(18, 14, 18, 12)
+        coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(7)
 
-        sobrescrito = QLabel("PRÓXIMA AÇÃO")
-        sobrescrito.setObjectName("mesaDetRotuloSecao")
-        coluna.addWidget(sobrescrito)
-        coluna.addSpacing(2)
-
-        self.botao_fechar = _botao(
-            "Gerar Conta",
+        self.botao_gerar_conta = _botao(
+            "Gerar conta",
             GLIFO_DOCUMENTO_VISTO,
-            "acento_texto",
-            "mesaDetBotaoFechar",
-            "Imprime a pré-conta na impressora do caixa e trava novos itens.",
+            "texto",
+            "mesaDetBotaoNeutro",
+            "Imprime a pré-conta na impressora do caixa. Pode ser impressa de novo quantas vezes precisar.",
         )
-        self.botao_fechar.clicked.connect(self.fechar_conferencia)
-        coluna.addWidget(self.botao_fechar)
+        self.botao_gerar_conta.clicked.connect(self.gerar_conta)
+        coluna.addWidget(self.botao_gerar_conta)
 
-        self.botao_receber = _botao(
-            "Fechar Mesa",
+        self.botao_fechar_mesa = _botao(
+            "Fechar mesa",
             GLIFO_CIFRAO,
             "mesa_detalhe_receber_texto",
             "mesaDetBotaoReceber",
-            "Vai direto para o recebimento da conta.",
+            "Abre o recebimento. A mesa só fecha quando a conta estiver quitada.",
         )
-        self.botao_receber.clicked.connect(self.receber_pagamento)
-        coluna.addWidget(self.botao_receber)
+        self.botao_fechar_mesa.clicked.connect(self.fechar_mesa)
+        coluna.addWidget(self.botao_fechar_mesa)
 
-        self.botao_reabrir = _botao(
-            "Reabrir comanda",
-            GLIFO_CADEADO_ABERTO,
-            "texto",
-            "mesaDetBotaoNeutro",
-            "Volta a aceitar itens. Exige PIN de gerente.",
-        )
-        self.botao_reabrir.clicked.connect(self.reabrir)
-        self.botao_reabrir.setVisible(False)
-        coluna.addWidget(self.botao_reabrir)
-
-        coluna.addSpacing(2)
-        divisor = QFrame()
-        divisor.setObjectName("mesaDetDivisor")
-        divisor.setFixedHeight(1)
-        coluna.addWidget(divisor)
-
-        self.botao_cancelar = _botao(
-            "Cancelar comanda",
-            GLIFO_LIXEIRA,
-            "mesa_detalhe_perigo_texto",
-            "mesaDetBotaoCancelar",
-            "Cancela a comanda inteira. Exige PIN de gerente e motivo.",
-        )
+        self.botao_cancelar = QPushButton("Cancelar comanda")
+        self.botao_cancelar.setObjectName("mesaDetBotaoCancelar")
+        self.botao_cancelar.setToolTip("Cancela a comanda inteira. Exige PIN de gerente e motivo.")
+        self.botao_cancelar.setCursor(Qt.CursorShape.PointingHandCursor)
         self.botao_cancelar.clicked.connect(self.cancelar_comanda)
         coluna.addWidget(self.botao_cancelar)
 
     def mostrar(self, painel: PainelDaComanda) -> None:
-        """Liga e mostra cada botão pelo estado da conta.
+        """Liga cada botão pelo estado da conta.
 
-        As regras são as da tela antiga, uma a uma: fechar só a aberta com item;
-        "Fechar Mesa" sempre ligado — ir ao pagamento não depende da pré-conta;
-        cancelar só a aberta (o service recusa as outras).
+        Gerar conta e Fechar mesa pedem uma conta aberta com algum item (sem item
+        não há o que imprimir nem o que cobrar); cancelar só a aberta — o service
+        recusa as outras.
         """
-        self.botao_fechar.setEnabled(painel.aberta and painel.tem_itens)
-        self.botao_fechar.setVisible(not painel.em_conferencia)
-        self.botao_receber.setEnabled(True)
-        self.botao_reabrir.setVisible(painel.em_conferencia)
+        pode_cobrar = painel.aberta and painel.tem_itens
+        self.botao_gerar_conta.setEnabled(pode_cobrar)
+        self.botao_fechar_mesa.setEnabled(pode_cobrar)
         self.botao_cancelar.setEnabled(painel.aberta)

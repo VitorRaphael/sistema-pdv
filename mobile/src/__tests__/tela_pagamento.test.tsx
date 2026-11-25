@@ -10,7 +10,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 import { ContaParaPagamento } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
-import { PagamentoTela, filtrarValorDigitado } from '../telas/PagamentoTela';
+import { PagamentoTela, valorDosDigitos } from '../telas/PagamentoTela';
 
 jest.mock('expo-crypto', () => {
   let n = 0;
@@ -52,7 +52,7 @@ const CONEXAO = { url: 'http://192.168.0.12:8000', token: 'abc' };
 const CONTA: ContaParaPagamento = {
   versao_contrato: 1,
   comanda_id: 48,
-  status: 'EM_CONFERENCIA',
+  status: 'ABERTA',
   mesa_numero: 48,
   atendente: null,
   itens: [
@@ -96,6 +96,14 @@ async function montar(extra = {}) {
 
 const registrar = () => screen.getByLabelText('Registrar pagamento');
 
+/** O valor que a tela mostra, no teclado próprio. */
+const valorNaTela = () => screen.getByTestId('valor-digitado').props.children as string;
+
+/** Digita no teclado próprio, tecla por tecla ("1000" → R$ 10,00). */
+async function digitar(digitos: string) {
+  for (const d of digitos) await fireEvent.press(screen.getByLabelText(`Tecla ${d}`));
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockNucleo.fotosDoCardapio.mockResolvedValue({ versao_contrato: 1, fotos: {} });
@@ -113,7 +121,7 @@ describe('a conta na tela', () => {
     expect(screen.getByText(/Aipim Frito/)).toBeTruthy();
     // O total e o "por pessoa (1)" mostram o mesmo valor, como veio do Núcleo.
     expect(screen.getAllByText('R$ 44.00')).toHaveLength(2);
-    expect(screen.getByLabelText('Valor recebido').props.value).toBe('44,00');
+    expect(valorNaTela()).toBe('44,00');
   });
 
   it('"dividir" só escolhe qual valor já calculado mostrar', async () => {
@@ -132,7 +140,7 @@ describe('a conta na tela', () => {
     expect(screen.getByText(/pré-conta não saiu/)).toBeTruthy();
   });
 
-  it('"Voltar à mesa" devolve a conta, que continua em conferência', async () => {
+  it('"Voltar à mesa" devolve a conta, que continua aberta', async () => {
     const props = await montar();
 
     await fireEvent.press(screen.getByLabelText('Voltar à mesa'));
@@ -218,11 +226,11 @@ describe('registrar o pagamento', () => {
     await montar();
 
     await fireEvent.press(screen.getByLabelText('Dinheiro'));
-    await fireEvent.changeText(screen.getByLabelText('Valor recebido'), '50');
+    await digitar('5000');
     await fireEvent.press(registrar());
 
     expect(await screen.findByText('R$ 6.00')).toBeTruthy();
-    expect(mockNucleo.registrarPagamento.mock.calls[0][2].valor).toBe('50');
+    expect(mockNucleo.registrarPagamento.mock.calls[0][2].valor).toBe('50,00');
   });
 
   it('recibo que não saiu é âmbar: o dinheiro entrou, avisa o caixa e não oferece tentar de novo', async () => {
@@ -250,13 +258,13 @@ describe('registrar o pagamento', () => {
     await montar();
 
     await fireEvent.press(screen.getByLabelText('Dinheiro'));
-    await fireEvent.changeText(screen.getByLabelText('Valor recebido'), '10,00');
+    await digitar('1000');
     await fireEvent.press(registrar());
 
     expect(await screen.findByText('Recebido R$ 10.00. Falta R$ 34.00.')).toBeTruthy();
     expect(screen.queryByText('Mesa 48 fechada')).toBeNull();
     // O campo já volta com o que falta, e a forma volta a ficar sem escolha.
-    await waitFor(() => expect(screen.getByLabelText('Valor recebido').props.value).toBe('34,00'));
+    await waitFor(() => expect(valorNaTela()).toBe('34,00'));
     expect(registrar().props.accessibilityState.disabled).toBe(true);
   });
 
@@ -363,14 +371,60 @@ describe('consumo de funcionário', () => {
   });
 });
 
-describe('o campo de valor', () => {
+describe('o teclado próprio do valor', () => {
   it.each([
-    ['44,00', '44,00'],
-    ['44.5', '44,5'],
-    ['abc12', '12'],
-    ['1,234', '1,23'],
-    ['1,2,3', '1,23'],
-  ])('"%s" vira "%s"', (digitado, esperado) => {
-    expect(filtrarValorDigitado(digitado)).toBe(esperado);
+    ['1000', '10,00'],
+    ['5', '0,05'],
+    ['44', '0,44'],
+    ['20600', '206,00'],
+    ['0', '0,00'],
+    ['', ''],
+    ['abc12', '0,12'],
+  ])('os dígitos "%s" viram "%s"', (digitos, esperado) => {
+    expect(valorDosDigitos(digitos)).toBe(esperado);
+  });
+
+  it('o primeiro dígito, depois de o valor vir sugerido, começa um valor novo', async () => {
+    await montar();
+    expect(valorNaTela()).toBe('44,00');
+
+    await digitar('7');
+
+    expect(valorNaTela()).toBe('0,07');
+  });
+
+  it('apagar tira o último dígito, inclusive do valor sugerido', async () => {
+    await montar();
+
+    await fireEvent.press(screen.getByLabelText('Apagar'));
+    expect(valorNaTela()).toBe('4,40');
+
+    await digitar('5');
+    expect(valorNaTela()).toBe('44,05');
+  });
+
+  it('o valor digitado fica à vista na tela, e só o teclado e o enviar estão no rodapé', async () => {
+    await montar();
+    await digitar('250');
+
+    expect(valorNaTela()).toBe('2,50');
+    expect(screen.queryByLabelText('Teclado do sistema')).toBeNull();
+    expect(screen.getByLabelText('Apagar')).toBeTruthy();
+    expect(registrar()).toBeTruthy();
+  });
+
+  it('não aceita mais que oito dígitos', async () => {
+    await montar();
+    await digitar('123456789');
+
+    expect(valorNaTela()).toBe('123.456,78'.replace('.', ''));
+  });
+
+  it('o valor zerado não deixa registrar', async () => {
+    await montar();
+    await fireEvent.press(screen.getByLabelText('Pix'));
+    await digitar('0');
+
+    expect(registrar().props.accessibilityState.disabled).toBe(true);
   });
 });

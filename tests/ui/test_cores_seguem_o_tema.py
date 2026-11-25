@@ -81,14 +81,14 @@ def test_a_linha_de_erro_do_qss_global_acompanha_o_tema(qapp, tema):
 
 @pytest.mark.parametrize("tela", ["Mesas", "Caixa", "Detalhe da Mesa"])
 def test_a_linha_de_erro_das_telas_reais_acompanha_o_tema(
-    qapp, tema, comandas, cardapio, caixas_service, impressao, funcionarios, tela
+    qapp, tema, comandas, cardapio, caixas_service, impressao, pagamentos, tela
 ):
     """Nas telas montadas de verdade — é aqui que um `setStyleSheet` reaparecendo
     num `_label_erro` novo seria pego."""
     view = {
         "Mesas": lambda: MesasView(comandas),
         "Caixa": lambda: CaixaView(caixas_service, impressao),
-        "Detalhe da Mesa": lambda: MesaDetalheView(comandas, cardapio, impressao, funcionarios),
+        "Detalhe da Mesa": lambda: MesaDetalheView(comandas, cardapio, impressao, pagamentos),
     }[tela]()
     view.show()
     qapp.processEvents()

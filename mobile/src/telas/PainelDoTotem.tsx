@@ -37,7 +37,7 @@ type Props = {
   conexao: Conexao;
   aberto: boolean;
   aoFechar: () => void;
-  /** A conta do pedido ficou em conferência: siga ao pagamento. Recebe o aviso
+  /** Siga ao pagamento do pedido. Recebe o aviso
    * âmbar quando a pré-conta não saiu, ou `null`. */
   aoPagar: (pedido: ComandaDoTotem, avisoDaPreConta: string | null) => void;
   aoFalhar: (falha: FalhaDoNucleo) => void;

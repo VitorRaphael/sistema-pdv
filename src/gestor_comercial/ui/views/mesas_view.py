@@ -1,23 +1,30 @@
-"""Tela inicial do PDV: grid de mesas + balcão — porte visual de
-`.grid-mesas`/`.mesa-card` do front-end web (`GESTOR COMERCIAL/.../desktop/css/style.css`)
-e da lógica de `carregarMesas`/`abrirComandaDaMesa`/`abrirComandaBalcao` (`.../desktop/js/app.js`).
+"""Tela inicial do PDV: a grade de mesas, no desenho do mockup do Vitor.
 
-Layout "Dark Industrial" (redesign 2026-09): 3 colunas dentro da própria view
-(a sidebar de navegação já é do shell) -- coluna central com cabeçalho, pills
-de filtro por status e o grid de mesas; painel direito com o resumo
-financeiro do salão e a lista de comandas ativas. Tudo calculado a partir dos
-mesmos dados de `ComandaService.listar_mesas`, sem endpoint novo.
+Só o que importa para escolher uma mesa:
+
+* **cabeçalho** (um cartão branco) — "Mesas" e o nome do turno ao centro, os
+  filtros TODAS / LIVRES / OCUPADAS logo abaixo, um divisor e o botão "Totem N"
+  (e "Balcão N", quando há comanda de balcão em andamento), e o "+ Pedido Balcão"
+  no canto direito;
+* **a grade** — cada mesa é um cartão com o número e se está livre ou ocupada.
+  Nada de valor: o dinheiro mora na comanda, não na grade.
+
+O painel da direita ("Em aberto no salão" e "Comandas ativas") saiu. As comandas
+sem mesa — pedidos do totem e comandas de balcão — continuam a um toque, pelos
+botões do cabeçalho, que abrem `ComandasSemMesaDialog`. A mesa deixou de ter o
+estado "fechando": ou está livre, ou está ocupada.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QMouseEvent, QResizeEvent
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
+    QDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -29,7 +36,7 @@ from PySide6.QtWidgets import (
 
 from gestor_comercial.core.resilience import nao_deixa_escapar
 from gestor_comercial.domain.comanda import Comanda
-from gestor_comercial.domain.enums import StatusComanda, StatusMesa
+from gestor_comercial.domain.enums import StatusMesa
 from gestor_comercial.domain.mesa import Mesa
 from gestor_comercial.services.comanda_service import ComandaService
 from gestor_comercial.services.exceptions import (
@@ -38,68 +45,59 @@ from gestor_comercial.services.exceptions import (
     RegraDeNegocioError,
 )
 from gestor_comercial.ui.formatacao import formatar_reais
-from gestor_comercial.ui.theme.controller import ThemeController
-from gestor_comercial.ui.widgets.flow_layout import GradeFluida
-from gestor_comercial.ui.widgets.layout_utils import limpar_layout
+from gestor_comercial.ui.widgets.cartao_clicavel import CartaoClicavel
+from gestor_comercial.ui.widgets.comandas_sem_mesa_dialog import ComandasSemMesaDialog, LinhaSemMesa
 from gestor_comercial.ui.widgets.estilo import aplicar_propriedade
+from gestor_comercial.ui.widgets.layout_utils import limpar_layout
+from gestor_comercial.ui.widgets.molde_com_sombra import MoldeComSombra
+from gestor_comercial.ui.widgets.modais import executar_modal
 
 _ESPACAMENTO = 14
-# O respiro entre os cartões e as bordas da área de rolagem. São os 9px que o
-# `QGridLayout` de antes herdava do estilo sem ninguém pedir: sem eles o
-# cartão da última coluna encosta na barra de rolagem vertical.
-_MARGEM_GRADE = 9
+COLUNAS_DA_GRADE = 10
 
-_FILTROS = ("todas", "livres", "ocupadas", "fechando")
-_ROTULOS_FILTRO = {"todas": "TODAS", "livres": "LIVRES", "ocupadas": "OCUPADAS", "fechando": "FECHANDO"}
-_ROTULOS_TAG = {"livre": "LIVRE", "ocupada": "OCUPADA", "fechando": "FECHANDO"}
+_FILTROS = ("todas", "livres", "ocupadas")
+_ROTULOS_FILTRO = {"todas": "TODAS", "livres": "LIVRES", "ocupadas": "OCUPADAS"}
+_ROTULOS_TAG = {"livre": "LIVRE", "ocupada": "OCUPADA"}
 
 
 @dataclass
 class _ResumoMesa:
-    """Snapshot de uma mesa pronto pra UI: status (`livre`/`ocupada`/`fechando`,
-    onde "fechando" é uma comanda ocupada já em `EM_CONFERENCIA`, pré-conta
-    emitida) + valor da comanda aberta + quem atende."""
+    """Snapshot de uma mesa pronto pra UI: status (`livre`/`ocupada`).
+
+    Sem valor e sem nome: a grade só diz quem está livre e quem está ocupada."""
 
     mesa: Mesa
     status: str
-    valor: Decimal
-    atendente: str | None
 
 
-class _CartaoMesa(QFrame):
-    """Card clicável de uma mesa. É `QFrame` (não `QPushButton` como antes) porque
-    uma mesa ocupada tem 4 linhas com tamanhos/pesos/cores diferentes (número
-    grande, tag de status colorida, valor, nome do atendente) — um único texto
-    de `QPushButton` não estiliza isso via QSS."""
+class _CartaoMesa(CartaoClicavel):
+    """Card clicável de uma mesa. É um `QFrame` (não `QPushButton`, como antes)
+    porque uma mesa ocupada tem linhas com tamanhos/pesos/cores diferentes
+    (número grande, tag de status colorida): um único texto de `QPushButton`
+    não estiliza isso via QSS."""
 
-    clicado = Signal()
-
-    LARGURA_MINIMA_PX = 96
-    # A altura é a do card MAIS CHEIO — mesa ocupada mostra quatro linhas
-    # (número, tag, valor e atendente) contra as duas da mesa livre. Enquanto o
-    # piso era 96px o card ocupado media 110 de `sizeHint` e era desenhado com
-    # 96: a política `Fixed` faz o cartão valer o piso, e as duas últimas
-    # linhas eram cortadas ao meio pela borda. Ou seja, justamente na mesa que
-    # tem dinheiro em aberto, **o valor em aberto não aparecia inteiro** — o
-    # mesmo tipo de defeito do §9.1, e igualmente anterior à cor nova.
+    LARGURA_MINIMA_PX = 64
+    # A altura é a do card MAIS CHEIO — mesa ocupada mostra três linhas
+    # (número, tag e atendente) contra as duas da mesa livre. Com a política
+    # `Fixed` o cartão vale o piso, e se o piso for menor que o `sizeHint` a
+    # última linha é cortada ao meio pela borda (o defeito do §9.1).
     #
     # O número é medido, não chutado, e `test_mesas_ocupadas_em_vermelho.py`
     # cobra o invariável (nenhum card menor que o próprio `sizeHint`): se uma
     # fonte ou um tamanho do QSS mudar, quem avisa é a suíte, e não o balcão.
-    ALTURA_PX = 112
+    ALTURA_PX = 72
 
     def __init__(self, resumo: _ResumoMesa, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+        super().__init__(raio=12, parent=parent)
         self.setProperty("variante", "mesa")
         self.setProperty("ocupada", "true" if resumo.status != "livre" else "false")
-        self.setProperty("fechando", "true" if resumo.status == "fechando" else "false")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumSize(self.LARGURA_MINIMA_PX, self.ALTURA_PX)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 14, 10, 12)
-        layout.setSpacing(3)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(2)
+        layout.addStretch()
 
         numero = QLabel(str(resumo.mesa.numero))
         numero.setObjectName("mesaCartaoNumero")
@@ -111,77 +109,13 @@ class _CartaoMesa(QFrame):
         tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(tag)
 
-        if resumo.status == "livre":
-            layout.addStretch()
-        else:
-            valor = QLabel(formatar_reais(resumo.valor))
-            valor.setObjectName("mesaCartaoValor")
-            valor.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(valor)
-
-            if resumo.atendente:
-                nome = QLabel(resumo.atendente)
-                nome.setObjectName("mesaCartaoNome")
-                nome.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                layout.addWidget(nome)
-
-    @nao_deixa_escapar()
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (override Qt)
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicado.emit()
-        super().mousePressEvent(event)
-
-
-class _LinhaClicavel(QWidget):
-    """Linha da lista "COMANDAS ATIVAS" que abre a comanda com um clique."""
-
-    clicado = Signal()
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    @nao_deixa_escapar()
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (override Qt)
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicado.emit()
-        super().mousePressEvent(event)
-
-
-class _BarraProgresso(QWidget):
-    """Barra de ocupação fina: trilho + preenchimento proporcional, ambos
-    `QFrame` coloridos via QSS -- mais simples que estilizar um `QProgressBar`
-    nativo pra ficar fino e com cantos arredondados como no design."""
-
-    _ALTURA = 6
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setFixedHeight(self._ALTURA)
-        self._trilho = QFrame(self)
-        self._trilho.setObjectName("painelBarraTrilho")
-        self._preenchida = QFrame(self)
-        self._preenchida.setObjectName("painelBarraPreenchida")
-        self._percentual = 0.0
-
-    def definir_percentual(self, percentual: float) -> None:
-        self._percentual = max(0.0, min(100.0, percentual))
-        self._reposicionar()
-
-    @nao_deixa_escapar()
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (override Qt)
-        super().resizeEvent(event)
-        self._reposicionar()
-
-    def _reposicionar(self) -> None:
-        self._trilho.setGeometry(0, 0, self.width(), self._ALTURA)
-        largura = round(self.width() * self._percentual / 100)
-        self._preenchida.setGeometry(0, 0, largura, self._ALTURA)
+        layout.addStretch()
 
 
 class MesasView(QWidget):
-    """Coluna central (cabeçalho + filtros + grid de mesas) e painel direito
-    (resumo do salão + comandas ativas). Emite `comanda_aberta` ao abrir uma."""
+    """O cabeçalho (título, filtros, Totem/Balcão, Pedido Balcão) e a grade de mesas.
+
+    Emite `comanda_aberta` ao abrir uma comanda."""
 
     comanda_aberta = Signal(object)
 
@@ -190,9 +124,7 @@ class MesasView(QWidget):
         self._comanda_service = comanda_service
         self._resumos: list[_ResumoMesa] = []
         self._filtro_atual = "todas"
-        # Botão "Totem": mostra no painel da direita só os pedidos do totem
-        # aguardando pagamento (o mesmo atalho que o app do atendente tem).
-        self._so_totem = False
+        self._identidade = ""
 
         self._montar_layout()
         self.carregar_mesas()
@@ -202,45 +134,48 @@ class MesasView(QWidget):
     # ------------------------------------------------------------------
 
     def _montar_layout(self) -> None:
-        layout_raiz = QHBoxLayout(self)
-        layout_raiz.setContentsMargins(0, 0, 0, 0)
-        layout_raiz.setSpacing(20)
-        layout_raiz.addLayout(self._montar_coluna_central(), 1)
-        layout_raiz.addWidget(self._montar_painel_direito())
-
-    def _montar_coluna_central(self) -> QVBoxLayout:
-        coluna = QVBoxLayout()
-        coluna.setSpacing(16)
-        coluna.addLayout(self._montar_cabecalho())
-        coluna.addLayout(self._montar_filtros())
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(-8)  # as folgas das sombras já separam os cartões
+        coluna.addWidget(MoldeComSombra(self._montar_cabecalho()))
 
         self._label_erro = QLabel("")
         self._label_erro.setObjectName("labelErro")
+        self._label_erro.setVisible(False)
         coluna.addWidget(self._label_erro)
 
-        coluna.addWidget(self._montar_container_grade(), 1)
-        return coluna
+        coluna.addWidget(MoldeComSombra(self._montar_container_grade()), 1)
 
-    def _montar_cabecalho(self) -> QHBoxLayout:
-        linha = QHBoxLayout()
+    def _mostrar_erro(self, texto: str) -> None:
+        # Escondido quando vazio: um rótulo vazio ainda ganha o espaçamento
+        # do layout e abria um vão entre o cabeçalho e a grade.
+        self._label_erro.setText(texto)
+        self._label_erro.setVisible(bool(texto))
+
+    def _montar_cabecalho(self) -> QWidget:
+        cartao = QFrame()
+        cartao.setObjectName("mesasCabecalho")
+        coluna = QVBoxLayout(cartao)
+        coluna.setContentsMargins(28, 30, 28, 30)
+        coluna.setSpacing(16)
+
+        # Três colunas: as duas laterais esticam igual, e o título fica no meio
+        # da faixa, com o botão "+ Pedido Balcão" no canto direito.
+        topo = QGridLayout()
+        topo.setContentsMargins(0, 0, 0, 0)
+        topo.setColumnStretch(0, 1)
+        topo.setColumnStretch(2, 1)
         bloco = QVBoxLayout()
         bloco.setSpacing(2)
         titulo = QLabel("Mesas")
         titulo.setObjectName("mesasTitulo")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bloco.addWidget(titulo)
         self._label_legenda = QLabel("")
         self._label_legenda.setObjectName("mesasSubtitulo")
+        self._label_legenda.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bloco.addWidget(self._label_legenda)
-        linha.addLayout(bloco)
-        linha.addStretch()
-
-        self._botao_totem = QPushButton("Totem  0")
-        self._botao_totem.setObjectName("btn-totem-aguardando")
-        self._botao_totem.setProperty("variante", "filtro-pill")
-        self._botao_totem.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._botao_totem.setToolTip("Pedidos do totem aguardando pagamento")
-        self._botao_totem.clicked.connect(self._alternar_totem)
-        linha.addWidget(self._botao_totem)
+        topo.addLayout(bloco, 0, 1)
 
         # Único ponto de entrada da venda sem mesa (ver
         # `ComandaService.abrir_balcao`, que reaproveita a comanda de balcão
@@ -250,12 +185,16 @@ class MesasView(QWidget):
         self._botao_pedido_balcao.setProperty("variante", "primario")
         self._botao_pedido_balcao.setCursor(Qt.CursorShape.PointingHandCursor)
         self._botao_pedido_balcao.clicked.connect(self._abrir_balcao)
-        linha.addWidget(self._botao_pedido_balcao)
-        return linha
+        topo.addWidget(self._botao_pedido_balcao, 0, 2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        coluna.addLayout(topo)
+
+        coluna.addLayout(self._montar_filtros())
+        return cartao
 
     def _montar_filtros(self) -> QHBoxLayout:
         linha = QHBoxLayout()
         linha.setSpacing(8)
+        linha.addStretch()
         self._botoes_filtro: dict[str, QPushButton] = {}
         for chave in _FILTROS:
             botao = QPushButton(_ROTULOS_FILTRO[chave])
@@ -264,6 +203,32 @@ class MesasView(QWidget):
             botao.clicked.connect(lambda _checked=False, f=chave: self._selecionar_filtro(f))
             linha.addWidget(botao)
             self._botoes_filtro[chave] = botao
+
+        divisor = QFrame()
+        divisor.setObjectName("mesasDivisorFiltros")
+        divisor.setFixedSize(1, 22)
+        linha.addSpacing(6)
+        linha.addWidget(divisor)
+        linha.addSpacing(6)
+
+        self._botao_totem = QPushButton("Totem  0")
+        self._botao_totem.setObjectName("btn-totem-aguardando")
+        self._botao_totem.setProperty("variante", "filtro-pill")
+        self._botao_totem.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._botao_totem.setToolTip("Pedidos do totem aguardando pagamento")
+        self._botao_totem.clicked.connect(self._abrir_totem)
+        linha.addWidget(self._botao_totem)
+
+        # Só aparece quando há comanda de balcão em andamento: sem ela o botão
+        # seria uma lista vazia ocupando lugar no cabeçalho.
+        self._botao_balcao = QPushButton("Balcão  0")
+        self._botao_balcao.setObjectName("btn-balcao-em-andamento")
+        self._botao_balcao.setProperty("variante", "filtro-pill")
+        self._botao_balcao.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._botao_balcao.setToolTip("Comandas de balcão em andamento")
+        self._botao_balcao.clicked.connect(self._abrir_balcoes)
+        self._botao_balcao.setVisible(False)
+        linha.addWidget(self._botao_balcao)
         linha.addStretch()
         return linha
 
@@ -271,168 +236,50 @@ class MesasView(QWidget):
         container = QFrame()
         container.setObjectName("mesasContainer")
         layout_container = QVBoxLayout(container)
-        layout_container.setContentsMargins(20, 20, 20, 20)
+        layout_container.setContentsMargins(22, 22, 22, 22)
 
-        # O número de colunas sai da largura (§9.24). Com 8 colunas fixas a
-        # grade pedia 884px e a 1366px a área só tem 710: a última coluna e
-        # meia ficava atrás de uma barra de rolagem horizontal.
+        # Seis fileiras de dez (as sessenta mesas do salão): dez colunas FIXAS,
+        # e as fileiras dividem a altura entre si, então os cartões preenchem
+        # o quadro. Passando de sessenta mesas, o quadro rola na vertical.
         conteudo_scroll = QWidget()
         conteudo_scroll.setObjectName("mesasGradeConteudo")
-        self._grade = GradeFluida(conteudo_scroll, margin=_MARGEM_GRADE, spacing=_ESPACAMENTO)
+        self._grade = QGridLayout(conteudo_scroll)
+        self._grade.setContentsMargins(0, 0, 0, 0)
+        self._grade.setSpacing(_ESPACAMENTO)
 
         scroll = QScrollArea()
         scroll.setObjectName("mesasGradeScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        # A grade nunca fica mais larga que a área (o mínimo dela é um cartão
-        # só), então a barra horizontal não teria o que rolar. Ela fica
-        # desligada, e se um dia um cartão passar da borda, quem avisa é
-        # `test_grade_de_mesas_fluida.py`, e não o operador rolando para o lado.
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(conteudo_scroll)
         layout_container.addWidget(scroll)
         return container
 
-    def _montar_painel_direito(self) -> QWidget:
-        painel = QWidget()
-        painel.setFixedWidth(320)
-        layout = QVBoxLayout(painel)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
-        layout.addWidget(self._montar_card_resumo())
-        layout.addWidget(self._montar_card_comandas(), 1)
-        return painel
-
-    def _montar_card_resumo(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("painelResumoSalao")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(8)
-
-        titulo = QLabel("EM ABERTO NO SALÃO")
-        titulo.setObjectName("painelTituloSecao")
-        layout.addWidget(titulo)
-
-        self._label_total_aberto = QLabel("R$ 0,00")
-        self._label_total_aberto.setObjectName("painelValorGrande")
-        layout.addWidget(self._label_total_aberto)
-        layout.addSpacing(8)
-
-        linha_ocupacao = QHBoxLayout()
-        rotulo_ocupacao = QLabel("OCUPAÇÃO")
-        rotulo_ocupacao.setObjectName("painelRotuloMini")
-        linha_ocupacao.addWidget(rotulo_ocupacao)
-        linha_ocupacao.addStretch()
-        self._label_percentual = QLabel("0%")
-        self._label_percentual.setObjectName("painelRotuloMini")
-        linha_ocupacao.addWidget(self._label_percentual)
-        layout.addLayout(linha_ocupacao)
-
-        self._barra_ocupacao = _BarraProgresso()
-        layout.addWidget(self._barra_ocupacao)
-        layout.addSpacing(12)
-
-        linha_mini = QHBoxLayout()
-        linha_mini.setSpacing(8)
-        self._mini_stats: dict[str, QLabel] = {}
-        for chave, rotulo, dot_object in (
-            ("livre", "LIVRE", "painelMiniStatDotLivre"),
-            ("ocupada", "OCUPADA", "painelMiniStatDotOcupada"),
-            ("fechando", "FECHANDO", "painelMiniStatDotFechando"),
-        ):
-            frame, valor_label = self._montar_mini_stat(rotulo, dot_object)
-            linha_mini.addWidget(frame)
-            self._mini_stats[chave] = valor_label
-        layout.addLayout(linha_mini)
-        return card
-
-    def _montar_mini_stat(self, rotulo: str, dot_object: str) -> tuple[QWidget, QLabel]:
-        frame = QFrame()
-        frame.setObjectName("painelMiniStat")
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(4)
-
-        linha_rotulo = QHBoxLayout()
-        linha_rotulo.setSpacing(4)
-        ponto = QLabel("●")
-        ponto.setObjectName(dot_object)
-        linha_rotulo.addWidget(ponto)
-        texto = QLabel(rotulo)
-        texto.setObjectName("painelMiniStatRotulo")
-        linha_rotulo.addWidget(texto)
-        linha_rotulo.addStretch()
-        layout.addLayout(linha_rotulo)
-
-        valor = QLabel("0")
-        valor.setObjectName("painelMiniStatValor")
-        layout.addWidget(valor)
-        return frame, valor
-
-    def _montar_card_comandas(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("painelComandasAtivas")
-        layout_externo = QVBoxLayout(card)
-        layout_externo.setContentsMargins(20, 20, 20, 20)
-        layout_externo.setSpacing(10)
-
-        self._titulo_comandas = QLabel("COMANDAS ATIVAS")
-        self._titulo_comandas.setObjectName("painelTituloSecao")
-        layout_externo.addWidget(self._titulo_comandas)
-
-        self._layout_lista_comandas = QVBoxLayout()
-        self._layout_lista_comandas.setSpacing(12)
-        self._layout_lista_comandas.addStretch()
-
-        conteudo = QWidget()
-        conteudo.setObjectName("comandasAtivasConteudo")
-        conteudo.setLayout(self._layout_lista_comandas)
-
-        scroll = QScrollArea()
-        scroll.setObjectName("comandasAtivasScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(conteudo)
-        layout_externo.addWidget(scroll, 1)
-        return card
-
     # ------------------------------------------------------------------
     # Dados
     # ------------------------------------------------------------------
 
+    def definir_identidade(self, rotulo: str) -> None:
+        """O nome do turno ("Caixa Turno - Manhã"), que vai embaixo de "Mesas"."""
+        self._identidade = rotulo
+        self._atualizar_legenda()
+
     def carregar_mesas(self) -> None:
-        # As comandas em uso vêm de uma consulta só, para a grade inteira
-        # (§3.6). Procurar a comanda aberta dentro de `mesa.comandas`, mesa a
-        # mesa, arrastava todo o histórico de cada mesa para a memória — numa
-        # tela que recarrega a cada ida e volta da navegação.
-        em_uso = self._comanda_service.comandas_em_uso_por_mesa()
-        self._resumos = [
-            self._montar_resumo(mesa, em_uso.get(mesa.id))
-            for mesa in self._comanda_service.listar_mesas()
-        ]
+        self._resumos = [self._montar_resumo(mesa) for mesa in self._comanda_service.listar_mesas()]
         self._atualizar_legenda()
         self._atualizar_filtros()
-        self._atualizar_painel_direito()
+        self._atualizar_botoes_sem_mesa()
         self._reorganizar_grade()
 
-    def _montar_resumo(self, mesa: Mesa, comanda_aberta: Comanda | None) -> _ResumoMesa:
-        if mesa.status is not StatusMesa.OCUPADA:
-            return _ResumoMesa(mesa=mesa, status="livre", valor=Decimal("0"), atendente=None)
-
-        if comanda_aberta is None:
-            # Mesa marcada ocupada sem comanda em aberto não deveria acontecer
-            # em operação normal, mas não é motivo pra grade quebrar.
-            return _ResumoMesa(mesa=mesa, status="ocupada", valor=Decimal("0"), atendente=None)
-
-        status = "fechando" if comanda_aberta.status is StatusComanda.EM_CONFERENCIA else "ocupada"
-        valor = self._comanda_service.calcular_total_a_pagar(comanda_aberta.id)
-        atendente = comanda_aberta.atendente.nome if comanda_aberta.atendente else comanda_aberta.usuario.nome
-
-        return _ResumoMesa(mesa=mesa, status=status, valor=valor, atendente=atendente)
+    @staticmethod
+    def _montar_resumo(mesa: Mesa) -> _ResumoMesa:
+        return _ResumoMesa(mesa=mesa, status="ocupada" if mesa.status is StatusMesa.OCUPADA else "livre")
 
     def _atualizar_legenda(self) -> None:
+        if self._identidade:
+            self._label_legenda.setText(self._identidade)
+            return
         ocupadas = sum(1 for r in self._resumos if r.status != "livre")
         self._label_legenda.setText(f"{len(self._resumos)} mesas · {ocupadas} em atendimento")
 
@@ -441,130 +288,24 @@ class MesasView(QWidget):
             "todas": len(self._resumos),
             "livres": sum(1 for r in self._resumos if r.status == "livre"),
             "ocupadas": sum(1 for r in self._resumos if r.status == "ocupada"),
-            "fechando": sum(1 for r in self._resumos if r.status == "fechando"),
         }
         for chave, botao in self._botoes_filtro.items():
             botao.setText(f"{_ROTULOS_FILTRO[chave]}  {contagens[chave]}")
             aplicar_propriedade(botao, "ativo", "true" if chave == self._filtro_atual else "false")
 
-    def _atualizar_painel_direito(self) -> None:
-        livres = sum(1 for r in self._resumos if r.status == "livre")
-        ocupadas = sum(1 for r in self._resumos if r.status == "ocupada")
-        fechando = sum(1 for r in self._resumos if r.status == "fechando")
-        total_aberto = sum((r.valor for r in self._resumos if r.status != "livre"), Decimal("0"))
-
-        self._label_total_aberto.setText(formatar_reais(total_aberto))
-        self._mini_stats["livre"].setText(str(livres))
-        self._mini_stats["ocupada"].setText(str(ocupadas))
-        self._mini_stats["fechando"].setText(str(fechando))
-
-        total_mesas = len(self._resumos) or 1
-        percentual = (ocupadas + fechando) / total_mesas * 100
-        self._label_percentual.setText(f"{round(percentual)}%")
-        self._barra_ocupacao.definir_percentual(percentual)
-
-        self._atualizar_lista_comandas_ativas()
-
-    def _atualizar_lista_comandas_ativas(self) -> None:
-        layout = self._layout_lista_comandas
-        limpar_layout(layout, manter_ao_final=1)  # o último item é o stretch fixo
-
-        balcao = self._comanda_service.listar_comandas_balcao_ativas()
-        do_totem = [c for c in balcao if c.origem == "TOTEM"]
-        self._botao_totem.setText(f"Totem  {len(do_totem)}")
-        aplicar_propriedade(self._botao_totem, "ativo", "true" if self._so_totem else "false")
-        self._titulo_comandas.setText(
-            "TOTEM · AGUARDANDO PAGAMENTO" if self._so_totem else "COMANDAS ATIVAS"
+    def _comandas_sem_mesa(self) -> tuple[list[Comanda], list[Comanda]]:
+        """(pedidos do totem, comandas de balcão) em andamento, com itens."""
+        todas = self._comanda_service.listar_comandas_balcao_ativas()
+        return (
+            [c for c in todas if c.origem == "TOTEM"],
+            [c for c in todas if c.origem != "TOTEM"],
         )
 
-        if self._so_totem:
-            for comanda in do_totem:
-                layout.insertWidget(layout.count() - 1, self._montar_linha_comanda_balcao(comanda))
-            return
-
-        ativas = [r for r in self._resumos if r.status != "livre"]
-        for resumo in ativas:
-            layout.insertWidget(layout.count() - 1, self._montar_linha_comanda(resumo))
-
-        for comanda in balcao:
-            layout.insertWidget(layout.count() - 1, self._montar_linha_comanda_balcao(comanda))
-
-    def _alternar_totem(self) -> None:
-        self._so_totem = not self._so_totem
-        self._atualizar_lista_comandas_ativas()
-
-    def _montar_linha_comanda_balcao(self, comanda: Comanda) -> QWidget:
-        linha = QWidget()
-        linha.setObjectName("comandaAtivaLinha")
-        layout = QVBoxLayout(linha)
-        layout.setContentsMargins(0, 0, 0, 4)
-        layout.setSpacing(6)
-
-        topo = QHBoxLayout()
-        topo.setContentsMargins(0, 0, 0, 0)
-        topo.setSpacing(8)
-
-        em_conferencia = comanda.status is StatusComanda.EM_CONFERENCIA
-        ponto = QLabel("●")
-        ponto.setObjectName("comandaListaPontoFechando" if em_conferencia else "comandaListaPontoOcupada")
-        topo.addWidget(ponto, 0, Qt.AlignmentFlag.AlignTop)
-
-        if comanda.origem == "TOTEM":
-            numero = comanda.numero_totem or f"T-{comanda.id:03d}"
-            rotulo = f"TOTEM {numero} · aguardando pagamento"
-        else:
-            rotulo = f"Balcão #{comanda.id}"
-        titulo = QLabel(rotulo)
-        titulo.setObjectName("comandaListaMesa")
-        titulo.setWordWrap(True)
-        topo.addWidget(titulo, 1)
-        layout.addLayout(topo)
-
-        rodape = QHBoxLayout()
-        rodape.setContentsMargins(18, 0, 0, 0)
-        rodape.setSpacing(8)
-
-        valor = QLabel(formatar_reais(self._comanda_service.calcular_total(comanda.id)))
-        valor.setObjectName("comandaListaValor")
-        rodape.addWidget(valor)
-        rodape.addStretch()
-
-        botao = QPushButton("Abrir")
-        botao.setObjectName(f"comandaBalcao-{comanda.id}")
-        botao.setProperty("variante", "secundario")
-        botao.setCursor(Qt.CursorShape.PointingHandCursor)
-        botao.clicked.connect(lambda _=False, c=comanda: self.comanda_aberta.emit(c))
-        rodape.addWidget(botao)
-        layout.addLayout(rodape)
-        return linha
-
-    def _montar_linha_comanda(self, resumo: _ResumoMesa) -> QWidget:
-        linha = _LinhaClicavel()
-        linha.setObjectName("comandaAtivaLinha")
-        linha.clicado.connect(lambda m=resumo.mesa: self._abrir_mesa(m))
-        layout = QHBoxLayout(linha)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-
-        ponto = QLabel("●")
-        ponto.setObjectName("comandaListaPontoFechando" if resumo.status == "fechando" else "comandaListaPontoOcupada")
-        layout.addWidget(ponto)
-
-        mesa_label = QLabel(f"Mesa {resumo.mesa.numero}")
-        mesa_label.setObjectName("comandaListaMesa")
-        layout.addWidget(mesa_label)
-
-        if resumo.atendente:
-            nome = QLabel(resumo.atendente)
-            nome.setObjectName("comandaListaAtendente")
-            layout.addWidget(nome)
-
-        layout.addStretch()
-
-        valor = QLabel(formatar_reais(resumo.valor))
-        valor.setObjectName("comandaListaValor")
-        layout.addWidget(valor)
-        return linha
+    def _atualizar_botoes_sem_mesa(self) -> None:
+        do_totem, do_balcao = self._comandas_sem_mesa()
+        self._botao_totem.setText(f"Totem  {len(do_totem)}")
+        self._botao_balcao.setText(f"Balcão  {len(do_balcao)}")
+        self._botao_balcao.setVisible(bool(do_balcao))
 
     # ------------------------------------------------------------------
     # Filtro + grade
@@ -580,38 +321,70 @@ class MesasView(QWidget):
             return [r for r in self._resumos if r.status == "livre"]
         if self._filtro_atual == "ocupadas":
             return [r for r in self._resumos if r.status == "ocupada"]
-        if self._filtro_atual == "fechando":
-            return [r for r in self._resumos if r.status == "fechando"]
         return self._resumos
 
     def _reorganizar_grade(self) -> None:
-        # Linha e coluna quem decide é a `GradeFluida`, pela largura do momento.
-        cartoes = []
-        for resumo in self._resumos_filtrados():
+        limpar_layout(self._grade)
+        for linha in range(self._grade.rowCount()):
+            self._grade.setRowStretch(linha, 0)
+        for indice, resumo in enumerate(self._resumos_filtrados()):
             cartao = _CartaoMesa(resumo)
             cartao.clicado.connect(lambda m=resumo.mesa: self._abrir_mesa(m))
-            cartoes.append(cartao)
-        self._grade.repovoar(cartoes)
+            linha, coluna = divmod(indice, COLUNAS_DA_GRADE)
+            self._grade.addWidget(cartao, linha, coluna)
+        for coluna in range(COLUNAS_DA_GRADE):
+            self._grade.setColumnStretch(coluna, 1)
+        for linha in range(-(-len(self._resumos_filtrados()) // COLUNAS_DA_GRADE)):
+            self._grade.setRowStretch(linha, 1)
 
     # ------------------------------------------------------------------
     # Ações
     # ------------------------------------------------------------------
 
     def _abrir_mesa(self, mesa: Mesa) -> None:
-        self._label_erro.setText("")
+        self._mostrar_erro("")
         try:
             comanda = self._comanda_service.abrir_por_mesa(mesa.id)
         except (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError) as erro:
-            self._label_erro.setText(str(erro))
+            self._mostrar_erro(str(erro))
             return
         self.carregar_mesas()
         self.comanda_aberta.emit(comanda)
 
     def _abrir_balcao(self) -> None:
-        self._label_erro.setText("")
+        self._mostrar_erro("")
         try:
             comanda = self._comanda_service.abrir_balcao()
         except (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError) as erro:
-            self._label_erro.setText(str(erro))
+            self._mostrar_erro(str(erro))
             return
         self.comanda_aberta.emit(comanda)
+
+    def _abrir_totem(self) -> None:
+        do_totem, _ = self._comandas_sem_mesa()
+        linhas = [
+            LinhaSemMesa(
+                comanda=c,
+                rotulo=f"TOTEM {c.numero_totem or f'T-{c.id:03d}'} · aguardando pagamento",
+                total=formatar_reais(self._comanda_service.calcular_total(c.id)),
+            )
+            for c in do_totem
+        ]
+        self._listar_sem_mesa("Pedidos do totem", linhas)
+
+    def _abrir_balcoes(self) -> None:
+        _, do_balcao = self._comandas_sem_mesa()
+        linhas = [
+            LinhaSemMesa(
+                comanda=c,
+                rotulo=f"Balcão #{c.id}",
+                total=formatar_reais(self._comanda_service.calcular_total(c.id)),
+            )
+            for c in do_balcao
+        ]
+        self._listar_sem_mesa("Comandas do balcão", linhas)
+
+    def _listar_sem_mesa(self, titulo: str, linhas: list[LinhaSemMesa]) -> None:
+        modal = ComandasSemMesaDialog(titulo, linhas, self)
+        if executar_modal(modal) == QDialog.DialogCode.Accepted and modal.escolhida is not None:
+            self.comanda_aberta.emit(modal.escolhida)

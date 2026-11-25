@@ -217,12 +217,7 @@ class PagamentoService:
                 return self._resumo_da_chave_existente(existente, comanda_id)
 
         comanda = self.comandas.buscar(comanda_id)
-        if comanda.status is StatusComanda.ABERTA:
-            raise RegraDeNegocioError(
-                f"A comanda {comanda_id} ainda está aberta. "
-                "Feche para conferência (emita a pré-conta) antes de receber o pagamento."
-            )
-        if comanda.status is not StatusComanda.EM_CONFERENCIA:
+        if comanda.status is not StatusComanda.ABERTA:
             situacao = (
                 "já foi fechada" if comanda.status is StatusComanda.FECHADA else "foi cancelada"
             )

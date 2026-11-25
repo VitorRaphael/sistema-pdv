@@ -17,19 +17,18 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
-    QScrollArea,
-    QTableWidget,
+        QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from gestor_comercial.domain.caixa import Caixa
-from gestor_comercial.domain.enums import FormaPagamento, TipoMovimento
+from gestor_comercial.domain.enums import TipoMovimento
 from gestor_comercial.domain.movimento_caixa import MovimentoCaixa
 from gestor_comercial.services.caixa_service import (
     CaixaService,
@@ -48,7 +47,7 @@ from gestor_comercial.ui.theme.controller import ThemeController
 from gestor_comercial.ui.widgets.abertura_caixa_dialog import AberturaCaixaDialog
 from gestor_comercial.ui.widgets.aviso_impressao import AvisoDeImpressao, executar_impressao
 from gestor_comercial.ui.widgets.fechamento_caixa_dialog import FechamentoCaixaDialog
-from gestor_comercial.ui.widgets.layout_utils import limpar_layout
+from gestor_comercial.ui.widgets.molde_com_sombra import FOLGA_PX, MoldeComSombra
 from gestor_comercial.ui.widgets.modais import executar_modal
 from gestor_comercial.ui.widgets.movimentacao_caixa_dialog import (
     OPERACOES,
@@ -76,26 +75,8 @@ _ZERO = Decimal("0")
 # paralelos aqui dentro, e "Reforço" precisava estar certo nos três ao mesmo
 # tempo — mesmo remédio que o §9.5 aplicou em `CARGOS`.
 
-# Largura da coluna de resumo (saldo, recebimentos e ajustes). Vive aqui porque
-# são dois donos: o cartão de saldo, que dita a largura dos três, e a rolagem
-# que os envolve — sem os mesmos limites nos dois, a coluna muda de tamanho.
-_LARGURA_MIN_RESUMO = 340
-_LARGURA_MAX_RESUMO = 400
-
-# Formas de recebimento mostradas no card "Recebimentos", nesta ordem.
-_FORMAS_RECEBIMENTO = [
-    (FormaPagamento.DINHEIRO, "Dinheiro"),
-    (FormaPagamento.DEBITO, "Débito"),
-    (FormaPagamento.CREDITO, "Crédito"),
-    (FormaPagamento.PIX, "Pix"),
-]
-
-# Fechamento cego: com o turno aberto, nenhum total que permita deduzir o
-# esperado da gaveta aparece na tela — nem o valor, nem a proporção entre as
-# formas (as barras entregariam a mesma informação por outro caminho). Quem
-# confronta contado × esperado é o `CaixaService.fechar`, e o resultado sai no
-# relatório do gerente.
-_VALOR_OCULTO = "R$ ***"
+# Largura do cartão de resumo (valor de abertura e ajustes do turno).
+_LARGURA_RESUMO = 420
 
 _ERROS_SERVICE = (RegraDeNegocioError, RecursoNaoEncontradoError, NaoAutorizadoError, AcessoNegadoError)
 
@@ -139,25 +120,44 @@ class CaixaView(QWidget):
 
     def _montar_layout(self) -> None:
         layout_externo = QVBoxLayout(self)
-        layout_externo.setSpacing(16)
+        layout_externo.setContentsMargins(0, 0, 0, 0)
+        layout_externo.setSpacing(-6)  # as folgas das sombras já separam os cartões
 
-        layout_externo.addLayout(self._montar_cabecalho())
+        layout_externo.addWidget(MoldeComSombra(self._montar_cabecalho()))
 
         self._label_erro = QLabel("")
         self._label_erro.setObjectName("labelErro")
+        self._label_erro.setVisible(False)
         layout_externo.addWidget(self._label_erro)
 
         self._aviso_impressao = AvisoDeImpressao()
         layout_externo.addWidget(self._aviso_impressao)
 
-        corpo = QHBoxLayout()
-        corpo.setSpacing(16)
-        corpo.addWidget(self._montar_coluna_esquerda(), 0)
-        corpo.addLayout(self._montar_coluna_direita(), 1)
+        # Uma tela só, sem rolagem da página: em cima o resumo do turno e os
+        # movimentos, embaixo os cancelamentos na largura toda. Cada tabela
+        # rola sozinha, numa barra à direita, quando passa do que cabe.
+        corpo = QGridLayout()
+        corpo.setSpacing(0)
+        corpo.addWidget(MoldeComSombra(self._montar_card_resumo()), 0, 0)
+        corpo.addWidget(MoldeComSombra(self._montar_card_movimentos()), 0, 1)
+        corpo.addWidget(MoldeComSombra(self._montar_card_cancelamentos()), 1, 0, 1, 2)
+        corpo.setColumnStretch(0, 0)
+        corpo.setColumnStretch(1, 1)
+        corpo.setRowStretch(0, 1)
+        corpo.setRowStretch(1, 1)
         layout_externo.addLayout(corpo, 1)
 
-    def _montar_cabecalho(self) -> QHBoxLayout:
-        cabecalho = QHBoxLayout()
+    def _mostrar_erro(self, texto: str) -> None:
+        # Escondido quando vazio: o rótulo vazio ainda ganhava espaçamento.
+        self._label_erro.setText(texto)
+        self._label_erro.setVisible(bool(texto))
+
+    def _montar_cabecalho(self) -> QFrame:
+        faixa = QFrame()
+        faixa.setObjectName("caixaCabecalho")
+        cabecalho = QHBoxLayout(faixa)
+        cabecalho.setContentsMargins(28, 22, 28, 22)
+        cabecalho.setSpacing(12)
 
         bloco_titulo = QVBoxLayout()
         bloco_titulo.setSpacing(2)
@@ -193,96 +193,28 @@ class CaixaView(QWidget):
         self._botao_fechar.setProperty("variante", "pilula-perigo")
         self._botao_fechar.clicked.connect(self._fechar_caixa)
         cabecalho.addWidget(self._botao_fechar, alignment=Qt.AlignmentFlag.AlignVCenter)
-        return cabecalho
+        return faixa
 
-    def _montar_coluna_esquerda(self) -> QScrollArea:
-        """Resumo do turno (saldo, recebimentos, ajustes), dentro de uma rolagem.
-
-        Os três cartões somam altura fixa e, num monitor de 768px — a máquina do
-        food truck —, pedem mais do que a página oferece. Um `QVBoxLayout` sem
-        rolagem, nesse caso, **não corta: espreme**, e as linhas de
-        "Recebimentos" saíam com 6px de 16px, cortadas ao meio. É o mesmo
-        defeito que a Fase 7 encontrou na Configurações, com o mesmo remédio.
-
-        A coluna da direita fica de fora de propósito: lá quem cede altura é a
-        tabela de movimentos, que já rola sozinha — envolver as duas criaria
-        rolagem dentro de rolagem.
-        """
-        conteudo = QWidget()
-        conteudo.setObjectName("caixaResumoConteudo")
-        coluna = QVBoxLayout(conteudo)
-        coluna.setContentsMargins(0, 0, 0, 0)
-        coluna.setSpacing(16)
-
-        coluna.addWidget(self._montar_card_saldo())
-        coluna.addWidget(self._montar_card_recebimentos())
-        coluna.addWidget(self._montar_card_ajustes())
-        coluna.addStretch()
-
-        rolagem = QScrollArea()
-        rolagem.setObjectName("caixaRolagemResumo")
-        rolagem.setWidget(conteudo)
-        rolagem.setWidgetResizable(True)
-        rolagem.setFrameShape(QFrame.Shape.NoFrame)
-        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        # A largura da coluna era ditada pelos limites do cartão de saldo; a
-        # rolagem no meio interrompe essa herança, então ela repete os mesmos
-        # limites — mais a largura da própria barra. Sem essa reserva o viewport
-        # nasce menor que o mínimo do cartão (326 contra 340 medidos aqui) e,
-        # com a barra horizontal desligada, a lateral direita do cartão é
-        # cortada: troca-se um corte por outro.
-        barra = rolagem.verticalScrollBar().sizeHint().width()
-        rolagem.setMinimumWidth(_LARGURA_MIN_RESUMO + barra)
-        rolagem.setMaximumWidth(_LARGURA_MAX_RESUMO + barra)
-        return rolagem
-
-    def _montar_card_saldo(self) -> QFrame:
+    def _montar_card_resumo(self) -> QFrame:
+        """O valor de abertura e os ajustes do turno, num cartão só."""
         card, layout = _criar_card()
-        card.setMinimumWidth(_LARGURA_MIN_RESUMO)
-        card.setMaximumWidth(_LARGURA_MAX_RESUMO)
+        card.setFixedWidth(_LARGURA_RESUMO)
 
         layout.addWidget(_rotulo_card("VALOR DE ABERTURA DO CAIXA"))
-
         self._label_saldo = QLabel("R$ 0,00")
         self._label_saldo.setObjectName("caixaValorGrande")
         layout.addWidget(self._label_saldo)
 
-        grid_mini = QHBoxLayout()
-        grid_mini.setSpacing(10)
-        self._mini_recebido, self._label_recebido = _criar_mini_stat("RECEBIDO")
-        self._mini_comandas, self._label_comandas = _criar_mini_stat("COMANDAS")
-        grid_mini.addWidget(self._mini_recebido)
-        grid_mini.addWidget(self._mini_comandas)
-        layout.addLayout(grid_mini)
-        return card
+        divisor = QFrame()
+        divisor.setObjectName("caixaDivisor")
+        divisor.setFixedHeight(1)
+        layout.addSpacing(6)
+        layout.addWidget(divisor)
+        layout.addSpacing(6)
 
-    def _montar_card_recebimentos(self) -> QFrame:
-        card, layout = _criar_card()
-        layout.addWidget(_rotulo_card("RECEBIMENTOS"))
-
-        self._valores_forma: dict[FormaPagamento, QLabel] = {}
-        for forma, rotulo in _FORMAS_RECEBIMENTO:
-            linha = QHBoxLayout()
-            nome = QLabel(rotulo)
-            nome.setObjectName("caixaFormaNome")
-            valor = QLabel("R$ 0,00")
-            valor.setObjectName("caixaFormaValor")
-            linha.addWidget(nome)
-            linha.addStretch()
-            linha.addWidget(valor)
-            layout.addLayout(linha)
-
-            self._valores_forma[forma] = valor
-
-        return card
-
-    def _montar_card_ajustes(self) -> QFrame:
-        card, layout = _criar_card()
         layout.addWidget(_rotulo_card("AJUSTES DO TURNO"))
-
         self._labels_ajuste: dict[str, QLabel] = {}
         for chave, rotulo in (
-            ("abertura", "Abertura"),
             ("reforcos", "Reforços"),
             ("sangrias", "Sangrias"),
             ("despesas", "Despesas"),
@@ -298,19 +230,8 @@ class CaixaView(QWidget):
             linha.addWidget(valor)
             layout.addLayout(linha)
             self._labels_ajuste[chave] = valor
+        layout.addStretch()
         return card
-
-    def _montar_coluna_direita(self) -> QVBoxLayout:
-        coluna = QVBoxLayout()
-        coluna.setSpacing(16)
-        coluna.addWidget(self._montar_card_movimentos(), 1)
-
-        rodape = QHBoxLayout()
-        rodape.setSpacing(16)
-        rodape.addWidget(self._montar_card_cancelamentos(), 1)
-        rodape.addWidget(self._montar_card_fechamentos(), 1)
-        coluna.addLayout(rodape)
-        return coluna
 
     def _montar_card_movimentos(self) -> QFrame:
         card = QFrame()
@@ -346,9 +267,11 @@ class CaixaView(QWidget):
         layout.addLayout(topo)
 
         self._tabela = QTableWidget(0, len(_COLUNAS_MOVIMENTOS))
+        self._tabela.setObjectName("caixaTabela")
+        self._tabela.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._tabela.setHorizontalHeaderLabels(_COLUNAS_MOVIMENTOS)
         self._tabela.verticalHeader().setVisible(False)
-        self._tabela.verticalHeader().setDefaultSectionSize(40)
+        self._tabela.verticalHeader().setDefaultSectionSize(52)
         self._tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._tabela.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         # Só a descrição estica: data, badge e valor têm largura conhecida, e
@@ -372,24 +295,12 @@ class CaixaView(QWidget):
         layout.addWidget(self._secao_cancelamentos)
         return card
 
-    def _montar_card_fechamentos(self) -> QFrame:
-        card, layout = _criar_card()
-        titulo = QLabel("Últimos fechamentos")
-        titulo.setObjectName("caixaCardTitulo")
-        layout.addWidget(titulo)
-
-        self._layout_fechamentos = QVBoxLayout()
-        self._layout_fechamentos.setSpacing(8)
-        layout.addLayout(self._layout_fechamentos)
-        layout.addStretch()
-        return card
-
     # ------------------------------------------------------------------
     # Atualização de dados
     # ------------------------------------------------------------------
 
     def atualizar(self) -> None:
-        self._label_erro.setText("")
+        self._mostrar_erro("")
         self._aviso_impressao.limpar()
         try:
             caixa = self._caixa_service.buscar_aberto()
@@ -398,38 +309,29 @@ class CaixaView(QWidget):
             self._label_titulo.setText("Caixa — fechado")
             self._label_subtitulo.setText("Nenhum caixa aberto. Abra o caixa para começar o dia.")
             self.limpar_dados_turno_fechado()
-            historico = self._atualizar_fechamentos()
-            self._ultimo_caixa_id = historico[0].id if historico else None
+            self._ultimo_caixa_id = self._id_do_ultimo_fechamento()
             self._definir_acoes_disponiveis(caixa_aberto=False)
             return
 
         self._caixa_id = caixa.id
         self._ultimo_caixa_id = caixa.id
         self._label_titulo.setText(self._caixa_service.identificacao_turno(caixa))
-        self._label_subtitulo.setText(
-            f"Aberto às {caixa.aberto_em:%H:%M}"
-            + (f" por {caixa.aberto_por.nome}" if caixa.aberto_por else "")
-        )
+        # Só a hora: o título já traz o nome do turno e de quem o abriu
+        # ("Caixa Turno - Manhã"), e repeti-lo aqui era o mesmo texto duas vezes.
+        self._label_subtitulo.setText(f"Aberto às {caixa.aberto_em:%H:%M}")
         self._definir_acoes_disponiveis(caixa_aberto=True)
         self._atualizar_resumo()
         self._atualizar_movimentos()
         self._atualizar_cancelamentos()
-        self._atualizar_fechamentos()
 
     def limpar_dados_turno_fechado(self) -> None:
         """Estado CAIXA_FECHADO: nada do turno encerrado fica na tela.
 
-        Zera saldo, recebimentos e ajustes e esvazia movimentos e cancelados.
+        Zera saldo e ajustes e esvazia movimentos e cancelados.
         Antes só a tabela de movimentos era limpa, e os cartões seguiam
         mostrando os números do turno que acabou de fechar — o gerente olhava
-        o saldo do turno que acabou de fechar. Fica de fora só o
-        que é histórico ("Últimos fechamentos"), que `atualizar` recarrega.
-        """
+        o saldo do turno que acabou de fechar.         """
         self._label_saldo.setText(formatar_reais(_ZERO))
-        self._label_recebido.setText(formatar_reais(_ZERO))
-        self._label_comandas.setText("0")
-        for label_valor in self._valores_forma.values():
-            label_valor.setText(formatar_reais(_ZERO))
         for chave in self._labels_ajuste:
             self._definir_valor_ajuste(chave, _ZERO, negativo=False)
         limpar_tabela(self._tabela)
@@ -452,23 +354,14 @@ class CaixaView(QWidget):
             return
         resumo = self._caixa_service.resumo(self._caixa_id)
         self._preencher_card_saldo(resumo)
-        self._preencher_card_recebimentos()
         self._preencher_card_ajustes(resumo)
 
     def _preencher_card_saldo(self, resumo: ResumoCaixa) -> None:
         # Só o fundo de troco — número que o próprio operador digitou na
         # abertura. Somar vendas e movimentos aqui seria entregar o esperado.
         self._label_saldo.setText(formatar_reais(resumo.valor_abertura))
-        self._label_recebido.setText(_VALOR_OCULTO)
-        self._label_comandas.setText(str(resumo.quantidade_comandas))
-
-    def _preencher_card_recebimentos(self) -> None:
-        """Mascara os totais por forma; nem o service é consultado aqui."""
-        for label_valor in self._valores_forma.values():
-            label_valor.setText(_VALOR_OCULTO)
 
     def _preencher_card_ajustes(self, resumo: ResumoCaixa) -> None:
-        self._definir_valor_ajuste("abertura", resumo.valor_abertura, negativo=False)
         self._definir_valor_ajuste("reforcos", resumo.reforcos, negativo=False)
         self._definir_valor_ajuste("sangrias", resumo.sangrias, negativo=True)
         self._definir_valor_ajuste("despesas", resumo.despesas, negativo=True)
@@ -496,72 +389,14 @@ class CaixaView(QWidget):
             self._caixa_service.resumo_cancelamentos(self._caixa_id)
         )
 
-    def _atualizar_fechamentos(self) -> list[Caixa]:
-        """Redesenha "Últimos fechamentos" e devolve o histórico lido (mais
-        recente primeiro), para quem precisar do último turno encerrado."""
-        limpar_layout(self._layout_fechamentos)
+    def _id_do_ultimo_fechamento(self) -> int | None:
+        """O turno encerrado mais recente, para "Imprimir fechamento" (que
+        sobrevive a reiniciar o app porque lê o histórico do banco)."""
         try:
             historico = self._caixa_service.listar_historico()
         except _ERROS_SERVICE:
-            historico = []
-
-        if not historico:
-            vazio = QLabel("Nenhum fechamento registrado ainda.")
-            vazio.setProperty("variante", "fraco")
-            self._layout_fechamentos.addWidget(vazio)
-            return historico
-
-        for caixa in historico[:3]:
-            self._layout_fechamentos.addWidget(self._criar_item_fechamento(caixa))
-        return historico
-
-    def _criar_item_fechamento(self, caixa: Caixa) -> QFrame:
-        item = QFrame()
-        item.setObjectName("caixaMiniCard")
-        layout = QHBoxLayout(item)
-        layout.setContentsMargins(12, 10, 12, 10)
-
-        bloco_esquerda = QVBoxLayout()
-        bloco_esquerda.setSpacing(2)
-        identificacao = QLabel(f"T{caixa.numero_sequencial_dia} · #{caixa.id}")
-        identificacao.setObjectName("caixaMiniCardTitulo")
-        operador = caixa.fechado_por.nome if caixa.fechado_por else "—"
-        data_hora = caixa.fechado_em.strftime("%d/%m") if caixa.fechado_em else "—"
-        metadados = QLabel(f"{data_hora} · {operador.upper()}")
-        metadados.setObjectName("caixaMiniCardSub")
-        bloco_esquerda.addWidget(identificacao)
-        bloco_esquerda.addWidget(metadados)
-        layout.addLayout(bloco_esquerda)
-        layout.addStretch()
-
-        bloco_direita = QVBoxLayout()
-        bloco_direita.setSpacing(2)
-        resumo = self._caixa_service.resumo(caixa.id)
-        total_faturado = resumo.total_faturado
-        valor = QLabel(formatar_reais(total_faturado))
-        valor.setObjectName("caixaMiniCardTitulo")
-        valor.setAlignment(Qt.AlignmentFlag.AlignRight)
-        bloco_direita.addWidget(valor)
-
-        diferenca = resumo.diferenca_total
-        status = QLabel(self._texto_status_diferenca(diferenca))
-        status.setObjectName(
-            "caixaMiniCardValorNeutro" if diferenca is None
-            else "caixaMiniCardValorPositivo" if diferenca >= 0
-            else "caixaMiniCardValorNegativo"
-        )
-        status.setAlignment(Qt.AlignmentFlag.AlignRight)
-        bloco_direita.addWidget(status)
-        layout.addLayout(bloco_direita)
-        return item
-
-    @staticmethod
-    def _texto_status_diferenca(diferenca: Decimal | None) -> str:
-        if diferenca is None:
-            return "—"
-        if diferenca == 0:
-            return "sem diferença"
-        return formatar_reais(diferenca)
+            return None
+        return historico[0].id if historico else None
 
     def _preencher_linha(self, linha: int, movimento: MovimentoCaixa) -> None:
         quando = movimento.registrado_em.strftime("%d/%m %H:%M")
@@ -599,11 +434,11 @@ class CaixaView(QWidget):
             return
         dados = modal.resultado()
 
-        self._label_erro.setText("")
+        self._mostrar_erro("")
         try:
             self._caixa_service.abrir(dados.valor, observacao=dados.observacao)
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._mostrar_erro(str(erro))
             return
         self.atualizar()
         self.turno_alterado.emit()
@@ -634,13 +469,13 @@ class CaixaView(QWidget):
             return
         dados = modal.resultado()
 
-        self._label_erro.setText("")
+        self._mostrar_erro("")
         try:
             self._caixa_service.fechar(
                 self._caixa_id, dados.dinheiro, dados.maquininha, dados.observacao
             )
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._mostrar_erro(str(erro))
             return
         self.atualizar()
         # Antes da impressão, que pode demorar: o cabeçalho deixa de nomear
@@ -668,7 +503,7 @@ class CaixaView(QWidget):
         except _ERROS_SERVICE as erro:
             # Impressora quebrada volta em `resultado`; aqui só chega caixa
             # inexistente ou sessão perdida.
-            self._label_erro.setText(str(erro))
+            self._mostrar_erro(str(erro))
             return
         self._aviso_impressao.mostrar_um(resultado, contexto="Fechamento de caixa")
 
@@ -686,11 +521,11 @@ class CaixaView(QWidget):
             return
         dados = modal.resultado()
 
-        self._label_erro.setText("")
+        self._mostrar_erro("")
         try:
             self._caixa_service.registrar_movimento(tipo, dados.valor, dados.descricao)
         except _ERROS_SERVICE as erro:
-            self._label_erro.setText(str(erro))
+            self._mostrar_erro(str(erro))
             return
         self._atualizar_resumo()
         self._atualizar_movimentos()
@@ -721,23 +556,6 @@ def _rotulo_card(texto: str) -> QLabel:
     rotulo = QLabel(texto)
     rotulo.setObjectName("caixaCardRotulo")
     return rotulo
-
-
-def _criar_mini_stat(rotulo_texto: str) -> tuple[QFrame, QLabel]:
-    mini = QFrame()
-    mini.setObjectName("caixaMiniStat")
-    layout = QVBoxLayout(mini)
-    layout.setContentsMargins(12, 10, 12, 10)
-    layout.setSpacing(2)
-
-    rotulo = QLabel(rotulo_texto)
-    rotulo.setObjectName("caixaMiniStatRotulo")
-    layout.addWidget(rotulo)
-
-    valor = QLabel("R$ 0,00")
-    valor.setObjectName("caixaMiniStatValor")
-    layout.addWidget(valor)
-    return mini, valor
 
 
 def _criar_badge_movimento(tipo: TipoMovimento, texto: str) -> QWidget:

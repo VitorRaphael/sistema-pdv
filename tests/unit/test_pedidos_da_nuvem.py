@@ -55,7 +55,6 @@ def devendo(uow, comandas, pagamentos, produto, funcionario, gerente, caixa_aber
     for quantidade in (2, 1):
         comanda = comandas.abrir_balcao()
         comandas.lancar_item(comanda.id, produto.id, quantidade)
-        comandas.fechar_para_conferencia(comanda.id)
         pagamentos.registrar(
             comanda.id, FormaPagamento.CONSUMO_INTERNO, D(produto.preco) * quantidade,
             traco_assinatura=ASSINATURA, funcionario_consumo_id=funcionario.id,

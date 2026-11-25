@@ -79,11 +79,19 @@ it('o "+" para em 99 unidades por linha, no cartão e no carrinho', async () => 
   ]);
 });
 
-it('o campo de observação aceita no máximo 200 caracteres', async () => {
+it('a observação do item abre o teclado próprio de letras, e não o do sistema', async () => {
   await montar();
   await fireEvent.press(screen.getByLabelText(/^Adicionar Água/));
   await fireEvent.press(screen.getByLabelText('Abrir o pedido'));
 
-  const campo = screen.getByPlaceholderText('Observação (ex.: sem cebola)');
-  expect(campo.props.maxLength).toBe(200);
+  await fireEvent.press(screen.getByLabelText('Observação de Água'));
+  for (const letra of 'sem gelo') {
+    await fireEvent.press(
+      screen.getByLabelText(letra === ' ' ? 'Espaço' : `Tecla ${letra}`),
+    );
+  }
+
+  expect(screen.getByLabelText('Observação de Água, digitado')).toBeTruthy();
+  expect(screen.getAllByText('sem gelo').length).toBeGreaterThan(0);
+  await fireEvent.press(screen.getByLabelText('Pronto'));
 });

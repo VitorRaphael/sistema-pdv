@@ -156,7 +156,6 @@ def pagamentos(uow, auth, comandas, funcionarios):
 def _vender(comandas, pagamentos, mesa, produto):
     c = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(c.id, produto.id, quantidade=1)
-    comandas.fechar_para_conferencia(c.id)
     pagamentos.registrar(c.id, FormaPagamento.DINHEIRO, Decimal("10.00"))
     return c
 
@@ -585,7 +584,6 @@ def test_o_turno_fechado_leva_os_itens_vendidos_como_o_cupom_de_fechamento(
 
     c = comandas.abrir_por_mesa(mesa.id)
     comandas.lancar_item(c.id, produto.id, quantidade=3)
-    comandas.fechar_para_conferencia(c.id)
     pagamentos.registrar(c.id, FormaPagamento.DINHEIRO, Decimal("30.00"))
     servico = CaixaService(uow, auth)
     esperado = servico.resumo_vendas(caixa_aberto.id)
