@@ -143,6 +143,10 @@ class Operacao:
     papel: str
     titulo: str
     subtitulo: str
+    # O texto que aparece ao parar o mouse no botão "+ Sangria" da tela de
+    # Caixa: curto e no verbo, para quem não sabe o jargão (pedido do Vitor,
+    # 2026-11-25).
+    dica: str
     rotulo_confirmar: str
     placeholder: str
     tags: tuple[str, ...]
@@ -168,6 +172,7 @@ OPERACOES: dict[TipoMovimento, Operacao] = {
         papel="sangria",
         titulo="Sangria",
         subtitulo="Retirada de dinheiro da gaveta para o cofre.",
+        dica="Tirar dinheiro do caixa",
         rotulo_confirmar="Confirmar sangria",
         placeholder="Ex.: troco para o malote",
         tags=("Envio ao cofre", "Troco para o malote", "Retirada do gerente"),
@@ -180,6 +185,7 @@ OPERACOES: dict[TipoMovimento, Operacao] = {
         papel="reforco",
         titulo="Reforço",
         subtitulo="Entrada de troco ou suprimento na gaveta.",
+        dica="Colocar dinheiro no caixa",
         rotulo_confirmar="Confirmar reforço",
         placeholder="Ex.: troco inicial do turno",
         tags=("Troco inicial", "Aporte de moedas", "Suprimento extra"),
@@ -192,6 +198,7 @@ OPERACOES: dict[TipoMovimento, Operacao] = {
         papel="despesa",
         titulo="Despesa",
         subtitulo="Pagamento imediato de despesa com o saldo da gaveta.",
+        dica="Pagar uma conta com o dinheiro do caixa",
         rotulo_confirmar="Confirmar despesa",
         placeholder="Ex.: compra de gelo",
         tags=("Compra de gelo", "Gás de cozinha", "Hortifrúti urgente", "Manutenção"),

@@ -260,6 +260,7 @@ class CaixaView(QWidget):
         for tipo, operacao in OPERACOES.items():
             botao = QPushButton(f"+ {operacao.titulo}")
             botao.setProperty("variante", "pilula-movimento")
+            botao.setToolTip(operacao.dica)
             botao.setCursor(Qt.CursorShape.PointingHandCursor)
             botao.clicked.connect(lambda _checked=False, t=tipo: self._abrir_modal_movimento(t))
             self._botoes_movimento_por_tipo[tipo] = botao

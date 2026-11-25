@@ -187,3 +187,14 @@ def test_sem_nenhum_fechamento_no_banco_nao_ha_o_que_reimprimir(
     tela = CaixaView(caixas_service, impressao)
 
     assert tela._botao_imprimir.isEnabled() is False
+
+
+def test_botoes_de_movimentacao_explicam_o_que_fazem_ao_passar_o_mouse(qapp, caixas_service, impressao):
+    """Pedido do Vitor (2026-11-25): parar o mouse em "+ Sangria" diz o que é, curto."""
+    tela = CaixaView(caixas_service, impressao)
+    dicas = {tipo: botao.toolTip() for tipo, botao in tela._botoes_movimento_por_tipo.items()}
+    assert dicas == {
+        TipoMovimento.SANGRIA: "Tirar dinheiro do caixa",
+        TipoMovimento.REFORCO: "Colocar dinheiro no caixa",
+        TipoMovimento.DESPESA: "Pagar uma conta com o dinheiro do caixa",
+    }
