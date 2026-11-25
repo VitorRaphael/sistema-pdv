@@ -46,6 +46,9 @@ BYTES_DO_TOKEN = 32
 # se comportaria como se ninguém nunca tivesse pareado, calado.
 TOKEN_ATENDENTE = "token_atendente"
 TOKEN_TOTEM = "token_totem"
+# O do app do dono ("Bater pedidos", 2026-11-25): sem QR. O Núcleo o gera
+# sozinho (`token_do_dono`) e o espelho o entrega pela nuvem, só à conta do dono.
+TOKEN_DONO = "token_dono"
 
 
 class Papel(str, Enum):
@@ -53,11 +56,13 @@ class Papel(str, Enum):
 
     ATENDENTE = "atendente"
     TOTEM = "totem"
+    DONO = "dono"
 
 
 _CHAVE_POR_PAPEL: dict[Papel, str] = {
     Papel.ATENDENTE: TOKEN_ATENDENTE,
     Papel.TOTEM: TOKEN_TOTEM,
+    Papel.DONO: TOKEN_DONO,
 }
 
 
@@ -89,6 +94,15 @@ class PareamentoService:
         self.uow.preferencias.definir(_CHAVE_POR_PAPEL[papel], token)
         self.uow.commit()
         return token
+
+    def token_do_dono(self) -> str:
+        """O token do dono, gerado na primeira vez que alguém pede.
+
+        Não tem tela: o dono nunca o vê nem o digita. Ele só muda se alguém
+        revogar (`revogar(Papel.DONO)`), e aí o espelho publica o novo.
+        """
+        atual = self.token_atual(Papel.DONO)
+        return atual if atual is not None else self.gerar(Papel.DONO)
 
     def revogar(self, papel: Papel = Papel.ATENDENTE) -> None:
         """Apaga o token de `papel` sem afetar os outros papéis."""

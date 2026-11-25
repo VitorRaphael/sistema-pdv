@@ -104,6 +104,8 @@ de caixa.
 | Configuração | `nuvem/credenciais.py` | Onde a chave mora — na pasta de dados, fora do repo e do `.exe`. |
 | Worker | `nuvem/worker.py` | `EspelhoDaNuvem` (um ciclo, testável) e `WorkerDaNuvem` (a thread). |
 | Ligação | `nuvem/ligacao.py` | A única linha que o `main.py` conhece sobre a nuvem. |
+| Avisos do dono | `nuvem/avisos_do_dono.py` | `restaurantes/{id}/avisos`: caixa aberto/fechado (certo, sobra, falta), sangria, reforço, despesa e cada **ação** de cancelamento. Varredura dos últimos 2 dias, a cada 30 s (2026-11-25). |
+| Rede local do dono | `nuvem/rede_local.py` | `restaurantes/{id}/rede/local`: endereço do servidor local + token do papel `dono`, para o "Bater pedidos" do app do dono sem QR. Sobe só quando muda (2026-11-25). |
 
 O ciclo é **varre → envia o lote → dorme**, e as duas metades são separadas de
 propósito: a varredura fala com o SQLite e não com a rede, e o envio fala com a

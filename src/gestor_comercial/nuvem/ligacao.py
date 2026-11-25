@@ -12,12 +12,18 @@ e o PDV abrindo igual.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from gestor_comercial.core.resilience import logger_do_app
 from gestor_comercial.nuvem import credenciais, firestore, worker
 
 
-def ligar() -> worker.WorkerDaNuvem | None:
-    """Sobe o espelho se a máquina estiver configurada para a nuvem."""
+def ligar(url_da_rede: Callable[[], str | None] = lambda: None) -> worker.WorkerDaNuvem | None:
+    """Sobe o espelho se a máquina estiver configurada para a nuvem.
+
+    `url_da_rede` diz onde o servidor local atende agora; é ela que vai, com o
+    token do dono, para o "Bater pedidos" do app do dono (`nuvem/rede_local.py`).
+    """
     try:
         configuracao = credenciais.carregar()
         cliente = firestore.abrir(configuracao)
@@ -33,5 +39,5 @@ def ligar() -> worker.WorkerDaNuvem | None:
         logger_do_app().info("Quitação de consumo pelo app do dono: LIGADA")
     restaurante = configuracao.restaurante_id if configuracao is not None else None
     if leitor is None:
-        return worker.subir(cliente, restaurante)  # o caminho de sempre, intocado
-    return worker.subir(cliente, restaurante, leitor_de_pedidos=leitor)
+        return worker.subir(cliente, restaurante, url_da_rede=url_da_rede)
+    return worker.subir(cliente, restaurante, leitor_de_pedidos=leitor, url_da_rede=url_da_rede)

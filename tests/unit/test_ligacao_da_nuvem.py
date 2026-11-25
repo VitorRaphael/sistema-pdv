@@ -43,7 +43,7 @@ def test_configurada_sobe_com_o_restaurante_certo(monkeypatch):
     monkeypatch.setattr(
         ligacao.worker,
         "subir",
-        lambda cliente, restaurante: recebidos.update(
+        lambda cliente, restaurante, **_: recebidos.update(
             cliente=cliente, restaurante=restaurante
         )
         or "worker-falso",
@@ -67,8 +67,9 @@ def test_quitacao_remota_desligada_nao_passa_leitor_nenhum(monkeypatch):
     monkeypatch.setattr(ligacao.credenciais, "carregar", lambda: config)
     monkeypatch.setattr(ligacao.firestore, "abrir", lambda c: "cliente")
     monkeypatch.setattr(ligacao.worker, "subir", lambda *a, **k: chamadas.append((a, k)) or None)
-    ligacao.ligar()
-    assert chamadas == [(("cliente", "foodtruck"), {})]
+    endereco = lambda: "http://192.168.0.12:8000"  # noqa: E731
+    ligacao.ligar(url_da_rede=endereco)
+    assert chamadas == [(("cliente", "foodtruck"), {"url_da_rede": endereco})]
 
 
 def test_quitacao_remota_ligada_passa_o_cliente_como_leitor_de_pedidos(monkeypatch):
@@ -77,5 +78,8 @@ def test_quitacao_remota_ligada_passa_o_cliente_como_leitor_de_pedidos(monkeypat
     monkeypatch.setattr(ligacao.credenciais, "carregar", lambda: config)
     monkeypatch.setattr(ligacao.firestore, "abrir", lambda c: "cliente")
     monkeypatch.setattr(ligacao.worker, "subir", lambda *a, **k: chamadas.append((a, k)) or None)
-    ligacao.ligar()
-    assert chamadas == [(("cliente", "foodtruck"), {"leitor_de_pedidos": "cliente"})]
+    endereco = lambda: "http://192.168.0.12:8000"  # noqa: E731
+    ligacao.ligar(url_da_rede=endereco)
+    assert chamadas == [
+        (("cliente", "foodtruck"), {"leitor_de_pedidos": "cliente", "url_da_rede": endereco})
+    ]

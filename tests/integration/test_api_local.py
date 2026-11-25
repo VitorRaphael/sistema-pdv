@@ -1217,7 +1217,7 @@ def test_consumo_interno_exige_funcionario_e_assinatura(
 def test_funcionarios_lista_os_ativos_para_o_consumo(api, cabecalho, funcionario):
     corpo = api.get("/api/v1/funcionarios", headers=cabecalho).json()
 
-    assert {"id": funcionario.id, "nome": "Garçom", "cargo": "Garçom"} in corpo["funcionarios"]
+    assert {"id": funcionario.id, "nome": "Garçom", "cargo": "Garçom", "eh_dono": False} in corpo["funcionarios"]
 
 
 def test_funcionarios_traz_o_cargo_para_o_app_escolher_quem_atende(
@@ -1238,9 +1238,9 @@ def test_funcionarios_traz_o_cargo_para_o_app_escolher_quem_atende(
     corpo = api.get("/api/v1/funcionarios", headers=cabecalho).json()
 
     assert corpo["funcionarios"] == [
-        {"id": antiga.id, "nome": "Ana", "cargo": None},
-        {"id": bia.id, "nome": "Bia", "cargo": "Caixa"},
-        {"id": ze.id, "nome": "Zé", "cargo": "Garçom"},
+        {"id": antiga.id, "nome": "Ana", "cargo": None, "eh_dono": False},
+        {"id": bia.id, "nome": "Bia", "cargo": "Caixa", "eh_dono": False},
+        {"id": ze.id, "nome": "Zé", "cargo": "Garçom", "eh_dono": False},
     ]
 
 
@@ -1615,3 +1615,135 @@ def test_chave_de_pedido_da_comanda_a_reusada_na_comanda_b_da_409(
     assert r_b.status_code == 409
     assert r_b.json()["mensagem"] == "Esta chave já foi usada em outra operação."
     assert len(uow.itens.listar_por_comanda(comanda_b)) == 1
+
+
+# ---------------------------------------------------------------------------
+# Papel dono — "Bater pedidos" no app do dono (2026-11-25)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cabecalho_do_dono(uow):
+    from gestor_comercial.services.pareamento_service import Papel
+
+    return {HEADER_DO_TOKEN: PareamentoService(uow).gerar(Papel.DONO)}
+
+
+def test_token_do_dono_nasce_uma_vez_e_nao_derruba_o_atendente(uow, token):
+    from gestor_comercial.services.pareamento_service import Papel
+
+    pareamento = PareamentoService(uow)
+    primeiro = pareamento.token_do_dono()
+
+    assert pareamento.token_do_dono() == primeiro
+    assert pareamento.papel_do_token(primeiro) is Papel.DONO
+    assert pareamento.papel_do_token(token) is Papel.ATENDENTE
+    pareamento.gerar(Papel.ATENDENTE)
+    assert pareamento.papel_do_token(primeiro) is Papel.DONO
+
+
+def test_dono_lanca_pedido_como_caixa_mesmo_mandando_funcionario(
+    api, cabecalho_do_dono, mesa, produto, funcionario, caixa_do_gerente, impressora, uow
+):
+    resposta = api.post(
+        "/api/v1/pedidos",
+        headers=cabecalho_do_dono,
+        json=_pedido(
+            mesa_id=mesa.id,
+            funcionario_id=funcionario.id,
+            itens=[{"produto_id": produto.id, "quantidade": 1}],
+        ),
+    )
+
+    assert resposta.status_code == 201
+    assert uow.comandas.buscar_por_id(resposta.json()["comanda_id"]).atendente_id is None
+
+
+def test_dono_nao_entra_nas_rotas_do_totem(api, cabecalho_do_dono):
+    resposta = api.post("/api/v1/totem/sair", headers=cabecalho_do_dono, json={"senha": "0000"})
+
+    assert resposta.status_code == 403
+
+
+def test_o_dono_so_aparece_para_ele_mesmo(api, cabecalho, cabecalho_do_dono, funcionario, uow):
+    do_dono = api.get("/api/v1/funcionarios", headers=cabecalho_do_dono).json()["funcionarios"]
+    do_atendente = api.get("/api/v1/funcionarios", headers=cabecalho).json()["funcionarios"]
+
+    assert do_dono[0]["eh_dono"] is True and do_dono[0]["cargo"] == "Dono"
+    assert [f["id"] for f in do_dono[1:]] == [f["id"] for f in do_atendente]
+    assert not any(f["eh_dono"] for f in do_atendente)
+    # nem nas listas do PDV
+    assert all(f.cargo != "Dono" for f in uow.funcionarios.listar_todos())
+
+
+def _id_do_dono(api, cabecalho_do_dono):
+    linhas = api.get("/api/v1/funcionarios", headers=cabecalho_do_dono).json()["funcionarios"]
+    return next(f["id"] for f in linhas if f["eh_dono"])
+
+
+def test_consumo_do_dono_sem_assinatura_nasce_quitado(
+    api, cabecalho_do_dono, mesa, produto, caixa_do_gerente, impressora, uow
+):
+    dono_id = _id_do_dono(api, cabecalho_do_dono)
+    comanda_id = _pedir(api, cabecalho_do_dono, mesa, produto)
+    _fechar(api, cabecalho_do_dono, comanda_id)
+
+    resposta = _pagar(
+        api, cabecalho_do_dono, comanda_id, forma="CONSUMO_INTERNO", funcionario_id=dono_id
+    )
+
+    assert resposta.status_code == 201
+    assert resposta.json()["comanda_fechada"] is True
+    consumo = uow.pagamentos.listar_consumos_do_funcionario(dono_id)[0]
+    assert consumo.valor_quitado == consumo.valor == Decimal("10.00")
+    assert consumo.assinatura is None
+    assert uow.funcionarios.buscar_por_id(dono_id).saldo_devedor == Decimal("0")
+
+
+def test_atendente_nao_lanca_consumo_no_nome_do_dono(
+    api, cabecalho, cabecalho_do_dono, mesa, produto, caixa_do_gerente, impressora
+):
+    dono_id = _id_do_dono(api, cabecalho_do_dono)
+    comanda_id = _pedir(api, cabecalho, mesa, produto)
+    _fechar(api, cabecalho, comanda_id)
+
+    resposta = _pagar(
+        api, cabecalho, comanda_id, forma="CONSUMO_INTERNO", funcionario_id=dono_id, assinatura=ASSINATURA
+    )
+
+    assert resposta.status_code == 409
+    assert "app do dono" in resposta.json()["mensagem"]
+
+
+def test_dono_lancando_consumo_de_outra_pessoa_ainda_pede_assinatura(
+    api, cabecalho_do_dono, mesa, produto, funcionario, caixa_do_gerente, impressora
+):
+    comanda_id = _pedir(api, cabecalho_do_dono, mesa, produto)
+    _fechar(api, cabecalho_do_dono, comanda_id)
+
+    sem = _pagar(
+        api, cabecalho_do_dono, comanda_id, forma="CONSUMO_INTERNO", funcionario_id=funcionario.id
+    )
+    assert sem.status_code == 409
+    com = _pagar(
+        api,
+        cabecalho_do_dono,
+        comanda_id,
+        forma="CONSUMO_INTERNO",
+        funcionario_id=funcionario.id,
+        assinatura=ASSINATURA,
+    )
+    assert com.status_code == 201
+
+
+def test_o_dono_nao_se_edita_nem_se_exclui_por_tela_nenhuma(funcionarios, gerente):
+    from gestor_comercial.services.exceptions import RecursoNaoEncontradoError
+
+    dono = funcionarios.funcionario_do_dono()
+    for acao in (
+        lambda: funcionarios.editar(dono.id, "Outro"),
+        lambda: funcionarios.desativar(dono.id),
+        lambda: funcionarios.excluir(dono.id),
+    ):
+        with pytest.raises(RecursoNaoEncontradoError):
+            acao()

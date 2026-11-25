@@ -195,6 +195,7 @@ class PagamentoService:
         funcionario_consumo_id: int | None = None,
         traco_assinatura: str | None = None,
         chave_idempotencia: str | None = None,
+        lancado_pelo_dono: bool = False,
     ) -> ResumoPagamento:
         """Lança um pagamento na comanda e fecha a conta se ela ficar quitada.
 
@@ -202,6 +203,11 @@ class PagamentoService:
         colaborador (`services/assinatura.py`). É ela, e não mais o PIN do
         gerente, que prova quem pegou; o pagamento e a assinatura entram no
         mesmo commit.
+
+        **Consumo do próprio dono** (cargo `Dono`, 2026-11-25): só quem lança
+        é o app do dono (`lancado_pelo_dono`), sem assinatura, e o pagamento
+        nasce quitado — baixa o estoque e aparece no relatório de consumo, mas
+        não vira dívida (o dono não deve a si mesmo).
 
         Quando `chave_idempotencia` é informada, pagamento, fechamento da
         comanda e registro da chave entram num único `commit()`. Reenvio com a
@@ -236,9 +242,14 @@ class PagamentoService:
 
         consumidor = None
         assinatura = None
+        consumo_do_dono = False
         if forma is FormaPagamento.CONSUMO_INTERNO:
             consumidor = self._consumidor(funcionario_consumo_id)
-            assinatura = ler_assinatura(traco_assinatura)
+            consumo_do_dono = self.funcionarios.eh_o_dono(consumidor)
+            if consumo_do_dono and not lancado_pelo_dono:
+                raise RegraDeNegocioError("Este consumo só pode ser lançado pelo app do dono.")
+            if not consumo_do_dono:
+                assinatura = ler_assinatura(traco_assinatura)
 
         total_conta = self.comandas.calcular_total_a_pagar(comanda_id)
         if total_conta <= ZERO:
@@ -270,13 +281,13 @@ class PagamentoService:
             forma=forma,
             valor=valor_lancado,
             troco=troco,
-            valor_quitado=ZERO,
+            valor_quitado=valor_lancado if consumo_do_dono else ZERO,
             registrado_em=datetime.now(),
             funcionario_consumo_id=None if consumidor is None else consumidor.id,
         )
         self.uow.pagamentos.salvar(pagamento)
 
-        if consumidor is not None:
+        if consumidor is not None and not consumo_do_dono:
             # `Funcionario.saldo_devedor` é cache: a verdade é a soma dos
             # pagamentos (calcular_saldo_devedor). Ele existe para a lista de
             # funcionários não varrer a tabela de pagamentos linha a linha.

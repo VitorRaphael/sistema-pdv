@@ -8,7 +8,7 @@ logado, mesmo padrão de `AuthService.criar_usuario`.
 
 from __future__ import annotations
 
-from gestor_comercial.domain.enums import CargoFuncionario
+from gestor_comercial.domain.enums import CARGO_DONO, CargoFuncionario
 from gestor_comercial.domain.funcionario import Funcionario
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.repository.unit_of_work import UnitOfWork
@@ -85,7 +85,7 @@ class FuncionarioService:
         uma recusa sai sem nada para o `@transacional` desfazer.
         """
         self.auth.exigir_gerente()
-        funcionario = self.buscar(funcionario_id)
+        funcionario = self._buscar_editavel(funcionario_id)
 
         nome_limpo = self._validar_nome(nome)
         cargo_valido = self._validar_cargo(cargo)
@@ -154,9 +154,34 @@ class FuncionarioService:
             raise RecursoNaoEncontradoError(f"Funcionário não encontrado (código {funcionario_id}).")
         return funcionario
 
+    def funcionario_do_dono(self) -> Funcionario:
+        """A pessoa escondida que representa o dono, criada na primeira vez.
+
+        Existe porque o consumo interno é sempre de alguém (`funcionario_consumo_id`)
+        e o dono também consome. Não exige gerente: quem chega aqui é o app do
+        dono pela rede local, que já provou quem é pelo token.
+        """
+        dono = self.uow.funcionarios.buscar_do_dono()
+        if dono is None:
+            dono = Funcionario(nome=CARGO_DONO, cargo=CARGO_DONO, ativo=True)
+            self.uow.funcionarios.salvar(dono)
+            self.uow.commit()
+        return dono
+
+    @staticmethod
+    def eh_o_dono(funcionario: Funcionario) -> bool:
+        return funcionario.cargo == CARGO_DONO
+
+    def _buscar_editavel(self, funcionario_id: int) -> Funcionario:
+        """`buscar`, mas o dono não se edita, desativa nem exclui por nenhuma tela."""
+        funcionario = self.buscar(funcionario_id)
+        if self.eh_o_dono(funcionario):
+            raise RecursoNaoEncontradoError(f"Funcionário não encontrado (código {funcionario_id}).")
+        return funcionario
+
     def desativar(self, funcionario_id: int) -> Funcionario:
         self.auth.exigir_gerente()
-        funcionario = self.buscar(funcionario_id)
+        funcionario = self._buscar_editavel(funcionario_id)
         if not funcionario.ativo:
             raise RegraDeNegocioError(f"O funcionário {funcionario.nome} já está desativado.")
         # Mesmo par por nome e mesma trava do `excluir`: o login de mesmo nome
@@ -178,7 +203,7 @@ class FuncionarioService:
 
     def ativar(self, funcionario_id: int) -> Funcionario:
         self.auth.exigir_gerente()
-        funcionario = self.buscar(funcionario_id)
+        funcionario = self._buscar_editavel(funcionario_id)
         if funcionario.ativo:
             raise RegraDeNegocioError(f"O funcionário {funcionario.nome} já está ativo.")
         # Devolve também o login de mesmo nome que o `desativar` aposentou.
@@ -225,7 +250,7 @@ class FuncionarioService:
         excluído e o login de pé.
         """
         self.auth.exigir_gerente()
-        funcionario = self.buscar(funcionario_id)
+        funcionario = self._buscar_editavel(funcionario_id)
 
         tem_historico = bool(
             funcionario.comandas_atendidas

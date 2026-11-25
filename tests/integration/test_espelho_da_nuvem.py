@@ -23,8 +23,9 @@ RESTAURANTE = "food-truck-do-pai"
 
 
 def _sem_agregados(registros):
-    """Tira os documentos que o PDV calcula (`metricas`, `consumo`): têm testes próprios."""
-    return [r for r in registros if not r[0].endswith(("/metricas", "/consumo"))]
+    """Tira os documentos que o PDV calcula (`metricas`, `consumo`) e os avisos do dono
+    (`avisos`, `test_avisos_do_dono.py`): têm testes próprios."""
+    return [r for r in registros if not r[0].endswith(("/metricas", "/consumo", "/avisos"))]
 
 
 def _so_vendas(registros):

@@ -63,13 +63,24 @@ class TipoDeEnvio:
     TURNO = "TURNO"
     MOVIMENTO = "MOVIMENTO"
 
-    TODOS = (VENDA, TURNO, MOVIMENTO)
+    # Os Avisos do app do dono (2026-11-25, `nuvem/avisos_do_dono.py`). Um tipo
+    # por fato e não um só "AVISO": o par (tipo, entidade_id) é a chave única
+    # da fila, e o caixa 5 tem DOIS avisos (abertura e fechamento). Cabem nos
+    # 20 caracteres da coluna.
+    AVISO_ABERTURA = "AVISO_ABERTURA"
+    AVISO_FECHAMENTO = "AVISO_FECHAMENTO"
+    AVISO_MOVIMENTO = "AVISO_MOVIMENTO"
+    AVISO_CANCELAMENTO = "AVISO_CANCELAMENTO"
+    AVISOS = (AVISO_ABERTURA, AVISO_FECHAMENTO, AVISO_MOVIMENTO, AVISO_CANCELAMENTO)
+
+    TODOS = (VENDA, TURNO, MOVIMENTO, *AVISOS)
 
     # `restaurantes/{id}/vendas` etc. — ver `docs/nuvem/README.md`.
     COLECAO = {
         VENDA: "vendas",
         TURNO: "turnos",
         MOVIMENTO: "movimentos",
+        **{aviso: "avisos" for aviso in AVISOS},
     }
 
 

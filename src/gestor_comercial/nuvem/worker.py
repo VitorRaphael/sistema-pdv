@@ -42,6 +42,8 @@ from gestor_comercial.nuvem.coletor import ColetorDaNuvem
 from gestor_comercial.nuvem.documentos import id_do_documento
 from gestor_comercial.nuvem.metricas import PublicadorDeMetricas
 from gestor_comercial.nuvem.pedidos import ProcessadorDePedidos
+from gestor_comercial.nuvem.avisos_do_dono import ColetorDeAvisos
+from gestor_comercial.nuvem.rede_local import PublicadorDaRedeLocal
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 
 # Intervalo entre ciclos. Minutos, e não segundos: o dashboard do dono é uma
@@ -53,6 +55,11 @@ SEGUNDOS_ENTRE_CICLOS = 120.0
 # Mais curto que o ciclo do espelho porque é o dono esperando na tela, e barato: é
 # UMA consulta com filtro, que devolve vazio quase sempre.
 SEGUNDOS_ENTRE_PEDIDOS = 30.0
+
+# Os Avisos do app do dono (caixa aberto/fechado, sangria, cancelamento) andam
+# mais depressa que o espelho das vendas: o dono quer saber da sangria quando
+# ela acontece, não dois minutos depois. Uma varredura curta, só de avisos.
+SEGUNDOS_ENTRE_AVISOS = 30.0
 
 # Quantos documentos por ciclo. Contém o pico da primeira conexão depois de
 # dias offline: as linhas sobem em lotes, ciclo a ciclo, e ninguém percebe.
@@ -82,22 +89,55 @@ class EspelhoDaNuvem:
     exercitável sem `sleep`, sem thread e sem relógio de parede.
     """
 
-    def __init__(self, uow: UnitOfWork, cliente: ClienteDaNuvem, restaurante_id: str) -> None:
+    def __init__(
+        self,
+        uow: UnitOfWork,
+        cliente: ClienteDaNuvem,
+        restaurante_id: str,
+        url_da_rede: Callable[[], str | None] = lambda: None,
+    ) -> None:
         self._uow = uow
         self._cliente = cliente
         self._restaurante = restaurante_id
         self._coletor = ColetorDaNuvem(uow)
         self._metricas = PublicadorDeMetricas(uow, cliente, restaurante_id)
+        self._rede_local = PublicadorDaRedeLocal(uow, cliente, restaurante_id, url_da_rede)
+        self._avisos = ColetorDeAvisos(uow, self._diferenca_do_turno)
+
+    def _diferenca_do_turno(self, caixa_id: int):
+        # Import tardio: `CaixaService` puxa o resto dos services, e o espelho
+        # sem avisos não precisa deles para subir.
+        from gestor_comercial.services.auth_service import AuthService
+        from gestor_comercial.services.caixa_service import CaixaService
+
+        return CaixaService(self._uow, AuthService(self._uow)).resumo(caixa_id).diferenca_total
+
+    def ciclo_dos_avisos(self, agora: datetime | None = None, lote: int = LOTE) -> int:
+        """Só os avisos: varre e envia. Devolve quantos documentos subiram. Nunca levanta."""
+        agora = agora or datetime.now()
+        try:
+            self._avisos.varrer(agora)
+        except Exception:  # noqa: BLE001
+            logger_do_app().exception("A varredura dos avisos falhou")
+            self._uow.rollback()
+            return 0
+        enviados, _ = self._enviar_lote(agora, lote)
+        return enviados
 
     def ciclo(self, agora: datetime | None = None, lote: int = LOTE) -> ResultadoDoCiclo:
         agora = agora or datetime.now()
         enfileirados = self._coletor.varrer(agora=agora)
+        try:
+            enfileirados += self._avisos.varrer(agora)
+        except Exception:  # noqa: BLE001 — aviso quebrado não segura as vendas
+            logger_do_app().exception("A varredura dos avisos falhou")
+            self._uow.rollback()
         enviados, falhas = self._enviar_lote(agora, lote)
         return ResultadoDoCiclo(
             enfileirados=enfileirados,
             enviados=enviados,
             falhas=falhas,
-            metricas=self._publicar_metricas(agora),
+            metricas=self._publicar_metricas(agora) + self._rede_local.publicar(agora),
         )
 
     def _publicar_metricas(self, agora: datetime) -> int:
@@ -185,7 +225,9 @@ class WorkerDaNuvem:
         abrir_uow: Callable[[], UnitOfWork] = UnitOfWork,
         leitor_de_pedidos: LeitorDePedidos | None = None,
         intervalo_dos_pedidos: float = SEGUNDOS_ENTRE_PEDIDOS,
+        url_da_rede: Callable[[], str | None] = lambda: None,
     ) -> None:
+        self._url_da_rede = url_da_rede
         self._cliente = cliente
         self._leitor = leitor_de_pedidos
         self._intervalo_dos_pedidos = intervalo_dos_pedidos
@@ -217,7 +259,7 @@ class WorkerDaNuvem:
         # que o que se injeta é a FÁBRICA de `UnitOfWork`, e não um pronto —
         # a suíte troca o banco sem poder trocar a thread que o abre.
         with self._abrir_uow() as uow:
-            espelho = EspelhoDaNuvem(uow, self._cliente, self._restaurante)
+            espelho = EspelhoDaNuvem(uow, self._cliente, self._restaurante, self._url_da_rede)
             # Sem leitor (o padrão) não existe processador: a nuvem segue só de saída.
             processador = (
                 ProcessadorDePedidos(uow, self._leitor, self._restaurante)
@@ -229,6 +271,8 @@ class WorkerDaNuvem:
                 if time.monotonic() >= proximo_espelho:
                     self._ciclo_do_espelho(espelho, uow)
                     proximo_espelho = time.monotonic() + self._intervalo
+                else:
+                    self._ciclo_dos_avisos(espelho, uow)
                 if processador is not None and self._ciclo_dos_pedidos(processador):
                     # Uma quitação mudou o saldo: o espelho republica o consumo AGORA,
                     # na mesma volta. Deixar para a próxima (depois da espera de 30 s)
@@ -236,11 +280,10 @@ class WorkerDaNuvem:
                     self._ciclo_do_espelho(espelho, uow)
                     proximo_espelho = time.monotonic() + self._intervalo
                 self.ciclos += 1
-                self._parar.wait(
-                    self._intervalo
-                    if processador is None
-                    else min(self._intervalo, self._intervalo_dos_pedidos)
-                )
+                espera = min(self._intervalo, SEGUNDOS_ENTRE_AVISOS)
+                if processador is not None:
+                    espera = min(espera, self._intervalo_dos_pedidos)
+                self._parar.wait(espera)
 
     def _ciclo_do_espelho(self, espelho: EspelhoDaNuvem, uow: UnitOfWork) -> None:
         try:
@@ -257,6 +300,13 @@ class WorkerDaNuvem:
             # Aqui é o fim da linha: o que escapar daqui mataria a
             # thread e o espelho pararia calado até o próximo boot.
             logger_do_app().exception("Ciclo do espelho da nuvem falhou")
+            uow.rollback()
+
+    def _ciclo_dos_avisos(self, espelho: EspelhoDaNuvem, uow: UnitOfWork) -> None:
+        try:
+            espelho.ciclo_dos_avisos()
+        except Exception:  # noqa: BLE001 — cinto: `ciclo_dos_avisos` já promete não levantar
+            logger_do_app().exception("Ciclo dos avisos falhou")
             uow.rollback()
 
     def _ciclo_dos_pedidos(self, processador: ProcessadorDePedidos) -> bool:
@@ -280,6 +330,7 @@ def subir(
     abrir_uow: Callable[[], UnitOfWork] = UnitOfWork,
     leitor_de_pedidos: LeitorDePedidos | None = None,
     intervalo_dos_pedidos: float = SEGUNDOS_ENTRE_PEDIDOS,
+    url_da_rede: Callable[[], str | None] = lambda: None,
 ) -> WorkerDaNuvem | None:
     """Sobe o espelho, ou devolve `None` sem reclamar. **Nunca levanta.**
 
@@ -299,6 +350,7 @@ def subir(
             abrir_uow,
             leitor_de_pedidos,
             intervalo_dos_pedidos,
+            url_da_rede,
         )
         worker.iniciar()
     except Exception:  # noqa: BLE001

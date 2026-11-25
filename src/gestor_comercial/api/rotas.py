@@ -73,6 +73,7 @@ def exigir_papel(*permitidos: Papel) -> Callable[..., ContextoDaRequisicao]:
     conjunto = frozenset(permitidos)
 
     def _dependencia(
+        request: Request,
         x_token_atendente: str | None = Header(default=None),
         contexto: ContextoDaRequisicao = Depends(contexto_da),
     ) -> ContextoDaRequisicao:
@@ -83,15 +84,25 @@ def exigir_papel(*permitidos: Papel) -> Callable[..., ContextoDaRequisicao]:
             )
         if papel not in conjunto:
             raise AcessoNegadoError("Este aparelho não tem permissão para esta operação.")
+        # A rota que trata o dono diferente (pedido como "Caixa", consumo
+        # dele sem assinatura) lê daqui. `request.state` e não um campo do
+        # contexto: o contexto é o mesmo para qualquer papel.
+        request.state.papel = papel
         return contexto
 
     _dependencia.papeis_permitidos = conjunto  # type: ignore[attr-defined]
     return _dependencia
 
 
-exigir_atendente = exigir_papel(Papel.ATENDENTE)
+# "Atendente" aqui é quem atende o salão: o garçom e, desde 2026-11-25, o dono
+# pelo "Bater pedidos" do app dele (ver o contrato, "Papel dono").
+exigir_atendente = exigir_papel(Papel.ATENDENTE, Papel.DONO)
 exigir_totem = exigir_papel(Papel.TOTEM)
-exigir_atendente_ou_totem = exigir_papel(Papel.ATENDENTE, Papel.TOTEM)
+exigir_atendente_ou_totem = exigir_papel(Papel.ATENDENTE, Papel.TOTEM, Papel.DONO)
+
+
+def _eh_o_dono(request: Request) -> bool:
+    return getattr(request.state, "papel", None) is Papel.DONO
 
 
 @roteador.get("/saude", response_model=schemas.Saude)
@@ -213,7 +224,8 @@ def lancar_pedido(
 
     try:
         comanda = _comanda_do_pedido(contexto, pedido, confirmar=False)
-        if pedido.funcionario_id is not None:
+        # O dono bate pedido como "Caixa": sem atendente, como o balcão do PDV.
+        if pedido.funcionario_id is not None and not _eh_o_dono(request):
             try:
                 contexto.comandas.definir_atendente(
                     comanda.id, pedido.funcionario_id, confirmar=False, somente_se_vazio=True
@@ -452,6 +464,7 @@ def fechar_conta(
 
 @roteador.get("/funcionarios", response_model=schemas.FuncionariosDoConsumo)
 def funcionarios_do_consumo(
+    request: Request,
     contexto: ContextoDaRequisicao = Depends(exigir_atendente),
 ) -> schemas.FuncionariosDoConsumo:
     """Os funcionários ativos, como no PDV: quem consome na conta e quem atende.
@@ -459,12 +472,17 @@ def funcionarios_do_consumo(
     O `cargo` vai junto para o app pôr os garçons primeiro na escolha de quem
     está atendendo (B2.2); a ordem continua a do nome.
     """
-    return schemas.FuncionariosDoConsumo(
-        funcionarios=[
-            schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome, cargo=f.cargo)
-            for f in contexto.funcionarios.listar_ativos()
-        ]
-    )
+    linhas = [
+        schemas.FuncionarioDoConsumo(id=f.id, nome=f.nome, cargo=f.cargo)
+        for f in contexto.funcionarios.listar_ativos()
+    ]
+    if _eh_o_dono(request):
+        # O dono só aparece para ele mesmo, e primeiro: é quem mais consome por aqui.
+        dono = contexto.funcionarios.funcionario_do_dono()
+        linhas.insert(
+            0, schemas.FuncionarioDoConsumo(id=dono.id, nome=dono.nome, cargo=dono.cargo, eh_dono=True)
+        )
+    return schemas.FuncionariosDoConsumo(funcionarios=linhas)
 
 
 @roteador.post(
@@ -494,6 +512,7 @@ def registrar_pagamento(
         funcionario_consumo_id=pagamento.funcionario_id,
         traco_assinatura=pagamento.assinatura,
         chave_idempotencia=pagamento.chave,
+        lancado_pelo_dono=_eh_o_dono(request),
     )
 
     impressao = None

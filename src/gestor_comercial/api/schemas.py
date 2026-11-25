@@ -256,6 +256,9 @@ class FuncionarioDoConsumo(BaseModel):
     # Aditivo (B2.2): o app põe os garçons primeiro em "quem está atendendo".
     # `None` no cadastro antigo sem cargo.
     cargo: str | None = None
+    # Aditivo (2026-11-25): `True` só na linha do próprio dono, que só o token do
+    # dono recebe. É por ela que o app sabe que este consumo dispensa assinatura.
+    eh_dono: bool = False
 
 
 class FuncionariosDoConsumo(RespostaBase):

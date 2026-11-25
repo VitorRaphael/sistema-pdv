@@ -47,6 +47,14 @@ class TipoMovimento(enum.Enum):
     # saiu da gaveta de verdade e não pode sumir do fechamento do turno).
 
 
+# O cargo do dono da loja (2026-11-25, "Bater pedidos" no app do dono). Fica
+# FORA de `CargoFuncionario` de propósito: ninguém escolhe este cargo no modal
+# de Funcionários nem pelo app. O Núcleo cria a única pessoa com ele
+# (`FuncionarioService.funcionario_do_dono`), e ela fica escondida de toda
+# lista — "o dono não aparece para ninguém além dele mesmo" (decisão do Vitor).
+CARGO_DONO = "Dono"
+
+
 class CargoFuncionario(enum.Enum):
     """Opções fixas do seletor "Cargo" em Funcionários (§3.13). Guardado
     como texto (`Funcionario.cargo` é `String`, não `Enum` de banco) para não

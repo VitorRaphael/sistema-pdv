@@ -75,6 +75,44 @@ O Núcleo mantém dois tokens independentes em `preferencias` (`token_atendente`
 
 As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-da-api-totem]].
 
+### Papel `dono` — "Bater pedidos" no app do dono (2026-11-25)
+
+Terceiro token, `token_dono` em `preferencias`, no mesmo header
+`X-Token-Atendente`. **Não tem QR**: o Núcleo o gera sozinho e o publica, junto
+com o endereço, no documento `restaurantes/{id}/rede/local` do Firestore
+(`{"url": "http://192.168.0.12:8000", "token": "<token_dono>", "atualizado_em": "..."}`),
+que só a conta do dono lê (regra já existente de `restaurantes/{id}/**`). O app do
+dono guarda o que leu e só volta à nuvem quando o Núcleo responde **401** ou não
+responde no endereço guardado. A venda continua 100% pela rede local; a nuvem só
+entrega a chave. O `url` passa pela mesma trava de rede privada do QR.
+
+Gerar ou revogar o token do atendente ou do totem não derruba o dono, e vice-versa.
+
+| Rota | Dono |
+|---|---|
+| `GET /api/v1/saude`, `GET /api/v1/cardapio`, `GET /api/v1/cardapio/fotos` | ✔ |
+| as rotas do atendente (mesas, pedidos, comandas, cancelamentos, pagamento, fechar-conta, funcionários, pagamentos) | ✔ |
+| as rotas do totem | **403** |
+
+Regras próprias do papel `dono`:
+
+- **Pedido sai como "Caixa".** `POST /pedidos` ignora `funcionario_id` quando o
+  token é do dono: a comanda nova fica sem atendente, como as do balcão do PDV.
+- **O dono existe como funcionário escondido** (cargo `Dono`, criado pelo
+  Núcleo na primeira vez que alguém precisa dele). Ele **não aparece** em
+  `GET /funcionarios` para o atendente, nem nas listas do PDV. Para o token do
+  dono, a resposta traz **uma linha a mais, a dele, com `"eh_dono": true`**
+  (campo aditivo; nas outras linhas ele não vem ou vem `false`;
+  `versao_contrato` continua 1).
+- **Consumo do próprio dono não pede assinatura e não vira saldo.**
+  `POST .../pagamentos` com `CONSUMO_INTERNO` e o `funcionario_id` do dono aceita
+  `assinatura: null`; o pagamento nasce quitado (baixa o estoque e sai no
+  relatório de consumo como "Dono", sem dívida a quitar). Esse `funcionario_id`
+  vindo de um token que **não** é do dono é **409**
+  (`"Este consumo só pode ser lançado pelo app do dono."`).
+- Consumo de **outra pessoa** lançado pelo dono segue a regra de sempre:
+  `funcionario_id` + `assinatura`.
+
 ## Rotas
 
 | Método | Rota | Para quê |
@@ -358,7 +396,8 @@ parcial = `impressao: null` (sem papel). Só dinheiro acima do restante gera
 Os ativos, na ordem do nome. Serve duas telas do app: **quem consome** (consumo
 interno, no pagamento) e **quem está atendendo** (B2.2, logo depois de parear).
 `cargo` (aditivo, 2026-11-22; `versao_contrato` continua 1) é o texto do
-cadastro — `Gerente`, `Caixa`, `Garçom`, `Cozinha` ou `Entregador` — ou `null`
+cadastro — `Gerente`, `Caixa`, `Garçom`, `Cozinha` ou `Entregador` (e `Dono`, só
+na linha `eh_dono` que o token do dono recebe) — ou `null`
 no cadastro antigo sem cargo; não existe cargo "Atendente". É por ele que o app
 põe os garçons primeiro na escolha de quem atende; a ordem da resposta não muda,
 e app que não conhece o campo o ignora.

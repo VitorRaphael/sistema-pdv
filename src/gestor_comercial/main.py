@@ -207,7 +207,15 @@ def main() -> int:
             # atrasaria o fechamento da janela.
             from gestor_comercial.nuvem.ligacao import ligar as ligar_espelho
 
-            ligar_espelho()
+            # O endereço é recalculado a cada ciclo, e não congelado no boot: o
+            # roteador pode trocar o IP da máquina com o PDV aberto, e o app do
+            # dono precisa do endereço de AGORA.
+            from gestor_comercial.api.servidor import ip_da_maquina
+
+            porta = servidor.porta if servidor is not None else None
+            ligar_espelho(
+                url_da_rede=lambda: f"http://{ip_da_maquina()}:{porta}" if porta else None
+            )
 
             janela = MainWindow(
                 auth_service,
