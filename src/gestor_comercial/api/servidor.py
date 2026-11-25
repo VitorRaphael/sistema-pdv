@@ -68,8 +68,17 @@ class ServidorLocal:
 
     @property
     def url(self) -> str:
-        """O endereço que vai dentro do QR, já montado."""
+        """O endereço da hora em que o servidor subiu (é o que vai para o log do boot)."""
         return f"http://{self.ip}:{self.porta}"
+
+    def url_atual(self) -> str:
+        """O endereço de AGORA, para o QR do garçom e a chave do dono (2026-11-25).
+
+        O servidor escuta em `0.0.0.0`, então continua atendendo quando o
+        roteador troca o IP da máquina; o que ficava velho era o endereço
+        anunciado. Recalcular custa um socket UDP sem pacote nenhum.
+        """
+        return f"http://{ip_da_maquina()}:{self.porta}"
 
     def encerrar(self, segundos: float = 3.0) -> None:
         """Pede parada e espera um pouco. Usado pela suíte; o PDV só morre."""

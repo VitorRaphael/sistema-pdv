@@ -113,8 +113,14 @@ class EspelhoDaNuvem:
         return CaixaService(self._uow, AuthService(self._uow)).resumo(caixa_id).diferenca_total
 
     def ciclo_dos_avisos(self, agora: datetime | None = None, lote: int = LOTE) -> int:
-        """Só os avisos: varre e envia. Devolve quantos documentos subiram. Nunca levanta."""
+        """Só os avisos (e a chave do dono): varre e envia. Devolve quantos subiram. Nunca levanta.
+
+        A chave da rede local vai neste ciclo curto: ela só sobe quando o IP ou o
+        token mudam, e o dono não pode ficar dois minutos sem caixa depois de o
+        roteador trocar o IP da máquina.
+        """
         agora = agora or datetime.now()
+        publicados = self._rede_local.publicar(agora)
         try:
             self._avisos.varrer(agora)
         except Exception:  # noqa: BLE001
@@ -122,7 +128,7 @@ class EspelhoDaNuvem:
             self._uow.rollback()
             return 0
         enviados, _ = self._enviar_lote(agora, lote)
-        return enviados
+        return enviados + publicados
 
     def ciclo(self, agora: datetime | None = None, lote: int = LOTE) -> ResultadoDoCiclo:
         agora = agora or datetime.now()

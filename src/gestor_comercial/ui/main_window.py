@@ -12,6 +12,8 @@ view isolada, como os testes manuais desta sessão já fizeram.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
@@ -93,7 +95,7 @@ class MainWindow(QMainWindow):
         pagamento_service: PagamentoService,
         impressao_service: ImpressaoService,
         funcionario_service: FuncionarioService,
-        url_do_servidor: str | None = None,
+        url_do_servidor: str | Callable[[], str] | None = None,
         ponte_do_servidor: PonteDoServidor | None = None,
         parent: QWidget | None = None,
     ) -> None:

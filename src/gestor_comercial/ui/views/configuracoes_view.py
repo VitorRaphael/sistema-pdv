@@ -98,7 +98,7 @@ class ConfiguracoesView(QWidget):
     def __init__(
         self,
         auth_service: AuthService,
-        url_do_servidor: str | None = None,
+        url_do_servidor: str | Callable[[], str] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)

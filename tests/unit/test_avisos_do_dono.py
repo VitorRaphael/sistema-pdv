@@ -168,3 +168,13 @@ def test_o_espelho_sobe_os_avisos_na_colecao_avisos(uow, caixas):
     assert enviados == 2
     ids = sorted(doc_id for col, doc_id in cliente.envios if col == "restaurantes/dev/avisos")
     assert ids[0].startswith("aviso_abertura-") and ids[1].startswith("aviso_movimento-")
+
+
+def test_o_ciclo_curto_tambem_publica_a_chave_do_dono(uow):
+    """IP trocado: o dono não pode esperar o ciclo de 2 minutos para achar o caixa."""
+    cliente = ClienteDeMemoria()
+    espelho = EspelhoDaNuvem(uow, cliente, "dev", lambda: "http://192.168.100.118:8000")
+
+    espelho.ciclo_dos_avisos(_depois())
+
+    assert cliente.documentos[("restaurantes/dev/rede", "local")]["url"] == "http://192.168.100.118:8000"

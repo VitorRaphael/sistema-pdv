@@ -165,3 +165,18 @@ def test_cartao_do_totem_gera_e_revoga_somente_o_token_do_totem(qapp, pareamento
 
     assert pareamento.token_atual(Papel.TOTEM) is None
     assert pareamento.token_atual(Papel.ATENDENTE) == token_atendente
+
+
+def test_o_qr_sai_com_o_ip_de_agora_quando_o_roteador_troca(qapp, pareamento):
+    """2026-11-25: o PDV abriu em .233, o roteador passou a máquina para .118 e o
+    QR continuava velho. Com o endereço como função, a tela que aparece de novo
+    já mostra o IP de agora."""
+    endereco = {"url": "http://192.168.100.233:8000"}
+    cartao = CartaoDePareamento(pareamento, lambda: endereco["url"])
+    cartao._botao_gerar.click()
+    assert cartao._endereco.text() == "http://192.168.100.233:8000"
+
+    endereco["url"] = "http://192.168.100.118:8000"
+    cartao.show()
+
+    assert cartao._endereco.text() == "http://192.168.100.118:8000"

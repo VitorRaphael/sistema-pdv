@@ -16,8 +16,10 @@ servidor puro, e essa cerca está explicada em `api/__init__.py`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -129,7 +131,7 @@ class CartaoDePareamento(QWidget):
     def __init__(
         self,
         pareamento: PareamentoService,
-        url_do_servidor: str | None,
+        url_do_servidor: str | Callable[[], str] | None,
         parent: QWidget | None = None,
         *,
         papel: Papel = Papel.ATENDENTE,
@@ -139,7 +141,9 @@ class CartaoDePareamento(QWidget):
         self._papel = papel
         # `None` quando o servidor não subiu (porta ocupada, por exemplo). A
         # tela precisa saber a diferença entre "ninguém pareou ainda" e "não há
-        # servidor para parear com".
+        # servidor para parear com". Uma função em vez de texto quer dizer "o
+        # endereço de agora": o roteador pode trocar o IP com o PDV aberto, e um
+        # QR com o IP velho deixa o celular do garçom sem caixa (2026-11-25).
         self._url_do_servidor = url_do_servidor
 
         layout = QVBoxLayout(self)
@@ -216,7 +220,10 @@ class CartaoDePareamento(QWidget):
         três handlers: o estado tem três formas (sem servidor, sem token,
         pareado) e é uma função só que decide como cada uma aparece.
         """
-        if self._url_do_servidor is None:
+        url_do_servidor = (
+            self._url_do_servidor() if callable(self._url_do_servidor) else self._url_do_servidor
+        )
+        if url_do_servidor is None:
             self._descricao.setText(TEXTO_SEM_SERVIDOR)
             self._qr.clear()
             self._endereco.setText("")
@@ -246,15 +253,21 @@ class CartaoDePareamento(QWidget):
 
         self._descricao.setText(texto_com)
         self._botao_gerar.setText("Gerar código novo")
-        self._endereco.setText(self._url_do_servidor)
+        self._endereco.setText(url_do_servidor)
         self._token.setText(f"Código: {token}")
-        pixmap = _pixmap_do_qr(url_de_pareamento(self._url_do_servidor, token, self._papel))
+        pixmap = _pixmap_do_qr(url_de_pareamento(url_do_servidor, token, self._papel))
         if pixmap is None:
             # Sem o `qrcode`: o endereço acima continua na tela, e é por ele que
             # o pareamento é feito à mão.
             self._qr.setText("(não foi possível desenhar o código)")
         else:
             self._qr.setPixmap(pixmap)
+
+    def showEvent(self, evento: QShowEvent) -> None:  # noqa: N802 — nome do Qt
+        """Toda vez que a tela de Configurações aparece, o QR sai com o IP de agora."""
+        super().showEvent(evento)
+        if callable(self._url_do_servidor):
+            self.atualizar()
 
     def _gerar(self) -> None:
         self._pareamento.gerar(self._papel)

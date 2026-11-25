@@ -210,12 +210,7 @@ def main() -> int:
             # O endereço é recalculado a cada ciclo, e não congelado no boot: o
             # roteador pode trocar o IP da máquina com o PDV aberto, e o app do
             # dono precisa do endereço de AGORA.
-            from gestor_comercial.api.servidor import ip_da_maquina
-
-            porta = servidor.porta if servidor is not None else None
-            ligar_espelho(
-                url_da_rede=lambda: f"http://{ip_da_maquina()}:{porta}" if porta else None
-            )
+            ligar_espelho(url_da_rede=servidor.url_atual if servidor is not None else (lambda: None))
 
             janela = MainWindow(
                 auth_service,
@@ -225,7 +220,8 @@ def main() -> int:
                 pagamento_service,
                 impressao_service,
                 funcionario_service,
-                url_do_servidor=servidor.url if servidor is not None else None,
+                # O QR do garçom também sai com o IP de agora (`url_atual`).
+                url_do_servidor=servidor.url_atual if servidor is not None else None,
                 ponte_do_servidor=ponte,
             )
             # Pai só depois de a janela existir: é o que mantém a ponte viva
