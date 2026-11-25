@@ -114,7 +114,9 @@ export function PareamentoTela({ aoParear, link }: Props) {
       // O leitor do sistema (Google) não abriu neste aparelho: o mesmo botão passa
       // a usar a câmera do app, e o motivo real fica na tela para quem for ajudar.
       setCameraDoApp(true);
-      setErro(`Leitor do sistema indisponível (${code ?? message ?? 'sem código'}). Usando a câmera do app.`);
+      setErro(
+        `Leitor do sistema indisponível (${code ?? 'sem código'}${message ? `: ${message}` : ''}). Usando a câmera do app.`,
+      );
     }
   }
 
