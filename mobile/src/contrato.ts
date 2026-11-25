@@ -182,7 +182,13 @@ export type ContaFechada = ContaParaPagamento & {
  * `cargo` é o texto do cadastro ("Garçom", "Caixa"…) ou `null`; opcional porque
  * PDV anterior à B2.2 não o manda.
  */
-export type FuncionarioDoConsumo = { id: number; nome: string; cargo?: string | null };
+export type FuncionarioDoConsumo = {
+  id: number;
+  nome: string;
+  cargo?: string | null;
+  /** Só na linha do próprio dono, que só o app do dono recebe (2026-11-25): consumo sem assinatura. */
+  eh_dono?: boolean;
+};
 
 export type FuncionariosDoConsumo = {
   versao_contrato: number;

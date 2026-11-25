@@ -77,8 +77,9 @@ type Props = {
   aoFalhar: (falha: FalhaDoNucleo) => void;
   /** Abre a conta da mesa (ver itens, cancelar). Só existe quando a mesa tem conta. */
   aoVerConta: () => void;
-  /** Quem está atendendo neste celular (B2.2): vai em todo pedido. */
-  funcionarioId: number;
+  /** Quem está atendendo neste celular (B2.2): vai em todo pedido. `null` no
+   * app do dono: o pedido sai como "Caixa". */
+  funcionarioId: number | null;
   /** O Núcleo recusou quem atende: o pedido anotado volta ao App, que pergunta de novo. */
   aoAtendenteRecusado: (mensagem: string, carrinho: LinhaDoCarrinho[]) => void;
   /** O pedido que estava anotado quando o Núcleo recusou quem atendia. */

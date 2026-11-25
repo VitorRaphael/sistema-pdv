@@ -2,7 +2,8 @@
  * O app do Projeto Turing — atendente (V2 Fase 2) e dono (V2 Fase 4).
  *
  * O fluxo do atendente é uma linha reta: parear → quem está atendendo → salão
- * → mesa → enviar → salão. Por isso a navegação é um estado e não uma biblioteca de rotas: são
+ * → mesa → enviar → salão. Do salão em diante é o `FluxoDoSalao` (2026-11-25),
+ * que o "Bater pedidos" do app do dono também usa. Por isso a navegação é um estado e não uma biblioteca de rotas: são
  * quatro telas, ninguém digita URL num food truck, e cada peça a mais é
  * superfície para manter numa coisa que precisa abrir rápido no celular do
  * garçom. A Fase 4 acrescentou um papel, não um labirinto: o fluxo do dono
@@ -50,7 +51,6 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { cores } from './src/cores';
 // Só a paleta (objeto puro): o tema do dono não traz Firebase para o App.tsx.
 import { cores as coresDoDono } from './src/dono/tema';
-import { MesaDoSalao, PedidoAceito } from './src/contrato';
 import { FluxoDoDono } from './src/dono/FluxoDoDono';
 import { FalhaDoNucleo, saude } from './src/nucleo';
 import { esquecerPapel, guardarPapel, papelGuardado } from './src/papel';
@@ -66,14 +66,10 @@ import {
   lerQr,
   recuperar,
 } from './src/pareamento';
-import { ContaTela } from './src/telas/ContaTela';
 import { EntradaTela } from './src/telas/EntradaTela';
+import { FluxoDoSalao, PedidoPendente } from './src/telas/FluxoDoSalao';
 import { PareamentoTela } from './src/telas/PareamentoTela';
-import { PagamentoTela } from './src/telas/PagamentoTela';
-import { LinhaDoCarrinho, PedidoTela } from './src/telas/PedidoTela';
 import { QuemSouTela } from './src/telas/QuemSouTela';
-import { ResultadoTela } from './src/telas/ResultadoTela';
-import { SalaoTela } from './src/telas/SalaoTela';
 import { FluxoDoTotem } from './src/telas/totem/FluxoDoTotem';
 import { temaTotem } from './src/totem/tema';
 import { Botao } from './src/ui';
@@ -92,13 +88,10 @@ type Tela =
       /** A mensagem do Núcleo quando quem atendia foi recusado num pedido. */
       aviso?: string;
       /** O pedido anotado que volta à mesa depois da nova escolha. */
-      pendente?: { mesa: MesaDoSalao; carrinho: LinhaDoCarrinho[] };
+      pendente?: PedidoPendente;
     }
-  | { nome: 'salao' }
-  | { nome: 'pedido'; mesa: MesaDoSalao; carrinho?: LinhaDoCarrinho[] }
-  | { nome: 'conta'; mesa: MesaDoSalao; comandaId: number }
-  | { nome: 'pagamento'; mesa: MesaDoSalao; comandaId: number; avisoDaPreConta: string | null }
-  | { nome: 'resultado'; mesa: MesaDoSalao; resultado: PedidoAceito }
+  /** Salão, mesa, conta e pagamento: tudo dentro do `FluxoDoSalao`. */
+  | { nome: 'salao'; pendente?: PedidoPendente }
   | { nome: 'app_velho'; mensagem: string };
 
 export default function App() {
@@ -107,8 +100,6 @@ export default function App() {
   /** Quem está atendendo neste celular (B2.2). `null` = ainda não escolheu. */
   const [atendente, setAtendente] = useState<AtendenteEscolhido | null>(null);
   const [loja, setLoja] = useState('Caixa');
-  /** Muda para pedir ao salão que releia — depois de enviar um pedido. */
-  const [recarregarSalao, setRecarregarSalao] = useState(0);
   /** Link de pareamento recebido e ainda não tratado (pode chegar durante a abertura). */
   const [linkPendente, setLinkPendente] = useState<string | null>(null);
 
@@ -300,11 +291,7 @@ export default function App() {
             aoEscolher={async (escolhido) => {
               await guardarAtendente(escolhido);
               setAtendente(escolhido);
-              setTela(
-                tela.pendente
-                  ? { nome: 'pedido', mesa: tela.pendente.mesa, carrinho: tela.pendente.carrinho }
-                  : { nome: 'salao' },
-              );
+              setTela({ nome: 'salao', pendente: tela.pendente });
             }}
             aoFalhar={aoFalhar}
           />
@@ -321,115 +308,20 @@ export default function App() {
         ) : null}
 
         {tela.nome === 'salao' && credenciais && atendente ? (
-          <SalaoTela
+          <FluxoDoSalao
             conexao={credenciais.conexao}
             loja={loja}
-            atendente={atendente.nome}
+            atendente={atendente}
+            pendente={tela.pendente}
             aoTrocarAtendente={() => setTela({ nome: 'quem_sou' })}
-            recarregarEm={recarregarSalao}
-            // Mesa com conta aberta abre a CONTA (itens, "Adicionar itens", "Fechar
-            // conta"); mesa livre vai direto ao cardápio abrir a conta.
-            aoEscolherMesa={(mesa) =>
-              setTela(
-                mesa.comanda_id !== null
-                  ? { nome: 'conta', mesa, comandaId: mesa.comanda_id }
-                  : { nome: 'pedido', mesa },
-              )
-            }
-            aoFalhar={aoFalhar}
-            aoDesconectar={desconectar}
-          />
-        ) : null}
-
-        {tela.nome === 'pedido' && credenciais && atendente ? (
-          <PedidoTela
-            conexao={credenciais.conexao}
-            mesa={tela.mesa}
-            funcionarioId={atendente.id}
-            carrinhoInicial={tela.carrinho}
-            aoAtendenteRecusado={async (mensagem, carrinho) => {
+            aoAtendenteRecusado={async (mensagem, pendente) => {
               // Quem estava guardado não vale mais: reabrir o app pergunta de novo.
               await esquecerAtendente();
               setAtendente(null);
-              setTela({ nome: 'quem_sou', aviso: mensagem, pendente: { mesa: tela.mesa, carrinho } });
-            }}
-            // Quem veio da conta ("Adicionar itens") volta para ela; mesa sem
-            // conta volta ao salão. Pedido anotado e não enviado nunca sai por
-            // aqui em silêncio: o PedidoTela pergunta antes (regra do PDV).
-            aoVoltar={() =>
-              setTela(
-                tela.mesa.comanda_id !== null
-                  ? { nome: 'conta', mesa: tela.mesa, comandaId: tela.mesa.comanda_id }
-                  : { nome: 'salao' },
-              )
-            }
-            aoEnviar={(resultado) =>
-              setTela({ nome: 'resultado', mesa: tela.mesa, resultado })
-            }
-            aoFalhar={aoFalhar}
-            aoVerConta={() =>
-              setTela({ nome: 'conta', mesa: tela.mesa, comandaId: tela.mesa.comanda_id ?? 0 })
-            }
-          />
-        ) : null}
-
-        {tela.nome === 'conta' && credenciais ? (
-          <ContaTela
-            conexao={credenciais.conexao}
-            comandaId={tela.comandaId}
-            numeroDaMesa={tela.mesa.numero}
-            aoVoltar={() => {
-              setRecarregarSalao((n) => n + 1);
-              setTela({ nome: 'salao' });
-            }}
-            aoAdicionarItens={() => setTela({ nome: 'pedido', mesa: tela.mesa })}
-            aoFecharConta={(avisoDaPreConta) =>
-              setTela({ nome: 'pagamento', mesa: tela.mesa, comandaId: tela.comandaId, avisoDaPreConta })
-            }
-            aoMudar={(total) => {
-              setRecarregarSalao((n) => n + 1);
-              // O cabeçalho da mesa mostra o total: sem isto ele voltaria velho.
-              setTela((atual) =>
-                atual.nome === 'conta' ? { ...atual, mesa: { ...atual.mesa, total } } : atual,
-              );
-            }}
-            aoCancelarConta={() => setTela({ nome: 'salao' })}
-            aoFalhar={aoFalhar}
-          />
-        ) : null}
-
-        {tela.nome === 'pagamento' && credenciais ? (
-          <PagamentoTela
-            conexao={credenciais.conexao}
-            comandaId={tela.comandaId}
-            numeroDaMesa={tela.mesa.numero}
-            avisoDaPreConta={tela.avisoDaPreConta}
-            aoVoltar={() => setTela({ nome: 'conta', mesa: tela.mesa, comandaId: tela.comandaId })}
-            aoMudar={() => setRecarregarSalao((n) => n + 1)}
-            aoConcluir={() => {
-              setRecarregarSalao((n) => n + 1);
-              setTela({ nome: 'salao' });
+              setTela({ nome: 'quem_sou', aviso: mensagem, pendente });
             }}
             aoFalhar={aoFalhar}
-          />
-        ) : null}
-
-        {tela.nome === 'resultado' ? (
-          <ResultadoTela
-            resultado={tela.resultado}
-            numeroDaMesa={tela.mesa.numero}
-            aoVoltarAoSalao={() => {
-              setRecarregarSalao((n) => n + 1);
-              setTela({ nome: 'salao' });
-            }}
-            aoContinuarNaMesa={() =>
-              // A mesa agora TEM conta aberta: o próximo pedido tem que ir pela
-              // comanda, senão o Núcleo recusa com 409 (mesa e comanda juntas).
-              setTela({
-                nome: 'pedido',
-                mesa: { ...tela.mesa, comanda_id: tela.resultado.comanda_id, status: 'OCUPADA', total: tela.resultado.total },
-              })
-            }
+            aoDesconectar={desconectar}
           />
         ) : null}
 

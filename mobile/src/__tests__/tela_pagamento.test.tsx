@@ -34,16 +34,31 @@ jest.mock('../nucleo', () => ({
   registrarPagamento: (...a: unknown[]) => mockNucleo.registrarPagamento(...a),
 }));
 
-// O quadro de assinatura precisa de gesto e medida reais; aqui ele é substituído
-// por um botão que entrega um traço pronto (a lógica do traço tem teste próprio).
-jest.mock('../telas/AssinaturaPad', () => {
-  const { Pressable, Text } = jest.requireActual('react-native');
+// A tela cheia de assinatura precisa de gesto e medida reais; aqui ela é
+// substituída por dois botões: um entrega um traço pronto (a lógica do traço tem
+// teste próprio), o outro é o X que desiste.
+jest.mock('../telas/AssinaturaTelaCheia', () => {
+  const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
-    AssinaturaPad: ({ aoMudar }: { aoMudar: (json: string | null) => void }) => (
-      <Pressable accessibilityLabel="Assinar" onPress={() => aoMudar('{"v":1,"w":300,"h":150,"tracos":[]}')}>
-        <Text>assinar</Text>
-      </Pressable>
-    ),
+    AssinaturaTelaCheia: ({
+      visivel,
+      aoConfirmar,
+      aoCancelar,
+    }: {
+      visivel: boolean;
+      aoConfirmar: (json: string) => void;
+      aoCancelar: () => void;
+    }) =>
+      visivel ? (
+        <View>
+          <Pressable accessibilityLabel="Assinar" onPress={() => aoConfirmar('{"v":1,"w":300,"h":150,"tracos":[]}')}>
+            <Text>assinar</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Cancelar assinatura" onPress={aoCancelar}>
+            <Text>x</Text>
+          </Pressable>
+        </View>
+      ) : null,
   };
 });
 
@@ -318,6 +333,7 @@ describe('consumo de funcionário', () => {
     await fireEvent.press(await screen.findByLabelText('Funcionário Ana'));
     expect(registrar().props.accessibilityState.disabled).toBe(true);
 
+    await fireEvent.press(screen.getByLabelText('Fazer assinatura'));
     await fireEvent.press(screen.getByLabelText('Assinar'));
     expect(registrar().props.accessibilityState.disabled).toBe(false);
 
@@ -337,12 +353,53 @@ describe('consumo de funcionário', () => {
     await montar();
     await fireEvent.press(screen.getByLabelText('Consumo'));
     await fireEvent.press(await screen.findByLabelText('Funcionário Ana'));
+    await fireEvent.press(screen.getByLabelText('Fazer assinatura'));
     await fireEvent.press(screen.getByLabelText('Assinar'));
 
     await fireEvent.press(screen.getByLabelText('Pix'));
     await fireEvent.press(screen.getByLabelText('Consumo'));
 
     expect(registrar().props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('o X da tela cheia desiste sem assinar', async () => {
+    await montar();
+    await fireEvent.press(screen.getByLabelText('Consumo'));
+    await fireEvent.press(await screen.findByLabelText('Funcionário Ana'));
+    await fireEvent.press(screen.getByLabelText('Fazer assinatura'));
+
+    await fireEvent.press(screen.getByLabelText('Cancelar assinatura'));
+
+    expect(screen.queryByLabelText('Assinar')).toBeNull();
+    expect(registrar().props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('o consumo do próprio dono (app do dono) vai sem assinatura', async () => {
+    mockNucleo.funcionariosDoConsumo.mockResolvedValue({
+      versao_contrato: 1,
+      funcionarios: [
+        { id: 9, nome: 'Dono', cargo: 'Dono', eh_dono: true },
+        { id: 3, nome: 'Ana', cargo: null },
+      ],
+    });
+    mockNucleo.registrarPagamento.mockResolvedValue(QUITOU());
+    await montar();
+
+    await fireEvent.press(screen.getByLabelText('Consumo'));
+    await fireEvent.press(await screen.findByLabelText('Funcionário Dono'));
+
+    expect(screen.queryByLabelText('Fazer assinatura')).toBeNull();
+    expect(screen.getByText('Seu consumo: não precisa de assinatura.')).toBeTruthy();
+    await fireEvent.press(registrar());
+    await waitFor(() =>
+      expect(mockNucleo.registrarPagamento).toHaveBeenCalledWith(CONEXAO, 48, {
+        forma: 'CONSUMO_INTERNO',
+        valor: '44,00',
+        funcionario_id: 9,
+        assinatura: null,
+        chave: expect.any(String),
+      }),
+    );
   });
 
   it('com o `cargo` na resposta (B2.2), a lista continua a do Núcleo: mesma ordem, só o nome', async () => {

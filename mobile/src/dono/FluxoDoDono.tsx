@@ -49,6 +49,9 @@ import { acompanharPedido, enviarPedido } from './quitacao';
 import { esquecer, tamanhoCadastrado } from './senha';
 import { DonoLogado, entrar, observarSessao, sair } from './sessao';
 import { vendasDoDia } from './vendas';
+import { lerAvisos } from './avisos';
+import { chaveDaNuvem, chaveGuardada, conectarNaLoja, esquecerChave, guardarChave } from './redeLocal';
+import { mesas } from '../nucleo';
 
 type Props = {
   /** Volta à porta de entrada — e esquece que este aparelho era do dono. */
@@ -216,6 +219,30 @@ function FluxoSemTema({ aoVoltar }: Props) {
   );
 
   // O canal da quitação com a nuvem, memorizado pelo mesmo motivo do `carregarVendas`.
+  const carregarAvisos = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : () => lerAvisos(ligacao.banco, restauranteId),
+    [ligacao, restauranteId],
+  );
+
+  // "Bater Pedidos": chave guardada → chave da nuvem, testada no caixa com
+  // `mesas` (rota que exige token). A venda vai pela Wi-Fi; a nuvem só entrega a chave.
+  const conectar = useMemo(
+    () =>
+      ligacao === null || restauranteId === null
+        ? null
+        : () =>
+            conectarNaLoja({
+              guardada: chaveGuardada,
+              daNuvem: () => chaveDaNuvem(ligacao.banco, restauranteId),
+              guardar: guardarChave,
+              testar: mesas,
+            }),
+    [ligacao, restauranteId],
+  );
+
   const canalDaQuitacao = useMemo(
     () =>
       ligacao === null || restauranteId === null
@@ -290,6 +317,8 @@ function FluxoSemTema({ aoVoltar }: Props) {
       carregarMetrica={carregarMetrica}
       carregarConsumo={carregarConsumo}
       canalDaQuitacao={canalDaQuitacao}
+      carregarAvisos={carregarAvisos}
+      conectarNaLoja={conectar}
       aoRecarregar={() => {
         setEstado({ nome: 'carregando' });
         setMetricas({ nome: 'carregando' });
@@ -297,6 +326,8 @@ function FluxoSemTema({ aoVoltar }: Props) {
       }}
       aoSair={async () => {
         await sair(ligacao.auth);
+        // A chave do caixa é desta conta: outro dono neste celular busca a dele.
+        await esquecerChave();
         // O `observarSessao` já derruba a tela para o login; voltar à porta de
         // entrada é o que faz o aparelho deixar de ser "do dono" — senão a
         // próxima abertura cairia num login que ninguém pediu.

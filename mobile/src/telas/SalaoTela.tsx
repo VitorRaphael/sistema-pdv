@@ -48,12 +48,12 @@ type Props = {
   loja: string;
   aoEscolherMesa: (mesa: MesaDoSalao) => void;
   aoFalhar: (falha: FalhaDoNucleo) => void;
-  /** Desparear este aparelho do caixa (o antigo botão de rodapé). */
-  aoDesconectar: () => void;
+  /** Desparear este aparelho do caixa (o antigo botão de rodapé). Sem ele (app do dono), não há ícone de sair. */
+  aoDesconectar?: () => void;
   /** O nome de quem está atendendo neste celular (B2.2). */
   atendente: string;
-  /** Volta à lista "Quem está atendendo?". */
-  aoTrocarAtendente: () => void;
+  /** Volta à lista "Quem está atendendo?". Sem ele (app do dono), não há "trocar". */
+  aoTrocarAtendente?: () => void;
   /** Muda quando algo aconteceu lá fora (um pedido foi enviado) e o salão
    * precisa ser lido de novo. */
   recarregarEm?: number;
@@ -173,15 +173,17 @@ export function SalaoTela({
             accessibilityIgnoresInvertColors
             style={estilos.logo}
           />
-          <Toque
-            accessibilityRole="button"
-            accessibilityLabel="Desconectar deste caixa"
-            onPress={aoDesconectar}
-            hitSlop={8}
-            style={estilos.sair}
-          >
-            <IconeSair cor={visual.textoFraco} tamanho={26} />
-          </Toque>
+          {aoDesconectar ? (
+            <Toque
+              accessibilityRole="button"
+              accessibilityLabel="Desconectar deste caixa"
+              onPress={aoDesconectar}
+              hitSlop={8}
+              style={estilos.sair}
+            >
+              <IconeSair cor={visual.textoFraco} tamanho={26} />
+            </Toque>
+          ) : null}
         </View>
 
         <View style={estilos.atendendo}>
@@ -189,15 +191,19 @@ export function SalaoTela({
             {'Atendente: '}
             <Text style={estilos.atendendoNome}>{atendente}</Text>
           </Text>
-          <Text style={estilos.atendendoTexto}>·</Text>
-          <Toque
-            accessibilityRole="button"
-            accessibilityLabel="Trocar quem está atendendo"
-            onPress={aoTrocarAtendente}
-            hitSlop={12}
-          >
-            <Text style={estilos.trocar}>trocar</Text>
-          </Toque>
+          {aoTrocarAtendente ? (
+            <>
+              <Text style={estilos.atendendoTexto}>·</Text>
+              <Toque
+                accessibilityRole="button"
+                accessibilityLabel="Trocar quem está atendendo"
+                onPress={aoTrocarAtendente}
+                hitSlop={12}
+              >
+                <Text style={estilos.trocar}>trocar</Text>
+              </Toque>
+            </>
+          ) : null}
         </View>
 
         <Text accessibilityRole="header" style={estilos.titulo}>

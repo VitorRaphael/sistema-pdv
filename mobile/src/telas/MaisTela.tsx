@@ -42,6 +42,22 @@ const ATALHOS_DO_MENU: readonly {
   corIcone: string;
 }[] = [
   {
+    id: 'vendas',
+    rotulo: 'Vendas',
+    descricao: 'Todas as vendas do dia, com itens e pagamentos',
+    icone: 'tendencia',
+    corFundo: cores.acentoSuave,
+    corIcone: cores.destaque,
+  },
+  {
+    id: 'caixa',
+    rotulo: 'Financeiro',
+    descricao: 'Turnos, sangrias, reforços e despesas',
+    icone: 'financeiro',
+    corFundo: cores.sucessoSuave,
+    corIcone: cores.sucesso,
+  },
+  {
     id: 'produtos',
     rotulo: 'Produtos',
     descricao: 'Ranking do que mais vende e fatia (%)',

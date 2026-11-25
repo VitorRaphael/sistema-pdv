@@ -5,18 +5,20 @@
  * daqui, e o teste confere o mapa sem montar tela. Acrescentar uma ferramenta é
  * uma linha nova neste arquivo.
  *
- * A barra inferior tem quatro abas limpas e espaçosas:
- *   Dashboard (`inicio`) · Vendas (`vendas`) · Financeiro (`caixa`) · Menu (`mais`).
+ * A barra inferior tem quatro abas (decisão do Vitor, 2026-11-25):
+ *   Visão Geral (`inicio`) · Bater Pedidos (`pedidos`) · Avisos (`avisos`) · Menu (`mais`).
  *
- * Tudo o que não está diretamente na barra (Produtos, Funcionários, Desempenho,
- * Horários) fica alcançável em um toque pelo Menu e pelos atalhos do
- * Dashboard, mantendo todas as telas da Fase 4 acessíveis.
+ * Tudo o que não está na barra (Vendas, Financeiro, Produtos, Funcionários,
+ * Desempenho, Horários) fica a um toque pelo Menu e pelos atalhos da Visão
+ * Geral, mantendo todas as telas da Fase 4 acessíveis.
  */
 
 import type { NomeDoIcone } from '../telas/Icone';
 
 export type IdDaFerramenta =
   | 'inicio'
+  | 'pedidos'
+  | 'avisos'
   | 'caixa'
   | 'vendas'
   | 'produtos'
@@ -41,12 +43,34 @@ export type Ferramenta = {
 export const FERRAMENTAS: readonly Ferramenta[] = [
   {
     id: 'inicio',
-    rotulo: 'Dashboard',
+    rotulo: 'Visão Geral',
     icone: 'inicio',
     descricao: 'Como foi o dia e o mês',
     pergunta: 'Como foi o dia?',
     vaiMostrar: ['Faturamento, lucro, vendas, ticket médio e cancelamentos', 'Projeção mensal e insights'],
     fonte: 'metricas',
+  },
+  {
+    id: 'pedidos',
+    rotulo: 'Bater Pedidos',
+    icone: 'pedido',
+    descricao: 'O app do atendente, na Wi-Fi da loja',
+    pergunta: 'Como lanço um pedido estando na loja?',
+    vaiMostrar: ['Salão, mesas, pedido e pagamento, como o garçom', 'Seu próprio consumo, sem assinatura'],
+    fonte: 'caixa da loja pela Wi-Fi (chave em rede/local)',
+  },
+  {
+    id: 'avisos',
+    rotulo: 'Avisos',
+    icone: 'alerta',
+    descricao: 'Tudo o que aconteceu no caixa',
+    pergunta: 'O que aconteceu no caixa?',
+    vaiMostrar: [
+      'Caixa aberto e fechado (certo, sobrando ou faltando)',
+      'Sangrias, reforços e despesas',
+      'Cada cancelamento: o quê, onde, quando, quem e por quê',
+    ],
+    fonte: 'avisos',
   },
   {
     id: 'caixa',
@@ -104,13 +128,13 @@ export const FERRAMENTAS: readonly Ferramenta[] = [
   },
 ] as const;
 
-/** As quatro abas da barra inferior: Dashboard, Vendas, Financeiro e Menu. */
-export type IdDaAba = 'inicio' | 'vendas' | 'caixa' | 'mais';
+/** As quatro abas da barra inferior: Visão Geral, Bater Pedidos, Avisos e Menu. */
+export type IdDaAba = 'inicio' | 'pedidos' | 'avisos' | 'mais';
 
 export const ABAS_DA_BARRA: readonly { id: IdDaAba; rotulo: string; icone: NomeDoIcone }[] = [
-  { id: 'inicio', rotulo: 'Dashboard', icone: 'inicio' },
-  { id: 'vendas', rotulo: 'Vendas', icone: 'tendencia' },
-  { id: 'caixa', rotulo: 'Financeiro', icone: 'financeiro' },
+  { id: 'inicio', rotulo: 'Visão Geral', icone: 'inicio' },
+  { id: 'pedidos', rotulo: 'Bater Pedidos', icone: 'pedido' },
+  { id: 'avisos', rotulo: 'Avisos', icone: 'alerta' },
   { id: 'mais', rotulo: 'Menu', icone: 'menu' },
 ];
 

@@ -19,10 +19,12 @@ Existe para virar, mais tarde, o site ou o vídeo explicativo do app (o texto é
 O app do dono **não soma, não divide, não arredonda e não prevê** nada. Todo número que aparece (valores, médias, porcentagens, barras, previsão) foi calculado no PDV, em centavos exatos, e chega pronto. Por isso as telas com escolha de período oferecem **Dia**, **Semana** (de segunda a domingo) e **Mês**, com setas para voltar no tempo: cada uma dessas escolhas é um resumo que o PDV já publica. Não existe "de tal dia a tal dia", porque esse recorte obrigaria o celular a somar. Quando o resumo de um período ainda não chegou, a tela diz "Sem dados neste período" e nunca mostra zero inventado.
 
 ## Índice
-- [Início](inicio.md): título da loja, barra de abas, card "Visão Geral"
+- [Visão Geral](inicio.md): título da loja, barra de abas, vendas do mês e análise de hoje
 - [Caixa](caixa.md): fechamento de cada turno, com os itens vendidos como na notinha do PDV
 - [Funcionários → Consumo](consumo.md): retiradas com assinatura e os itens levados
 - [Funcionários → Atendentes](atendentes.md): quem vendeu quanto no período e o ritmo de cada atendente
 - [Produtos](produtos.md): o ranking do período, do mais vendido ao menos vendido
 - [Vendas](vendas.md): a tabela do mês, dia a dia, e o total do mês
 - [Desempenho](desempenho.md): campeões de 30 dias, previsão da semana e do mês, melhores dias
+- [Bater Pedidos](bater-pedidos.md): o app do atendente dentro do app do dono, o consumo do dono e a assinatura em tela cheia
+- [Avisos](avisos.md): caixa aberto e fechado, sangrias, reforços, despesas e cancelamentos, com filtros

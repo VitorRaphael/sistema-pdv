@@ -32,6 +32,7 @@ export type NomeDoIcone =
   | 'conferido'
   | 'alerta'
   | 'consumo'
+  | 'pedido'
   | 'desempenho';
 
 type Props = { nome: NomeDoIcone; cor: string; tamanho?: number; espessura?: number };
@@ -205,6 +206,14 @@ function desenho(nome: NomeDoIcone, t: Traco) {
         <>
           <Path {...t} d="M12 4 21 19.5H3z" />
           <Path {...t} d="M12 10v4M12 17h.01" />
+        </>
+      );
+    case 'pedido':
+      // Prancheta com linhas: a comanda do garçom.
+      return (
+        <>
+          <Rect {...t} x="5.5" y="4.5" width="13" height="16" rx="2" />
+          <Path {...t} d="M9.5 3.5h5v2.5h-5zM9 11h6M9 14.5h6M9 18h3.5" />
         </>
       );
     case 'consumo':

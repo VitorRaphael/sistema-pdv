@@ -1,4 +1,4 @@
-# Dashboard (Início)
+# Visão Geral (Início)
 
 A primeira tela do app do dono. Responde: **"como está a minha loja hoje e neste mês?"**
 
@@ -9,7 +9,7 @@ A primeira tela do app do dono. Responde: **"como está a minha loja hoje e nest
 4. **Contexto e Insights**: cartão âmbar com a leitura prática do mês e do período — projeção mensal, alertas de métricas que pioraram (com dica de ação) ou resumo do que vai bem.
 5. **Vendas (7 dias)** (gráfico de linha comparando estes 7 dias contra os 7 anteriores), **Mais vendidos**, **Serviço** (situação do espelho) e a lista de **Ferramentas** (Produtos, Funcionários, Desempenho e Horários, cada uma uma vez só).
 
-A **barra inferior** tem quatro abas fixas sobre fundo branco: **Dashboard**, **Vendas**, **Financeiro** (Caixa) e **Menu** (que reúne Produtos, Funcionários, Desempenho, Horários e Conta). No Menu, a seção **Equipe · quem vendeu quanto** (o "Ver mais" e cada nome) abre **Funcionários** já na aba **Atendentes**; o atalho **Consumo da equipe em aberto** abre a aba **Consumo**.
+A **barra inferior** tem quatro abas fixas sobre fundo branco: **Visão Geral** (esta tela), **Bater Pedidos** ([guia](bater-pedidos.md)), **Avisos** ([guia](avisos.md), com a contagem dos não vistos) e **Menu** (que reúne Vendas, Financeiro, Produtos, Funcionários, Desempenho, Horários e Conta). No Menu, a seção **Equipe · quem vendeu quanto** (o "Ver mais" e cada nome) abre **Funcionários** já na aba **Atendentes**; o atalho **Consumo da equipe em aberto** abre a aba **Consumo**.
 
 **Produtos** mostra o ranking por quantidade vendida, com o faturamento e a fatia (%) de cada item; lucro e margem ficam em **Desempenho**.
 

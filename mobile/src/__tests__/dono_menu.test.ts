@@ -12,13 +12,23 @@ import {
 describe('menu do dono', () => {
   test('as ferramentas do escopo existem, sem repetição', () => {
     const ids = FERRAMENTAS.map((f) => f.id);
-    expect(ids).toEqual(['inicio', 'caixa', 'vendas', 'produtos', 'funcionarios', 'desempenho', 'horarios']);
+    expect(ids).toEqual([
+      'inicio',
+      'pedidos',
+      'avisos',
+      'caixa',
+      'vendas',
+      'produtos',
+      'funcionarios',
+      'desempenho',
+      'horarios',
+    ]);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('a barra tem quatro abas: Dashboard, Vendas, Financeiro e Menu', () => {
-    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'vendas', 'caixa', 'mais']);
-    expect(ABAS_DA_BARRA.map((a) => a.rotulo)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
+  test('a barra tem quatro abas: Visão Geral, Bater Pedidos, Avisos e Menu (2026-11-25)', () => {
+    expect(ABAS_DA_BARRA.map((a) => a.id)).toEqual(['inicio', 'pedidos', 'avisos', 'mais']);
+    expect(ABAS_DA_BARRA.map((a) => a.rotulo)).toEqual(['Visão Geral', 'Bater Pedidos', 'Avisos', 'Menu']);
   });
 
   test('ferramentas fora da barra mantêm a aba Menu acesa; as da barra acendem a própria aba', () => {
@@ -26,9 +36,11 @@ describe('menu do dono', () => {
     expect(abaDaFerramenta('funcionarios')).toBe('mais');
     expect(abaDaFerramenta('desempenho')).toBe('mais');
     expect(abaDaFerramenta('horarios')).toBe('mais');
-    expect(abaDaFerramenta('caixa')).toBe('caixa');
-    expect(abaDaFerramenta('vendas')).toBe('vendas');
+    expect(abaDaFerramenta('caixa')).toBe('mais');
+    expect(abaDaFerramenta('vendas')).toBe('mais');
     expect(abaDaFerramenta('inicio')).toBe('inicio');
+    expect(abaDaFerramenta('pedidos')).toBe('pedidos');
+    expect(abaDaFerramenta('avisos')).toBe('avisos');
   });
 
   test('toda ferramenta diz a pergunta e o que vai mostrar', () => {

@@ -7,7 +7,9 @@
  *    continua com o que falta e **nenhum papel sai** (o recibo é da conta
  *    fechada).
  *  - **Consumo** pede quem consumiu e a assinatura dele — é ela que prova a
- *    retirada, no lugar do PIN do gerente.
+ *    retirada, no lugar do PIN do gerente. A assinatura é feita em tela cheia
+ *    (`AssinaturaTelaCheia`, 2026-11-25). O consumo do **próprio dono**, que só
+ *    o app do dono vê (`eh_dono`), dispensa a assinatura: só ele lança.
  *
  * Regras que vêm do resto do app:
  *  - O app **não calcula dinheiro**: total, restante, "por pessoa" e troco
@@ -51,7 +53,7 @@ import {
   registrarPagamento,
 } from '../nucleo';
 import { Cartao, Toque, batida } from '../ui';
-import { AssinaturaPad } from './AssinaturaPad';
+import { AssinaturaTelaCheia } from './AssinaturaTelaCheia';
 import { TecladoDeNumeros } from './TecladoProprio';
 import { useFotosDoCardapio } from './useFotosDoCardapio';
 import { IconeCheck, IconeVoltar, MiniaturaDoProduto, numerosTabulares, visual } from './visualAtendente';
@@ -239,11 +241,13 @@ export function PagamentoTela({
   }
 
   const consumo = forma === 'CONSUMO_INTERNO';
+  const consumidor = funcionarios.find((f) => f.id === funcionarioId) ?? null;
+  const consumoDoDono = consumidor?.eh_dono === true;
   const podeRegistrar =
     forma !== null &&
     /[1-9]/.test(digitos) &&
     !enviando &&
-    (!consumo || (funcionarioId !== null && assinatura !== null));
+    (!consumo || (funcionarioId !== null && (consumoDoDono || assinatura !== null)));
 
   async function registrar() {
     // O botão desligado já impede, mas o segundo toque pode chegar antes de a
@@ -258,7 +262,7 @@ export function PagamentoTela({
         forma,
         valor,
         funcionario_id: consumo ? funcionarioId : null,
-        assinatura: consumo ? assinatura : null,
+        assinatura: consumo && !consumoDoDono ? assinatura : null,
         chave,
       });
       chaveDoPagamento.current.limpar();
@@ -330,7 +334,7 @@ export function PagamentoTela({
         style={estilos.lista}
         contentContainerStyle={estilos.conteudo}
         keyboardShouldPersistTaps="handled"
-        scrollEnabled={!assinando}
+        scrollEnabled
       >
         {avisoDaPreConta ? (
           <Cartao tom="aviso" style={estilos.cartaoAviso}>
@@ -431,7 +435,11 @@ export function PagamentoTela({
                     accessibilityLabel={`Funcionário ${f.nome}`}
                     accessibilityState={{ selected: funcionarioId === f.id }}
                     vibrar={false}
-                    onPress={() => setFuncionarioId(f.id)}
+                    onPress={() => {
+                      // A assinatura é de UMA pessoa: trocar quem consumiu pede outra.
+                      if (f.id !== funcionarioId) setAssinatura(null);
+                      setFuncionarioId(f.id);
+                    }}
                     style={[estilos.quemPilula, funcionarioId === f.id && estilos.quemPilulaAtiva]}
                   >
                     <Text
@@ -443,8 +451,35 @@ export function PagamentoTela({
                   </Toque>
                 ))}
               </View>
-              <Text style={[estilos.secao, estilos.valorRotulo]}>ASSINATURA</Text>
-              <AssinaturaPad aoMudar={setAssinatura} aoTocando={setAssinando} />
+              {consumidor === null ? null : consumoDoDono ? (
+                <Text style={[estilos.pagSub, estilos.valorRotulo]}>
+                  Seu consumo: não precisa de assinatura.
+                </Text>
+              ) : (
+                <>
+                  <Text style={[estilos.secao, estilos.valorRotulo]}>ASSINATURA</Text>
+                  <Toque
+                    accessibilityRole="button"
+                    accessibilityLabel={assinatura ? 'Assinar de novo' : 'Fazer assinatura'}
+                    onPress={() => setAssinando(true)}
+                    style={[estilos.assinar, assinatura !== null && estilos.assinado]}
+                  >
+                    {assinatura !== null ? <IconeCheck cor={visual.livre} tamanho={20} /> : null}
+                    <Text style={[estilos.assinarTexto, assinatura !== null && estilos.assinadoTexto]}>
+                      {assinatura !== null ? `Assinado por ${consumidor.nome} · assinar de novo` : 'Fazer assinatura'}
+                    </Text>
+                  </Toque>
+                </>
+              )}
+              <AssinaturaTelaCheia
+                visivel={assinando}
+                nome={consumidor?.nome ?? null}
+                aoConfirmar={(json) => {
+                  setAssinatura(json);
+                  setAssinando(false);
+                }}
+                aoCancelar={() => setAssinando(false)}
+              />
             </View>
           ) : null}
 
@@ -618,6 +653,22 @@ const estilos = StyleSheet.create({
   valorTexto: { flex: 1, color: visual.texto, fontSize: 32, fontWeight: '800' },
   valorVazio: { color: visual.textoFraco },
   consumo: { marginTop: 18 },
+  assinar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 52,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: visual.acento,
+    backgroundColor: visual.cartaoNoPedido,
+    paddingHorizontal: 14,
+  },
+  assinado: { borderStyle: 'solid', borderColor: visual.livreBorda, backgroundColor: visual.livreFundo },
+  assinarTexto: { color: visual.acentoDestaque, fontSize: 15, fontWeight: '700' },
+  assinadoTexto: { color: visual.livreTexto },
   quem: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   quemPilula: {
     height: 38,

@@ -1,6 +1,6 @@
 /**
  * O app do dono MONTADO, no redesign 2026-11-22:
- * - barra inferior com 4 abas (Dashboard, Vendas, Financeiro, Menu)
+ * - barra inferior com 4 abas (Visão Geral, Bater Pedidos, Avisos, Menu)
  * - Dashboard com cabeçalho da loja, vendas do mês com projeção e chips Out/Set/Ago,
  *   Análise de Hoje (2×2 KPIs + cancelamentos) e Contexto e Insights
  * - todas as ferramentas (Produtos, Funcionários, Desempenho, Horários, quitação)
@@ -14,8 +14,14 @@ import { EstadoDasMetricas, MetricasDoDia, lerComparativo, lerMetricasDoDia, ler
 import { lerPrevisao } from '../dono/previsao';
 import { ABAS_DA_BARRA, FERRAMENTAS, IdDaFerramenta } from '../dono/menu';
 import { cores } from '../dono/tema';
+import { MENSAGEM_FORA_DA_REDE } from '../dono/redeLocal';
 import { DonoCasca, EstadoDoInicio } from '../telas/DonoCasca';
 import { ProvedorDeTema } from '../ui';
+
+// O que os Avisos lembram (visto, apagado, filtro) mora no AsyncStorage: o mock oficial.
+jest.mock('@react-native-async-storage/async-storage', () =>
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 
 jest.mock('expo-crypto', () => ({
   getRandomBytesAsync: jest.fn(),
@@ -224,6 +230,8 @@ async function montar(m: EstadoDasMetricas = metricas(), estado: EstadoDoInicio 
           (({ 'mes-2026-11': MES, 'dia-2026-11-01': HOJE }) as Record<string, MetricasDoDia | null>)[id] ?? null,
         )}
         canalDaQuitacao={{ enviar: jest.fn(), acompanhar: jest.fn() }}
+        conectarNaLoja={jest.fn().mockResolvedValue({ ok: false, motivo: 'fora_da_rede', mensagem: MENSAGEM_FORA_DA_REDE })}
+        carregarAvisos={jest.fn().mockResolvedValue([])}
         aoRecarregar={jest.fn()}
         aoSair={jest.fn()}
       />
@@ -237,7 +245,7 @@ describe('Dashboard', () => {
     expect(screen.getByText('Scooby Lanches')).toBeTruthy();
     expect(screen.getByText('Última atualização: 01/11/2026 07:08')).toBeTruthy();
     const abas = screen.getAllByRole('tab').map((a) => a.props.accessibilityLabel);
-    expect(abas.slice(-4)).toEqual(['Dashboard', 'Vendas', 'Financeiro', 'Menu']);
+    expect(abas.slice(-4)).toEqual(['Visão Geral', 'Bater Pedidos', 'Avisos', 'Menu']);
   });
 
   it('com Contexto e Insights na tela, o sino leva até eles (A1-13)', async () => {
@@ -309,19 +317,21 @@ describe('Dashboard', () => {
   });
 });
 
-describe('a barra de abas', () => {
-  it('leva ao Financeiro (Caixa), com as barras das formas de pagamento', async () => {
+describe('a barra de abas e o Menu', () => {
+  it('o Menu leva ao Financeiro (Caixa), com as barras das formas de pagamento', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Financeiro' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Financeiro' }));
     expect(screen.getByText('O dinheiro bateu?')).toBeTruthy();
     expect(await screen.findByText('Por forma de pagamento')).toBeTruthy();
     expect(screen.getByText('Pix')).toBeTruthy();
     expect(screen.getByText('Diferença: R$ 0,00')).toBeTruthy();
   });
 
-  it('leva a Vendas', async () => {
+  it('o Menu leva a Vendas', async () => {
     await montar();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Vendas' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Vendas' }));
     expect(await screen.findByText('Vendas R$')).toBeTruthy();
     expect(screen.getByText('Novembro 2026')).toBeTruthy();
     expect(screen.getByText('Mês')).toBeTruthy();
@@ -415,7 +425,7 @@ describe('todas as ferramentas continuam alcançáveis pelo Menu e pelo Dashboar
     await montar();
     await fireEvent.press(screen.getByRole('button', { name: 'Horários' }));
     expect(screen.getByText('Quando a loja enche?')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Voltar para Dashboard' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar para Visão Geral' })).toBeTruthy();
   });
 });
 
@@ -428,6 +438,8 @@ describe('toda ferramenta tem caminho na UI e abre a tela certa', () => {
   // Um texto que só a tela da ferramenta mostra (não o rótulo, que também aparece nas listas).
   const MARCADOR: Record<IdDaFerramenta, string> = {
     inicio: 'Última atualização: 01/11/2026 07:08',
+    pedidos: MENSAGEM_FORA_DA_REDE,
+    avisos: 'Nenhum aviso aqui',
     caixa: 'O dinheiro bateu?',
     vendas: 'Dia a dia: valor, mesas, ticket, cancelamentos e consumo',
     produtos: 'O que mais vende, do primeiro ao último',
