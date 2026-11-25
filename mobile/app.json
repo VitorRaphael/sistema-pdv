@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Projeto Turing",
+    "name": "Scooby Lanches",
     "slug": "projeto-turing-atendente",
     "scheme": "gestorcomercial",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,14 +12,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0F0F0E",
+        "backgroundColor": "#FF7802",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundImage": "./assets/android-icon-background.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.projetoturing.atendente",
-      "versionCode": 7,
+      "versionCode": 8,
       "permissions": [
         "android.permission.CAMERA"
       ]
