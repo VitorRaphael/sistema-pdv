@@ -569,7 +569,7 @@ def _versao_da_foto(imagem_path: str | None) -> str | None:
 def vitrine_do_totem(
     contexto: ContextoDaRequisicao = Depends(exigir_totem),
 ) -> schemas.VitrineTotem:
-    """O cardápio arrumado para o cliente: seções, adicionais, combos e sugestões."""
+    """O cardápio arrumado para o cliente: seções, adicionais, combos, complementos e sugestões."""
     from gestor_comercial.services.vitrine_service import VitrineService
 
     vitrine = VitrineService(contexto.uow).montar()
@@ -602,8 +602,22 @@ def vitrine_do_totem(
                     )
                     for oferta in item.combos
                 ],
+                complemento_id=item.complemento_id,
             )
             for item in vitrine.produtos
+        ],
+        complementos=[
+            schemas.ComplementoDaVitrine(
+                id=complemento.id,
+                titulo=complemento.titulo,
+                caixas=[
+                    schemas.CaixaDoComplemento(
+                        titulo=caixa.titulo, tipo=caixa.tipo, produto_ids=list(caixa.produto_ids)
+                    )
+                    for caixa in complemento.caixas
+                ],
+            )
+            for complemento in vitrine.complementos
         ],
         sugestoes=(
             None

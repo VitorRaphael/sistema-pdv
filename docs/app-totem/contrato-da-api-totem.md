@@ -174,7 +174,6 @@ totem mostra. Só entra produto **vendável agora** (a mesma regra de `/cardapio
 {
   "versao_contrato": 1,
   "secoes": [
-    {"id": "mais-pedidos", "nome": "Mais pedidos", "filtros": [], "produto_ids": [294, 295, 301]},
     {"id": "3", "nome": "Lanches",
      "filtros": [{"id": 7, "nome": "Podrão", "produto_ids": [174, 173]},
                  {"id": 9, "nome": "Artesanais", "produto_ids": [158]}],
@@ -183,20 +182,33 @@ totem mostra. Só entra produto **vendável agora** (a mesma regra de `/cardapio
   "produtos": [
     {"id": 177, "nome": "X-Tudo Duplo", "preco": "20.00", "descricao": "Pão, 2 Hamburgueres, ...",
      "is_combo": false, "foto": "9f2c41aa", "adicionais": [303, 302, 281, 283],
-     "combos": [{"produto_id": 298, "economia": "9.00"}]},
+     "combos": [], "complemento_id": 1},
     {"id": 283, "nome": "Adicional - Bacon", "preco": "2.50", "descricao": null,
-     "is_combo": false, "foto": null, "adicionais": [], "combos": []}
+     "is_combo": false, "foto": null, "adicionais": [], "combos": [], "complemento_id": null}
   ],
-  "sugestoes": {"secao_id": "6", "produto_ids": [115, 120, 118, 124]}
+  "sugestoes": {"secao_id": "6", "produto_ids": [115, 120, 118, 124]},
+  "complementos": [
+    {"id": 1, "titulo": "Turbine seu Lanche",
+     "caixas": [{"titulo": "Combos", "tipo": "PRODUTOS", "produto_ids": [266, 267]},
+                {"titulo": "Porções", "tipo": "PRODUTOS", "produto_ids": [253, 256, 257]},
+                {"titulo": "Bebidas", "tipo": "PRODUTOS", "produto_ids": [115, 119, 120]},
+                {"titulo": "Adicionais", "tipo": "ADICIONAIS", "produto_ids": []}]}
+  ]
 }
 ```
 
 - **`secoes`** em ordem de exibição. `id` é texto (a seção automática
-  `"mais-pedidos"` não tem linha no banco). `filtros` são as subcategorias da
+  `"outros"` não tem linha no banco). `filtros` são as subcategorias da
   seção, em ordem; `produto_ids` da seção é a união deles, na mesma ordem. Seção
   sem nenhum produto vendável **não vem**.
-- **`"mais-pedidos"`**: até 6 produtos com mais unidades vendidas (não
-  canceladas) nos últimos 30 dias, sem adicional. Só vem com **3 ou mais**.
+- A seção automática `"mais-pedidos"` **não existe mais** (o Vitor a tirou na
+  segunda rodada, 2026-11-26). App que ainda a trate não quebra: ela só não vem.
+- **Seção desligada** no banco não vem, e as subcategorias dela **saem do
+  totem** (não caem em `"outros"`): é como "Doces" e as subcategorias de
+  adicional ficam fora.
+- **Produto fora da grade** (`vitrine_produtos_fora_da_grade`) não aparece em
+  seção nenhuma, mas vem em `produtos`: ele é oferecido dentro de uma caixa
+  ("Combo Fritas + Coca KS" só junto do lanche).
 - Subcategoria que não foi posta em nenhuma seção, e produto sem subcategoria,
   vão para a seção final `"outros"` ("Mais opções"): produto novo cadastrado no
   PDV **nunca some do totem** por falta de configuração.
@@ -207,11 +219,23 @@ totem mostra. Só entra produto **vendável agora** (a mesma regra de `/cardapio
   subcategoria do item; num combo, da subcategoria do seu **componente
   principal** (o de maior preço unitário).
 - **`combos`**: combos vendáveis em que este produto é o componente principal,
-  com quantidade 1. `economia` = soma avulsa dos componentes − preço do combo,
+  com quantidade 1. **Vazio** quando o produto tem `complemento_id` (as caixas
+  substituem o "virar combo"). `economia` = soma avulsa dos componentes − preço do combo,
   calculada em `Decimal` no Núcleo; `null` quando não há economia. O app mostra
   como veio.
 - **`sugestoes`**: tela única no fim do pedido. O app só a mostra se **nenhum**
   item da sacola pertencer à seção `secao_id`. `null` se não configurada.
+- **`complemento_id`** (acréscimo da segunda rodada): o complemento que a folha
+  deste produto abre, ou `null`. Vem da subcategoria do produto.
+- **`complementos`**: título da folha ("Turbine seu Lanche", "Escolha sua
+  bebida") e as **caixas** em ordem. Caixa `"PRODUTOS"` lista itens vendáveis e
+  que não são adicional; o app os põe no pedido como **linhas próprias** (item
+  comum, sem `adicionais`, nada novo para o Núcleo conferir). Caixa
+  `"ADICIONAIS"` vem com `produto_ids` vazio: mostra os `adicionais` do próprio
+  produto, que vão no campo `adicionais` do item, como antes. Caixa sem nada
+  vendável não vem; complemento sem caixa nenhuma não vem, e os produtos dele
+  ficam com `complemento_id: null`. Núcleo da primeira rodada não manda os dois
+  campos: o app trata ausente como `null`/`[]`.
 
 ### `GET /api/v1/totem/fotos/{produto_id}`
 

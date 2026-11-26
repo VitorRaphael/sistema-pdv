@@ -73,7 +73,7 @@ O Núcleo mantém dois tokens independentes em `preferencias` (`token_atendente`
 | `GET /api/v1/mesas`, `POST /api/v1/pedidos`, `GET /api/v1/comandas/{id}`, cancelamentos, `GET /api/v1/comandas/{id}/pagamento`, `POST .../fechar-conta`, `GET /api/v1/funcionarios`, `POST .../pagamentos` | ✔ | **403** |
 | `GET /api/v1/totem/vitrine`, `GET /api/v1/totem/fotos/{id}`, `POST /api/v1/totem/previa`, `POST /api/v1/totem/pedidos`, `POST /api/v1/totem/sair` | **403** | ✔ |
 
-As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-da-api-totem]].
+As rotas exclusivas do Totem estão especificadas em [[docs/app-totem/contrato-da-api-totem]]. `GET /totem/vitrine` ganhou `complemento_id` e `complementos` (aditivos) e perdeu a seção automática `"mais-pedidos"` em 2026-11-26.
 
 ### Papel `dono` — "Bater pedidos" no app do dono (2026-11-25)
 

@@ -14,6 +14,15 @@ pedido recusa:
   de menor id), e só conta se vier com quantidade 1 — "2 X-Tudo + 2 Fritas"
   não é o X-Tudo "virando combo", é outro pedido.
 
+E duas regras da folha (segunda rodada, 2026-11-26):
+
+* produto cuja subcategoria tem **complemento** ("Turbine seu Lanche") abre a
+  folha com as caixas dele, e a oferta "Quer virar combo?" não aparece: as
+  caixas já trazem o combo de fritas e bebida;
+* caixa `PRODUTOS` só lista o que está à venda e não é adicional (adicional
+  sem lanche não vai para a cozinha); caixa vazia some, e complemento sem caixa
+  nenhuma também.
+
 Dinheiro: a economia do combo é calculada aqui, em `Decimal`, e sai como texto.
 O app nunca soma.
 """
@@ -22,21 +31,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from decimal import Decimal
 
 from gestor_comercial.domain.produto import Produto
+from gestor_comercial.domain.vitrine import TIPO_CAIXA_PRODUTOS
 from gestor_comercial.repository.unit_of_work import UnitOfWork
 from gestor_comercial.services.dinheiro import ZERO, dinheiro
 from gestor_comercial.services.transacao import transacional
 
-ID_MAIS_PEDIDOS = "mais-pedidos"
-NOME_MAIS_PEDIDOS = "Mais pedidos"
 ID_OUTROS = "outros"
 NOME_OUTROS = "Mais opções"
-MAIS_PEDIDOS_DIAS = 30
-MAIS_PEDIDOS_LIMITE = 6
-MAIS_PEDIDOS_MINIMO = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +69,22 @@ class ProdutoDaVitrine:
     produto: Produto
     adicionais: tuple[int, ...]
     combos: tuple[OfertaDeCombo, ...]
+    complemento_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CaixaDoComplemento:
+    titulo: str
+    tipo: str
+    # Vazio na caixa `ADICIONAIS`: os ids vêm de `ProdutoDaVitrine.adicionais`.
+    produto_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ComplementoDaVitrine:
+    id: int
+    titulo: str
+    caixas: tuple[CaixaDoComplemento, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +98,7 @@ class Vitrine:
     secoes: tuple[SecaoDaVitrine, ...]
     produtos: tuple[ProdutoDaVitrine, ...]
     sugestoes: Sugestoes | None = None
+    complementos: tuple[ComplementoDaVitrine, ...] = ()
 
 
 def componente_principal(
@@ -137,8 +158,7 @@ class VitrineService:
     # A vitrine
     # ------------------------------------------------------------------
 
-    def montar(self, agora: datetime | None = None) -> Vitrine:
-        agora = agora or datetime.now()
+    def montar(self) -> Vitrine:
         vendaveis = self.uow.produtos.listar_para_lancamento()
         por_id = {p.id: p for p in vendaveis}
         precos = {p.id: dinheiro(p.preco) for p in vendaveis}
@@ -179,17 +199,38 @@ class VitrineService:
                 OfertaDeCombo(produto_id=combo_id, economia=economia if economia > ZERO else None)
             )
 
-        produtos = tuple(
-            ProdutoDaVitrine(
-                produto=p,
-                adicionais=aceitos(p),
-                combos=tuple(sorted(ofertas.get(p.id, ()), key=lambda o: (precos[o.produto_id], o.produto_id))),
-            )
-            for p in vendaveis
-        )
+        complementos: list[ComplementoDaVitrine] = []
+        complemento_da_sub: dict[int, int] = {}
+        for gravado in self.uow.vitrine.complementos():
+            caixas = []
+            for caixa in gravado.caixas:
+                if caixa.tipo != TIPO_CAIXA_PRODUTOS:
+                    caixas.append(CaixaDoComplemento(caixa.titulo, caixa.tipo, ()))
+                    continue
+                ids = tuple(p for p in caixa.produto_ids if p in por_id and p not in ids_de_adicionais)
+                if ids:
+                    caixas.append(CaixaDoComplemento(caixa.titulo, caixa.tipo, ids))
+            if not caixas:
+                continue
+            complementos.append(ComplementoDaVitrine(gravado.id, gravado.titulo, tuple(caixas)))
+            for sub in gravado.subcategoria_ids:
+                complemento_da_sub[sub] = gravado.id
 
-        # Produtos que aparecem na grade: vendáveis e que não são adicional.
-        na_grade = [p for p in vendaveis if p.id not in ids_de_adicionais]
+        def montar_produto(p: Produto) -> ProdutoDaVitrine:
+            complemento_id = complemento_da_sub.get(p.subcategoria_id) if p.subcategoria_id is not None else None
+            combos = (
+                ()
+                if complemento_id is not None
+                else tuple(sorted(ofertas.get(p.id, ()), key=lambda o: (precos[o.produto_id], o.produto_id)))
+            )
+            return ProdutoDaVitrine(produto=p, adicionais=aceitos(p), combos=combos, complemento_id=complemento_id)
+
+        produtos = tuple(montar_produto(p) for p in vendaveis)
+
+        # Produtos que aparecem na grade: vendáveis, que não são adicional e
+        # que ninguém tirou da grade.
+        fora_da_grade = self.uow.vitrine.produtos_fora_da_grade()
+        na_grade = [p for p in vendaveis if p.id not in ids_de_adicionais and p.id not in fora_da_grade]
         por_sub: dict[int | None, list[int]] = {}
         nomes_sub: dict[int, str] = {}
         for p in na_grade:
@@ -198,17 +239,8 @@ class VitrineService:
                 nomes_sub[p.subcategoria_id] = p.subcategoria.nome
 
         secoes: list[SecaoDaVitrine] = []
-        mais_pedidos = [
-            pid
-            for pid in self.uow.vitrine.mais_vendidos(
-                agora - timedelta(days=MAIS_PEDIDOS_DIAS), MAIS_PEDIDOS_LIMITE + len(ids_de_adicionais)
-            )
-            if pid in por_id and pid not in ids_de_adicionais
-        ][:MAIS_PEDIDOS_LIMITE]
-        if len(mais_pedidos) >= MAIS_PEDIDOS_MINIMO:
-            secoes.append(SecaoDaVitrine(ID_MAIS_PEDIDOS, NOME_MAIS_PEDIDOS, (), tuple(mais_pedidos)))
-
-        usadas: set[int] = set()
+        # Subcategoria de seção desligada ("Doces") sai do totem de vez.
+        usadas: set[int] = self.uow.vitrine.subcategorias_fora_do_totem()
         secao_de_sub: dict[int, str] = {}
         for secao_id, nome, subcategorias in self.uow.vitrine.secoes():
             filtros = []
@@ -251,4 +283,6 @@ class VitrineService:
             secao = secao_de_sub.get(por_id[ids_sugeridos[0]].subcategoria_id) or ID_OUTROS
             sugestoes = Sugestoes(secao_id=secao, produto_ids=ids_sugeridos)
 
-        return Vitrine(secoes=tuple(secoes), produtos=produtos, sugestoes=sugestoes)
+        return Vitrine(
+            secoes=tuple(secoes), produtos=produtos, sugestoes=sugestoes, complementos=tuple(complementos)
+        )

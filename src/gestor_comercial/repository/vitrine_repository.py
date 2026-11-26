@@ -7,20 +7,36 @@ totem no PDV fraco da loja, então nada de uma consulta por produto.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from typing import NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gestor_comercial.domain.combo_item import ComboItem
-from gestor_comercial.domain.comanda import Comanda
-from gestor_comercial.domain.item_comanda import ItemComanda
 from gestor_comercial.domain.vitrine import (
     AdicionalDaSubcategoria,
+    VitrineComplemento,
+    VitrineComplementoCaixa,
+    VitrineComplementoProduto,
+    VitrineComplementoSubcategoria,
+    VitrineProdutoForaDaGrade,
     VitrineSecao,
     VitrineSecaoSubcategoria,
     VitrineSugestao,
 )
+
+
+class CaixaGravada(NamedTuple):
+    titulo: str
+    tipo: str
+    produto_ids: tuple[int, ...]
+
+
+class ComplementoGravado(NamedTuple):
+    id: int
+    titulo: str
+    subcategoria_ids: tuple[int, ...]
+    caixas: tuple[CaixaGravada, ...]
 
 
 class VitrineRepository:
@@ -95,26 +111,58 @@ class VitrineRepository:
             )
         ]
 
-    def mais_vendidos(self, desde: datetime, limite: int) -> list[int]:
-        """Produtos com mais unidades vendidas desde `desde`, sem adicional.
-
-        Conta item não cancelado de comanda não cancelada, pela data de
-        abertura da comanda (`lancado_em` é NULL nos itens antigos). Adicional
-        lançado como filho (`item_pai_id`) não conta: "Bacon" não é o que o
-        cliente veio comprar.
-        """
-        unidades = func.sum(ItemComanda.quantidade)
-        stmt = (
-            select(ItemComanda.produto_id, unidades)
-            .join(Comanda, Comanda.id == ItemComanda.comanda_id)
-            .where(
-                ItemComanda.cancelado.is_(False),
-                ItemComanda.item_pai_id.is_(None),
-                Comanda.aberta_em >= desde,
-                Comanda.cancelada_em.is_(None),
+    def subcategorias_fora_do_totem(self) -> set[int]:
+        """Subcategorias de seção desligada: não aparecem nem em "Mais opções"."""
+        return set(
+            self.session.scalars(
+                select(VitrineSecaoSubcategoria.subcategoria_id)
+                .join(VitrineSecao, VitrineSecao.id == VitrineSecaoSubcategoria.secao_id)
+                .where(VitrineSecao.ativo.is_(False))
             )
-            .group_by(ItemComanda.produto_id)
-            .order_by(unidades.desc(), ItemComanda.produto_id)
-            .limit(limite)
         )
-        return [produto_id for produto_id, _ in self.session.execute(stmt)]
+
+    def produtos_fora_da_grade(self) -> set[int]:
+        return set(self.session.scalars(select(VitrineProdutoForaDaGrade.produto_id)))
+
+    def complementos(self) -> list[ComplementoGravado]:
+        """Os complementos da folha, com subcategorias, caixas e produtos, em 3 consultas."""
+        cabecas = self.session.execute(
+            select(VitrineComplemento.id, VitrineComplemento.titulo).order_by(VitrineComplemento.id)
+        ).all()
+        if not cabecas:
+            return []
+        subcategorias: dict[int, list[int]] = defaultdict(list)
+        for complemento_id, subcategoria_id in self.session.execute(
+            select(VitrineComplementoSubcategoria.complemento_id, VitrineComplementoSubcategoria.subcategoria_id)
+            .order_by(VitrineComplementoSubcategoria.id)
+        ):
+            subcategorias[complemento_id].append(subcategoria_id)
+
+        produtos: dict[int, list[int]] = defaultdict(list)
+        for caixa_id, produto_id in self.session.execute(
+            select(VitrineComplementoProduto.caixa_id, VitrineComplementoProduto.produto_id).order_by(
+                VitrineComplementoProduto.caixa_id, VitrineComplementoProduto.ordem, VitrineComplementoProduto.id
+            )
+        ):
+            produtos[caixa_id].append(produto_id)
+
+        caixas: dict[int, list[CaixaGravada]] = defaultdict(list)
+        for caixa_id, complemento_id, titulo, tipo in self.session.execute(
+            select(
+                VitrineComplementoCaixa.id,
+                VitrineComplementoCaixa.complemento_id,
+                VitrineComplementoCaixa.titulo,
+                VitrineComplementoCaixa.tipo,
+            ).order_by(VitrineComplementoCaixa.complemento_id, VitrineComplementoCaixa.ordem, VitrineComplementoCaixa.id)
+        ):
+            caixas[complemento_id].append(CaixaGravada(titulo, tipo, tuple(produtos.get(caixa_id, ()))))
+
+        return [
+            ComplementoGravado(
+                id=complemento_id,
+                titulo=titulo,
+                subcategoria_ids=tuple(subcategorias.get(complemento_id, ())),
+                caixas=tuple(caixas.get(complemento_id, ())),
+            )
+            for complemento_id, titulo in cabecas
+        ]

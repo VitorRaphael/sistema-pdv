@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -27,6 +26,11 @@ from gestor_comercial.domain.subcategoria import Subcategoria
 from gestor_comercial.domain.usuario import Usuario
 from gestor_comercial.domain.vitrine import (
     AdicionalDaSubcategoria,
+    VitrineComplemento,
+    VitrineComplementoCaixa,
+    VitrineComplementoProduto,
+    VitrineComplementoSubcategoria,
+    VitrineProdutoForaDaGrade,
     VitrineSecao,
     VitrineSecaoSubcategoria,
     VitrineSugestao,
@@ -292,29 +296,100 @@ def test_sugestoes_dizem_a_secao_que_dispensa_a_tela(api, cardapio, cabecalho_to
     assert corpo["sugestoes"] == {"secao_id": str(cardapio.secao_bebidas.id), "produto_ids": [cardapio.coca.id]}
 
 
-def test_mais_pedidos_aparece_primeiro(uow, auth, caixa_aberto, cardapio):
+def test_nao_ha_mais_secao_de_mais_pedidos(uow, auth, caixa_aberto, cardapio):
+    """O Vitor tirou "Mais pedidos" (2026-11-26): vender muito não cria seção."""
     from gestor_comercial.services.vitrine_service import VitrineService
 
     servico = ComandaService(uow, auth)
-    for produto, quantidade in ((cardapio.x_tudo, 5), (cardapio.coca, 3), (cardapio.fritas, 2)):
-        servico.criar_pedido_totem(
-            [
-                ItemParaLancar(
-                    produto_id=produto.id,
-                    quantidade=quantidade,
-                    adicionais=(AdicionalParaLancar(cardapio.bacon.id, 1),) if produto is cardapio.x_tudo else (),
-                )
-            ],
-            str(uuid.uuid4()),
-        )
+    for produto, quantidade in ((cardapio.x_tudo, 5), (cardapio.coca, 3), (cardapio.x_egg, 2)):
+        servico.criar_pedido_totem([ItemParaLancar(produto_id=produto.id, quantidade=quantidade)], str(uuid.uuid4()))
 
     vitrine = VitrineService(uow).montar()
-    assert vitrine.secoes[0].id == "mais-pedidos"
-    assert vitrine.secoes[0].produto_ids == (cardapio.x_tudo.id, cardapio.coca.id, cardapio.fritas.id)
+    assert [s.nome for s in vitrine.secoes] == ["Combos", "Lanches", "Bebidas", "Extras", "Mais opções"]
 
-    # Daqui a 31 dias as vendas já não contam: com menos de 3, a seção some.
-    depois = VitrineService(uow).montar(agora=datetime.now() + timedelta(days=31))
-    assert depois.secoes[0].id != "mais-pedidos"
+
+def test_secao_desligada_tira_as_subcategorias_do_totem(api, uow, cardapio, cabecalho_totem):
+    desligada = VitrineSecao(nome="Fora do totem", ordem=9, ativo=False)
+    uow.session.add(desligada)
+    uow.session.flush()
+    uow.session.add(VitrineSecaoSubcategoria(secao_id=desligada.id, subcategoria_id=cardapio.novidade.id, ordem=1))
+    uow.commit()
+
+    corpo, produtos = _vitrine(api, cabecalho_totem)
+    secoes = {s["nome"]: s for s in corpo["secoes"]}
+    assert "Fora do totem" not in secoes
+    # As Fritas não caem em "Mais opções": só o Pastel, sem subcategoria.
+    assert secoes["Mais opções"]["produto_ids"] == [cardapio.sem_sub.id]
+    assert cardapio.fritas.id in produtos
+
+
+def test_produto_fora_da_grade_continua_na_lista_de_produtos(api, uow, cardapio, cabecalho_totem):
+    uow.session.add(VitrineProdutoForaDaGrade(produto_id=cardapio.combo_duplo.id))
+    uow.commit()
+
+    corpo, produtos = _vitrine(api, cabecalho_totem)
+    secoes = {s["nome"]: s for s in corpo["secoes"]}
+    assert secoes["Combos"]["produto_ids"] == [cardapio.combo.id]
+    assert cardapio.combo_duplo.id in produtos
+
+
+def _complemento(uow, titulo, subcategorias, caixas):
+    complemento = VitrineComplemento(titulo=titulo)
+    uow.session.add(complemento)
+    uow.session.flush()
+    for sub in subcategorias:
+        uow.session.add(VitrineComplementoSubcategoria(complemento_id=complemento.id, subcategoria_id=sub.id))
+    for ordem, (titulo_caixa, tipo, itens) in enumerate(caixas, start=1):
+        caixa = VitrineComplementoCaixa(complemento_id=complemento.id, titulo=titulo_caixa, tipo=tipo, ordem=ordem)
+        uow.session.add(caixa)
+        uow.session.flush()
+        for posicao, produto in enumerate(itens, start=1):
+            uow.session.add(VitrineComplementoProduto(caixa_id=caixa.id, produto_id=produto.id, ordem=posicao))
+    uow.commit()
+    return complemento
+
+
+def test_complemento_do_lanche_troca_a_oferta_de_combo_pelas_caixas(api, uow, cardapio, cabecalho_totem):
+    complemento = _complemento(
+        uow,
+        "Turbine seu Lanche",
+        [cardapio.podrao],
+        [
+            # Adicional numa caixa de produtos não entra: sem lanche, não vai à cozinha.
+            ("Combos", "PRODUTOS", [cardapio.combo, cardapio.bacon]),
+            ("Bebidas", "PRODUTOS", [cardapio.coca]),
+            ("Adicionais", "ADICIONAIS", []),
+        ],
+    )
+
+    corpo, produtos = _vitrine(api, cabecalho_totem)
+    assert corpo["complementos"] == [
+        {
+            "id": complemento.id,
+            "titulo": "Turbine seu Lanche",
+            "caixas": [
+                {"titulo": "Combos", "tipo": "PRODUTOS", "produto_ids": [cardapio.combo.id]},
+                {"titulo": "Bebidas", "tipo": "PRODUTOS", "produto_ids": [cardapio.coca.id]},
+                {"titulo": "Adicionais", "tipo": "ADICIONAIS", "produto_ids": []},
+            ],
+        }
+    ]
+    assert produtos[cardapio.x_tudo.id]["complemento_id"] == complemento.id
+    # As caixas já trazem combo e bebida: "Quer virar combo?" sai.
+    assert produtos[cardapio.x_tudo.id]["combos"] == []
+    assert produtos[cardapio.x_tudo.id]["adicionais"] == [cardapio.ovo.id, cardapio.bacon.id]
+    assert produtos[cardapio.coca.id]["complemento_id"] is None
+
+
+def test_caixa_sem_nada_a_oferecer_some_e_complemento_vazio_tambem(api, uow, cardapio, cabecalho_totem):
+    # Só um adicional na caixa de produtos: nada a oferecer.
+    _complemento(uow, "Escolha sua bebida", [cardapio.podrao], [("Bebidas", "PRODUTOS", [cardapio.bacon])])
+
+    corpo, produtos = _vitrine(api, cabecalho_totem)
+    assert corpo["complementos"] == []
+    assert produtos[cardapio.x_tudo.id]["complemento_id"] is None
+    # Sem complemento, a folha volta a oferecer o combo.
+    assert produtos[cardapio.x_tudo.id]["combos"] == [{"produto_id": cardapio.combo.id, "economia": "4.00"}]
 
 
 # ----------------------------------------------------------------------

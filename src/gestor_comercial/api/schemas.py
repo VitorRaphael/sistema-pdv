@@ -366,6 +366,22 @@ class ProdutoDaVitrine(BaseModel):
     foto: str | None = None
     adicionais: list[int] = Field(default_factory=list)
     combos: list[ComboOferecido] = Field(default_factory=list)
+    # O complemento da folha ("Turbine seu Lanche"); `None` = folha sem caixas.
+    complemento_id: int | None = None
+
+
+class CaixaDoComplemento(BaseModel):
+    titulo: str
+    # "ADICIONAIS": os do próprio produto (`ProdutoDaVitrine.adicionais`), que
+    # viram filhos dele; "PRODUTOS": itens que entram como linha própria.
+    tipo: Literal["ADICIONAIS", "PRODUTOS"]
+    produto_ids: list[int] = Field(default_factory=list)
+
+
+class ComplementoDaVitrine(BaseModel):
+    id: int
+    titulo: str
+    caixas: list[CaixaDoComplemento]
 
 
 class SugestoesDaVitrine(BaseModel):
@@ -379,6 +395,7 @@ class VitrineTotem(RespostaBase):
     secoes: list[SecaoDaVitrine]
     produtos: list[ProdutoDaVitrine]
     sugestoes: SugestoesDaVitrine | None = None
+    complementos: list[ComplementoDaVitrine] = Field(default_factory=list)
 
 
 class PreviaTotem(RespostaBase):

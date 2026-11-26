@@ -33,14 +33,18 @@ ficou fora do repositório; os pontos que decidiram o desenho estão abaixo.
 início (Comer aqui / Para levar) → cardápio → [sugestão] → revisão → nome → número do pedido
 ```
 
-- **Início**: logo e os dois botões. Um toque e o cliente está no cardápio.
-- **Cardápio em três colunas** (tablet deitado): seções à esquerda, grade de 3
+- **Início**: só a logo, grande, a pergunta e os dois cartões (sem borda de
+  cor, destacados por sombra; "Para levar" com uma caixa de viagem em traço
+  cinza). Um toque e o cliente está no cardápio.
+- **Cardápio em três colunas** (tablet deitado): seções à esquerda (sem a caixa
+  com o nome da loja; a saída do quiosque é segurar 5 s o título da seção), grade de 3
   no meio (foto, nome, 1 linha de descrição, preço grande), **sacola sempre à
   vista** à direita. Filtros (as subcategorias) no topo quando a seção tem mais
   de um.
-- **Toque no cartão**: item com adicional ou combo abre a **folha**; o resto
-  entra direto na sacola.
-- **Folha do lanche**: foto grande, descrição, "Quer virar combo?" (com o preço
+- **Toque no cartão**: item com caixas, adicional ou combo abre a **folha**; o
+  resto entra direto na sacola (sobremesa entra direto).
+- **Folha do lanche** (segunda rodada): ver §Segunda rodada. Sem complemento,
+  continua: foto, descrição inteira, "Quer virar combo?" (com o preço
   do combo e a economia), "Turbine seu pedido" (adicionais com `− 0 +` e o
   preço de cada um), observação pelo teclado próprio. Nada vem marcado. Os dois
   botões de baixo têm o mesmo tamanho: "← Voltar" e "Adicionar só o lanche" (ou
@@ -62,19 +66,22 @@ recebia o bacon solto; agora são 2 toques dentro da folha.
 
 ## As seções (vitrine-padrão)
 
-Montadas pela migração `b3f8e1d6c2a7`, casando pelo nome:
+Montadas pela migração `b3f8e1d6c2a7` e rearrumadas pela `c4e9a2f7d1b3`,
+casando pelo nome:
 
 | # | Seção | Subcategorias |
 |---|---|---|
-| — | ⭐ Mais pedidos | automática: até 6 mais vendidos em 30 dias, só com 3 ou mais |
-| 1 | Combos | Combos e Promoções |
-| 2 | Lanches | Podrão, Podrão Picanha, Podrão Frango, Artesanais, Smashs, Cachorro Quente |
-| 3 | Batatas e Porções | Porções, Batatas Malucas |
-| 4 | Churrasco | Jantinhas, Espetos, Tábuas na Brasa, Pratos Compartilhados, Acompanhamentos, Guarnições Extras |
-| 5 | Bebidas | Refrigerantes, Sucos e Vitaminas, Refrescos, Alcoólicos, Drinks, Doses |
-| 6 | Sobremesas | Açaí, Milk-Shake |
-| 7 | Doces | Doces (do Caixa) |
+| 1 | Lanches | Podrão, Podrão Picanha, Podrão Frango, Artesanais, Smashs, Cachorro Quente |
+| 2 | Churrasco | Jantinhas, Espetos, Tábuas na Brasa, Pratos Compartilhados, Acompanhamentos, Guarnições Extras |
+| 3 | Bebidas | Refrigerantes, Sucos e Vitaminas, Refrescos, Alcoólicos, Drinks, Doses |
+| 4 | Combos | Combos e Promoções (sem "Combo Fritas + Coca KS" e "+ Guaracamp") |
+| 5 | Sobremesas | Açaí, Milk-Shake |
+| 6 | Batatas e Porções | Porções, Batatas Malucas (o Vitor não citou na nova ordem; ficou por último) |
+| — | Doces | **desligada**: Doces (do Caixa) fora do totem |
+| — | Fora do totem | **desligada**: Adicionais, Adicionais Açaí |
 | — | Mais opções | automática: subcategoria nova que ninguém pôs em seção |
+
+"⭐ Mais pedidos" saiu na segunda rodada.
 
 Sugestão do fim: Coca Cola Lata, Guaraná Lata, Coca KS, Guaracamp.
 
@@ -86,13 +93,40 @@ Sugestão do fim: Coca Cola Lata, Guaraná Lata, Coca KS, Guaracamp.
 | Smashs | Carne Smash, Ovo Extra, Cheddar Cremoso, Bacon |
 | Podrão, Picanha, Frango, Cachorro Quente | Grá File, Ovo Extra, Cheddar, Bacon |
 | Porções, Batatas Malucas | Bacon, Calabresa, Requeijão, Frango, Cheddar |
-| Açaí | Banana, Creme de Avelã, Manga, Morango |
 
 Produto que é adicional de algum grupo **sai da grade** e só aparece na folha.
 Combo aceita os adicionais do seu componente principal (o de maior preço).
 
+Os adicionais do Açaí saíram na segunda rodada: sobremesa entra direto na sacola.
+
+## Segunda rodada (2026-11-26)
+
+Pedido do Vitor: ao escolher um lanche, o cliente fecha tudo na mesma folha.
+A folha ganha um **complemento**: um título e caixas que abrem uma de cada vez
+(todas começam fechadas). Caixa de **adicionais** vira filho do lanche, como
+antes; caixa de **produtos** entra no pedido como linha própria. Com
+complemento, o "Quer virar combo?" sai.
+
+| Folha | Subcategorias | Caixas |
+|---|---|---|
+| Turbine seu Lanche | os 6 grupos de Lanches | Combos (Combo Fritas + Coca KS, Combo Fritas + Guaracamp) · Porções (Fritas Simples Pequena, Fritas Simples Grande, Fritas Com Cheddar e Bacon) · Bebidas (as latas, Guaracamp, H2O, Água Sem Gás, Água Com Gás) · Adicionais (os do grupo) |
+| Escolha sua bebida | Jantinhas | só Bebidas, direto, sem caixa para abrir |
+| Turbine seu Espeto | Espetos | Bebidas (as do lanche) · Porções (Combo Simples, Combo Especial, Combo Executivo, Batata Frita Simples, Arroz, Feijão, Farofa, Vinagrete) |
+| Turbine seu Churrasco | Pratos Compartilhados, Tábuas na Brasa | Bebidas (Coca Cola 2,0L, Coca Cola 2,0L Zero + as do lanche) · Porções (Fritas Simples Grande, Fritas Com Cheddar e Bacon, Aipim, Batata de 50,00, Batata de 60,00 + as do espeto) |
+
+"As latas" = Coca Cola Lata, Coca Cola Lata Zero, Guaraná Lata, Guaraná Lata
+Zero, Fanta Laranja Lata, Fanta Uva, Sprite Lata, Schweppes Lata. "Fritas
+grandes com cheddar e bacon" é a "Fritas Com Cheddar e Bacon" do PDV; "Fanta
+Uva" entrou como lata pelo preço (R$ 8,00, igual às latas). Coca KS não está
+na lista do Vitor e ficou de fora das caixas.
+
+A folha mostra a **descrição inteira** embaixo da foto, e cada coluna rola
+sozinha: descrição longa nunca é cortada. Editando uma linha da sacola, a folha
+mostra só os adicionais (o que veio das outras caixas já é linha própria).
+
 ## Combo
 
+(Desde a segunda rodada, só nas folhas **sem** complemento, como as batatas.)
 Oferecido na folha de um produto quando ele é o **componente principal** de um
 combo à venda (o de maior preço, com quantidade 1), e só se todos os
 componentes estão à venda. Hoje: X-Tudo Duplo → 298, Artesanal Bacon → 296,
