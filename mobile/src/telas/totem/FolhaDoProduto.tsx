@@ -1,5 +1,14 @@
-import { ReactNode, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ReactNode, useMemo, useRef, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import { AdicionalDoItem, ProdutoDaVitrine } from '../../contrato';
 import {
@@ -24,6 +33,9 @@ import { PainelObservacao } from './PainelObservacao';
  * - nada vem marcado; o cliente escolhe;
  * - com várias caixas, todas começam fechadas e abre uma de cada vez: o
  *   cliente vê as opções de uma vez e só desce na que quiser;
+ * - a folha tem altura FIXA (a tela menos a margem): abrir uma caixa não
+ *   estica nem encolhe a folha, só o conteúdo rola, e a caixa aberta sobe
+ *   para o topo da rolagem;
  * - o adicional vira filho do item; o que vem das outras caixas entra no
  *   pedido como linha própria;
  * - "Voltar" e "Adicionar" têm o mesmo tamanho, sem frase que constranja.
@@ -72,6 +84,13 @@ export function FolhaDoProduto({
   const { width, height } = useWindowDimensions();
   // Em tela estreita (aparelho em pé) a foto vai em cima e as opções embaixo.
   const empilhada = width < LARGURA_PARA_FOLHA_LADO_A_LADO;
+  const compacta = width < LARGURA_PARA_STEPPER_GRANDE;
+  const alturaDaFolha = Math.max(320, height - 2 * MARGEM_DA_FOLHA);
+  // Onde cada caixa está dentro da rolagem, para levar a caixa aberta ao topo.
+  const rolagem = useRef<ScrollViewInstance>(null);
+  const yDasOpcoes = useRef(0);
+  const yDoBlocoDeCaixas = useRef(0);
+  const rolarParaCaixa = useRef<number | null>(null);
   // A foto não engole a coluna: nome, descrição inteira e preço cabem embaixo.
   const ladoDaFoto = Math.round(Math.min(empilhada ? width * 0.5 : 332, height * 0.36));
 
@@ -132,6 +151,7 @@ export function FolhaDoProduto({
         return (
           <LinhaComStepper
             key={item.id}
+            compacta={compacta}
             nome={nomeDoAdicional(item.nome)}
             preco={`+ ${formatarReais(item.preco)}`}
             quantidade={quantidades.get(item.id) ?? 0}
@@ -143,6 +163,7 @@ export function FolhaDoProduto({
       return (
         <LinhaComStepper
           key={item.id}
+          compacta={compacta}
           nome={item.nome}
           preco={formatarReais(item.preco)}
           foto={<FotoDoProduto produto={item} fonteDaFoto={fonteDaFoto} estilo={estilos.fotoLinha} tamanhoDaLetra={24} />}
@@ -170,19 +191,31 @@ export function FolhaDoProduto({
     );
   } else if (complemento && caixas.length > 1) {
     blocoDoComplemento = (
-      <View style={estilos.bloco}>
+      <View style={estilos.bloco} onLayout={(e) => (yDoBlocoDeCaixas.current = e.nativeEvent.layout.y)}>
         <Text style={estilos.tituloBloco}>{complemento.titulo}</Text>
         {caixas.map((caixa, indice) => {
           const aberta = caixaAberta === indice;
           const escolhidos = escolhidosNaCaixa(caixa);
           return (
-            <View key={caixa.titulo} style={[estilos.caixa, aberta && estilos.caixaAberta]}>
+            <View
+              key={caixa.titulo}
+              style={[estilos.caixa, aberta && estilos.caixaAberta]}
+              onLayout={(e) => {
+                if (rolarParaCaixa.current !== indice) return;
+                rolarParaCaixa.current = null;
+                rolagem.current?.scrollTo({
+                  y: Math.max(0, yDasOpcoes.current + yDoBlocoDeCaixas.current + e.nativeEvent.layout.y - 12),
+                  animated: true,
+                });
+              }}
+            >
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: aberta }}
                 accessibilityLabel={`${aberta ? 'Fechar' : 'Abrir'} ${caixa.titulo}`}
                 onPress={() => {
                   aoInteragir();
+                  rolarParaCaixa.current = aberta ? null : indice;
                   setCaixaAberta(aberta ? null : indice);
                 }}
                 style={estilos.cabecaCaixa}
@@ -226,9 +259,7 @@ export function FolhaDoProduto({
             >
               <FotoDoProduto produto={combo} fonteDaFoto={fonteDaFoto} estilo={estilos.fotoCombo} tamanhoDaLetra={28} />
               <View style={estilos.textoCombo}>
-                <Text style={estilos.nomeCombo} numberOfLines={2}>
-                  {combo.nome}
-                </Text>
+                <Text style={estilos.nomeCombo}>{combo.nome}</Text>
                 <Text style={estilos.precoCombo}>
                   {formatarReais(combo.preco)}
                   {oferta.economia ? (
@@ -303,11 +334,13 @@ export function FolhaDoProduto({
             aoInteragir={aoInteragir}
           />
         ) : (
-          <View style={estilos.folha}>
+          <View testID="folha-do-produto" style={[estilos.folha, { height: alturaDaFolha }]}>
             {empilhada ? (
-              <ScrollView style={estilos.corpo}>
+              <ScrollView ref={rolagem} style={estilos.corpo}>
                 <View style={[estilos.colunaFoto, estilos.colunaFotoEmpilhada]}>{colunaDaFoto}</View>
-                <View style={estilos.conteudoOpcoes}>{opcoes}</View>
+                <View style={estilos.conteudoOpcoes} onLayout={(e) => (yDasOpcoes.current = e.nativeEvent.layout.y)}>
+                  {opcoes}
+                </View>
               </ScrollView>
             ) : (
               // Cada coluna rola sozinha: a descrição longa nunca é cortada
@@ -316,7 +349,7 @@ export function FolhaDoProduto({
                 <ScrollView style={estilos.colunaFotoLado} contentContainerStyle={estilos.colunaFoto}>
                   {colunaDaFoto}
                 </ScrollView>
-                <ScrollView style={estilos.colunaOpcoes} contentContainerStyle={estilos.conteudoOpcoes}>
+                <ScrollView ref={rolagem} style={estilos.colunaOpcoes} contentContainerStyle={estilos.conteudoOpcoes}>
                   {opcoes}
                 </ScrollView>
               </View>
@@ -351,6 +384,7 @@ export function FolhaDoProduto({
 }
 
 function LinhaComStepper({
+  compacta,
   nome,
   preco,
   foto,
@@ -358,6 +392,7 @@ function LinhaComStepper({
   limite,
   aoMudar,
 }: {
+  compacta: boolean;
   nome: string;
   preco: string;
   foto?: ReactNode;
@@ -369,18 +404,20 @@ function LinhaComStepper({
     <View style={[estilos.linha, quantidade > 0 && estilos.linhaAtiva]}>
       {foto}
       <View style={estilos.textoLinha}>
-        <Text style={estilos.nomeLinha} numberOfLines={2}>
-          {nome}
-        </Text>
+        <Text style={estilos.nomeLinha}>{nome}</Text>
         <Text style={estilos.precoLinha}>{preco}</Text>
       </View>
-      <View style={estilos.stepper}>
+      <View style={[estilos.stepper, compacta && estilos.stepperCompacto]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Tirar ${nome}`}
           disabled={quantidade === 0}
           onPress={() => aoMudar(-1)}
-          style={[estilos.botaoStepper, quantidade === 0 && estilos.botaoStepperDesligado]}
+          style={[
+            estilos.botaoStepper,
+            compacta && estilos.botaoStepperCompacto,
+            quantidade === 0 && estilos.botaoStepperDesligado,
+          ]}
         >
           <Text style={estilos.textoStepper}>−</Text>
         </Pressable>
@@ -390,7 +427,7 @@ function LinhaComStepper({
           accessibilityLabel={`Adicionar ${nome}`}
           disabled={quantidade >= limite}
           onPress={() => aoMudar(1)}
-          style={[estilos.botaoStepper, estilos.botaoStepperMais]}
+          style={[estilos.botaoStepper, compacta && estilos.botaoStepperCompacto, estilos.botaoStepperMais]}
         >
           <Text style={[estilos.textoStepper, estilos.textoStepperMais]}>+</Text>
         </Pressable>
@@ -399,26 +436,30 @@ function LinhaComStepper({
   );
 }
 
+/** A folha ocupa a tela menos esta margem em cima e embaixo. */
+const MARGEM_DA_FOLHA = 24;
+/** Abaixo disto (aparelho em pé) os botões − e + encolhem para o nome caber. */
+const LARGURA_PARA_STEPPER_GRANDE = 600;
+
 const estilos = StyleSheet.create({
   fundo: {
     flex: 1,
     backgroundColor: 'rgba(21, 24, 33, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: MARGEM_DA_FOLHA,
   },
   folha: {
     width: '100%',
     maxWidth: 1100,
-    maxHeight: '100%',
     backgroundColor: temaTotem.superficie,
     borderRadius: 28,
     borderWidth: 1.5,
     borderColor: temaTotem.borda,
     overflow: 'hidden',
   },
-  corpo: { flexShrink: 1 },
-  corpoLadoALado: { flexDirection: 'row', minHeight: 0 },
+  corpo: { flex: 1 },
+  corpoLadoALado: { flexDirection: 'row' },
   colunaFotoLado: {
     width: 380,
     flexGrow: 0,
@@ -508,6 +549,8 @@ const estilos = StyleSheet.create({
   nomeLinha: { color: temaTotem.texto, fontSize: 19, fontWeight: '800' },
   precoLinha: { color: temaTotem.laranjaTexto, fontSize: 17, fontWeight: '800' },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepperCompacto: { gap: 6 },
+  botaoStepperCompacto: { width: 46, height: 46, borderRadius: 23 },
   botaoStepper: {
     width: 56,
     height: 56,

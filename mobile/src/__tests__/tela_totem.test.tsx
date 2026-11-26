@@ -12,7 +12,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Dimensions } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 
 import { Cardapio, PedidoTotemAceito, PreviaTotem, Saude, VitrineTotem } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
@@ -316,7 +316,11 @@ describe('FluxoDoTotem', () => {
     expect(screen.queryByLabelText('Adicionar Bacon')).toBeNull();
     expect(screen.getByText('2 opções')).toBeTruthy();
 
+    // A folha tem altura fixa (a tela de 800 menos 2 × 24): abrir caixa não a estica.
+    const alturaDaFolha = () => StyleSheet.flatten(screen.getByTestId('folha-do-produto').props.style).height;
+    expect(alturaDaFolha()).toBe(752);
     await fireEvent.press(screen.getByLabelText('Abrir Adicionais'));
+    expect(alturaDaFolha()).toBe(752);
     await fireEvent.press(screen.getByLabelText('Adicionar Bacon'));
     expect(screen.getByText('1 escolhido')).toBeTruthy();
     // Abrir outra caixa fecha a anterior.

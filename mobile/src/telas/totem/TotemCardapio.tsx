@@ -147,12 +147,9 @@ export function TotemCardapio({
           <Text style={estilos.tituloSecao}>{secao?.nome ?? 'Cardápio'}</Text>
         </Pressable>
         {secao && secao.filtros.length > 1 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={estilos.faixaFiltros}
-            contentContainerStyle={estilos.filtros}
-          >
+          // Os filtros quebram linha em vez de rolar de lado: nenhum fica
+          // cortado na borda da tela (aparelho em pé tem 7 deles nos Lanches).
+          <View style={estilos.filtros}>
             {[{ id: null, nome: 'Todos' }, ...secao.filtros].map((f) => {
               const ativo = f.id === (filtro?.id ?? null);
               return (
@@ -171,7 +168,7 @@ export function TotemCardapio({
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
         ) : null}
 
         <FlatList
@@ -362,11 +359,10 @@ const estilos = StyleSheet.create({
   textoSecaoEstreito: { fontSize: 16 },
   centro: { flex: 1, paddingTop: 16, paddingHorizontal: 16 },
   tituloSecao: { color: temaTotem.texto, fontSize: 32, fontWeight: '900', marginBottom: 8 },
-  faixaFiltros: { flexGrow: 0, marginBottom: 12 },
-  filtros: { gap: 10, paddingRight: 16 },
+  filtros: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
   chip: {
     minHeight: 52,
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: temaTotem.roxoBorda,
