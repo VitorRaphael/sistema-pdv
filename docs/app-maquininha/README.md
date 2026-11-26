@@ -1,5 +1,10 @@
 # Máquinas de cartão no Turing — atendente e mini-totem (ideia, 2026-11-18)
 
+> **Atualização 2026-11-26:** o adquirente é a **PagBank** e o modelo é a **Moderninha
+> Smart 2 (Sunmi P2, Android 11)**. A pesquisa específica, o desenho e o roteiro da
+> parceria estão em [[docs/app-maquina/README|App Máquina]]. Este arquivo fica como
+> registro histórico da ideia.
+
 > Parte do [[Projeto Turing]]. Estado: **ideia registrada e já auditada; só a
 > parte da cobrança é viável hoje, e por outro caminho.** O app do totem em
 > tablet está em [[docs/app-totem/README]]. A auditoria completa em
