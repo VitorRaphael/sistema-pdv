@@ -31,6 +31,22 @@ from gestor_comercial.services.exceptions import (
 )
 from gestor_comercial.services.transacao import transacional
 
+MAX_ADICIONAIS_POR_ITEM = 6
+MAX_QUANTIDADE_DE_ADICIONAL = 5
+
+
+@dataclass(frozen=True, slots=True)
+class AdicionalParaLancar:
+    """Um adicional pendurado num item ("+ Bacon" do X-Tudo), 2026-11-26.
+
+    `quantidade` é POR UNIDADE do item: 2x X-Tudo com 1 Bacon grava 2 Bacons.
+    Ver `docs/app-totem/contrato-da-api-totem.md` §Vitrine e adicionais.
+    """
+
+    produto_id: int
+    quantidade: int = 1
+
+
 @dataclass(frozen=True, slots=True)
 class ItemParaLancar:
     """Um item a ser lançado em lote por `ComandaService.lancar_itens`."""
@@ -38,11 +54,16 @@ class ItemParaLancar:
     produto_id: int
     quantidade: int
     observacao: str | None = None
+    adicionais: tuple[AdicionalParaLancar, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class LinhaDaPrevia:
-    """Uma linha calculada pela prévia do totem, sem gravar no banco."""
+    """Uma linha calculada pela prévia do totem, sem gravar no banco.
+
+    Nos `adicionais`, `quantidade` já é o total (por unidade × quantidade do
+    item) e `subtotal` é o do adicional; o `subtotal` do item é só dele.
+    """
 
     produto_id: int
     nome: str
@@ -50,6 +71,7 @@ class LinhaDaPrevia:
     unitario: Decimal
     subtotal: Decimal
     observacao: str | None = None
+    adicionais: tuple["LinhaDaPrevia", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -480,6 +502,46 @@ class ComandaService:
             raise RegraDeNegocioError("A quantidade deve ser maior que zero.")
         return produto
 
+    def _validar_adicionais(
+        self, produto: Produto, entrada: ItemParaLancar
+    ) -> list[tuple[Produto, int]]:
+        """Confere os adicionais de um item e devolve (adicional, quantidade total).
+
+        A regra do que um item aceita é a MESMA da vitrine
+        (`VitrineService.adicionais_aceitos`): o totem só oferece o que este
+        método aceita, e um app desatualizado ou adulterado não grava o resto.
+        """
+        if not entrada.adicionais:
+            return []
+        if len(entrada.adicionais) > MAX_ADICIONAIS_POR_ITEM:
+            raise RegraDeNegocioError(
+                f"No máximo {MAX_ADICIONAIS_POR_ITEM} adicionais por item."
+            )
+        ids = [a.produto_id for a in entrada.adicionais]
+        if len(set(ids)) != len(ids):
+            raise RegraDeNegocioError("O mesmo adicional veio repetido no item.")
+
+        from gestor_comercial.services.vitrine_service import VitrineService
+
+        aceitos = set(VitrineService(self.uow).adicionais_aceitos(produto))
+        validados: list[tuple[Produto, int]] = []
+        for adicional in entrada.adicionais:
+            if (
+                isinstance(adicional.quantidade, bool)
+                or not isinstance(adicional.quantidade, int)
+                or not 1 <= adicional.quantidade <= MAX_QUANTIDADE_DE_ADICIONAL
+            ):
+                raise RegraDeNegocioError(
+                    f"A quantidade de cada adicional vai de 1 a {MAX_QUANTIDADE_DE_ADICIONAL}."
+                )
+            extra = self._validar_produto_vendavel(adicional.produto_id, adicional.quantidade)
+            if extra.id not in aceitos:
+                raise RegraDeNegocioError(
+                    f"{extra.nome} não pode ser adicionado a {produto.nome}."
+                )
+            validados.append((extra, adicional.quantidade * entrada.quantidade))
+        return validados
+
     @staticmethod
     def _preco_congelado(produto: Produto) -> Decimal:
         """Regra única de preço congelado — usada na prévia e na gravação."""
@@ -523,10 +585,10 @@ class ComandaService:
 
         # Valida todos os itens ANTES de gravar qualquer um: se o último falhar,
         # nenhum flush parcial acontece.
-        validados = [
-            (self._validar_produto_vendavel(entrada.produto_id, entrada.quantidade), entrada)
-            for entrada in itens
-        ]
+        validados = []
+        for entrada in itens:
+            produto = self._validar_produto_vendavel(entrada.produto_id, entrada.quantidade)
+            validados.append((produto, entrada, self._validar_adicionais(produto, entrada)))
 
         # A comanda existe desde o clique na mesa (precisa de linha própria
         # pra pendurar item nela), mas pro operador ela só "começa" quando o
@@ -535,12 +597,19 @@ class ComandaService:
         primeiro_item = not self.uow.itens.existe_na_comanda(comanda.id)
         agora = datetime.now()
         lancados: list[ItemComanda] = []
-        for produto, entrada in validados:
+        for produto, entrada, adicionais in validados:
             item = self._montar_item(
                 comanda.id, produto, entrada.quantidade, entrada.observacao, agora
             )
             self.uow.itens.salvar(item)
             lancados.append(item)
+            # Cada adicional é um item completo (preço e custo congelados
+            # próprios), pendurado no pai pelo id que o `flush` acabou de dar.
+            for extra, quantidade in adicionais:
+                filho = self._montar_item(comanda.id, extra, quantidade, None, agora)
+                filho.item_pai_id = item.id
+                self.uow.itens.salvar(filho)
+                lancados.append(filho)
 
         if primeiro_item:
             comanda.aberta_em = agora
@@ -571,6 +640,20 @@ class ComandaService:
             unitario = self._preco_congelado(produto)
             subtotal = dinheiro(unitario * entrada.quantidade)
             total = dinheiro(total + subtotal)
+            linhas_dos_adicionais: list[LinhaDaPrevia] = []
+            for extra, quantidade in self._validar_adicionais(produto, entrada):
+                unitario_extra = self._preco_congelado(extra)
+                subtotal_extra = dinheiro(unitario_extra * quantidade)
+                total = dinheiro(total + subtotal_extra)
+                linhas_dos_adicionais.append(
+                    LinhaDaPrevia(
+                        produto_id=extra.id,
+                        nome=extra.nome,
+                        quantidade=quantidade,
+                        unitario=unitario_extra,
+                        subtotal=subtotal_extra,
+                    )
+                )
             linhas.append(
                 LinhaDaPrevia(
                     produto_id=produto.id,
@@ -579,6 +662,7 @@ class ComandaService:
                     unitario=unitario,
                     subtotal=subtotal,
                     observacao=self._limpar_texto(entrada.observacao),
+                    adicionais=tuple(linhas_dos_adicionais),
                 )
             )
         return Previa(linhas=tuple(linhas), total=total)
@@ -710,6 +794,10 @@ class ComandaService:
             )
 
         self._exigir_que_o_total_cubra_o_pago(item)
+        # Os adicionais saem junto: "+ Bacon" sem o lanche não é pedido de
+        # ninguém. No banco migrado não há FK que faça isso sozinha.
+        for filho in self._adicionais_do_item(item):
+            self.uow.itens.remover(filho)
         self.uow.itens.remover(item)
         self.uow.commit()
 
@@ -738,6 +826,11 @@ class ComandaService:
             raise RegraDeNegocioError("A quantidade deve ser maior que zero.")
         if quantidade < item.quantidade:
             self._exigir_que_o_total_cubra_o_pago(item, item.quantidade - quantidade)
+        # Adicional é por unidade do item: 2x X-Tudo com 2 Bacons que vira 3x
+        # passa a ter 3 Bacons.
+        for filho in self._adicionais_do_item(item):
+            filho.quantidade = (filho.quantidade // item.quantidade) * quantidade
+            self.uow.itens.salvar(filho)
         item.quantidade = quantidade
         self.uow.itens.salvar(item)
         self.uow.commit()
@@ -775,11 +868,15 @@ class ComandaService:
         gerente = autorizar()
         self._exigir_que_o_total_cubra_o_pago(item)
 
-        item.cancelado = True
-        item.cancelado_em = datetime.now()
-        item.motivo_cancelamento = motivo_limpo
-        item.cancelado_por_id = gerente.id
-        self.uow.itens.salvar(item)
+        agora = datetime.now()
+        # Cancelar o lanche cancela os adicionais dele, com o mesmo motivo e o
+        # mesmo gerente: a cozinha não faz "+ Bacon" de um lanche que saiu.
+        for alvo in (item, *self._adicionais_do_item(item)):
+            alvo.cancelado = True
+            alvo.cancelado_em = agora
+            alvo.motivo_cancelamento = motivo_limpo
+            alvo.cancelado_por_id = gerente.id
+            self.uow.itens.salvar(alvo)
         self.uow.commit()
         return item
 
@@ -842,13 +939,25 @@ class ComandaService:
             pago += dinheiro(pagamento.valor)
         if pago <= ZERO:
             return
-        retirado = dinheiro(item.preco_unit_congelado * (item.quantidade if unidades is None else unidades))
+        saem = item.quantidade if unidades is None else unidades
+        retirado = dinheiro(item.preco_unit_congelado * saem)
+        for filho in self._adicionais_do_item(item):
+            por_unidade = filho.quantidade // item.quantidade if item.quantidade else 0
+            retirado = dinheiro(retirado + filho.preco_unit_congelado * por_unidade * saem)
         total = self.calcular_total_a_pagar(item.comanda_id)
         if dinheiro(total - retirado) < dinheiro(pago):
             raise RegraDeNegocioError(
                 f"A comanda {item.comanda_id} já recebeu R$ {pago}: tirar este item "
                 "deixaria o total abaixo do que o cliente já pagou."
             )
+
+    def _adicionais_do_item(self, item: ItemComanda) -> list[ItemComanda]:
+        """Os adicionais ainda de pé pendurados em `item` (vazio para item comum)."""
+        return [
+            filho
+            for filho in self.uow.itens.listar_por_comanda(item.comanda_id)
+            if filho.item_pai_id == item.id and not filho.cancelado
+        ]
 
     def _restante(self, comanda_id: int) -> Decimal:
         total = self.calcular_total_a_pagar(comanda_id)

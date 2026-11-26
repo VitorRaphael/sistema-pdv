@@ -30,7 +30,7 @@ from gestor_comercial.api.avisos import avisar_sem_quebrar
 from gestor_comercial.api.contexto import ContextoDaRequisicao
 from gestor_comercial.domain.chave_idempotencia import ChaveIdempotencia
 from gestor_comercial.domain.enums import FormaPagamento, StatusComanda
-from gestor_comercial.services.comanda_service import ItemParaLancar
+from gestor_comercial.services.comanda_service import AdicionalParaLancar, ItemParaLancar
 from gestor_comercial.services.dinheiro import dinheiro
 from gestor_comercial.services.exceptions import (
     AcessoNegadoError,
@@ -540,6 +540,109 @@ def registrar_pagamento(
     )
 
 
+def _item_do_totem(item: schemas.ItemDoTotem) -> ItemParaLancar:
+    return ItemParaLancar(
+        produto_id=item.produto_id,
+        quantidade=item.quantidade,
+        observacao=item.observacao,
+        adicionais=tuple(
+            AdicionalParaLancar(produto_id=a.produto_id, quantidade=a.quantidade)
+            for a in item.adicionais
+        ),
+    )
+
+
+def _versao_da_foto(imagem_path: str | None) -> str | None:
+    """A versão da foto de um produto, ou `None` se ele não tem foto em disco.
+
+    É o nome do arquivo (cada foto nova ganha nome novo no PDV), mais `-g`
+    quando já existe a versão grande. Não lê o arquivo: a vitrine monta isto
+    para o cardápio inteiro a cada abertura do totem.
+    """
+    from gestor_comercial.services.imagem_service import resolver_foto_da_vitrine
+
+    resolvida = resolver_foto_da_vitrine(imagem_path)
+    return None if resolvida is None else resolvida[1]
+
+
+@roteador.get("/totem/vitrine", response_model=schemas.VitrineTotem)
+def vitrine_do_totem(
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> schemas.VitrineTotem:
+    """O cardápio arrumado para o cliente: seções, adicionais, combos e sugestões."""
+    from gestor_comercial.services.vitrine_service import VitrineService
+
+    vitrine = VitrineService(contexto.uow).montar()
+    return schemas.VitrineTotem(
+        secoes=[
+            schemas.SecaoDaVitrine(
+                id=secao.id,
+                nome=secao.nome,
+                filtros=[
+                    schemas.FiltroDaVitrine(id=f.id, nome=f.nome, produto_ids=list(f.produto_ids))
+                    for f in secao.filtros
+                ],
+                produto_ids=list(secao.produto_ids),
+            )
+            for secao in vitrine.secoes
+        ],
+        produtos=[
+            schemas.ProdutoDaVitrine(
+                id=item.produto.id,
+                nome=item.produto.nome,
+                preco=schemas.reais(item.produto.preco),
+                descricao=item.produto.descricao,
+                is_combo=item.produto.is_combo,
+                foto=_versao_da_foto(item.produto.imagem_path),
+                adicionais=list(item.adicionais),
+                combos=[
+                    schemas.ComboOferecido(
+                        produto_id=oferta.produto_id,
+                        economia=None if oferta.economia is None else schemas.reais(oferta.economia),
+                    )
+                    for oferta in item.combos
+                ],
+            )
+            for item in vitrine.produtos
+        ],
+        sugestoes=(
+            None
+            if vitrine.sugestoes is None
+            else schemas.SugestoesDaVitrine(
+                secao_id=vitrine.sugestoes.secao_id,
+                produto_ids=list(vitrine.sugestoes.produto_ids),
+            )
+        ),
+    )
+
+
+@roteador.get("/totem/fotos/{produto_id}")
+def foto_do_totem(
+    produto_id: int,
+    if_none_match: str | None = Header(default=None),
+    contexto: ContextoDaRequisicao = Depends(exigir_totem),
+) -> Response:
+    """O JPEG de um produto vendável, com `ETag` para o tablet guardar em cache."""
+    from gestor_comercial.services.imagem_service import resolver_foto_da_vitrine
+
+    produto = next(
+        (p for p in contexto.cardapio.listar_produtos_para_lancamento() if p.id == produto_id),
+        None,
+    )
+    resolvida = None if produto is None else resolver_foto_da_vitrine(produto.imagem_path)
+    if resolvida is None:
+        raise RecursoNaoEncontradoError("Foto não encontrada.")
+    caminho, versao = resolvida
+    etag = f'"{versao}"'
+    if if_none_match is not None and if_none_match.strip() == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+    try:
+        conteudo = caminho.read_bytes()
+    except OSError as exc:
+        raise RecursoNaoEncontradoError("Foto não encontrada.") from exc
+    return Response(content=conteudo, media_type="image/jpeg", headers={"ETag": etag})
+
+
 @roteador.post("/totem/previa", response_model=schemas.PreviaTotem)
 def previa_totem(
     pedido: schemas.PedidoTotemPrevia,
@@ -548,11 +651,7 @@ def previa_totem(
     """Calcula linhas e total do carrinho do totem em Decimal, sem gravar nada."""
     previa = contexto.comandas.previa(
         [
-            ItemParaLancar(
-                produto_id=item.produto_id,
-                quantidade=item.quantidade,
-                observacao=item.observacao,
-            )
+            _item_do_totem(item)
             for item in pedido.itens
         ]
     )
@@ -565,6 +664,16 @@ def previa_totem(
                 unitario=schemas.reais(linha.unitario),
                 subtotal=schemas.reais(linha.subtotal),
                 observacao=linha.observacao,
+                adicionais=[
+                    schemas.LinhaDoAdicionalDaPrevia(
+                        produto_id=extra.produto_id,
+                        nome=extra.nome,
+                        quantidade=extra.quantidade,
+                        unitario=schemas.reais(extra.unitario),
+                        subtotal=schemas.reais(extra.subtotal),
+                    )
+                    for extra in linha.adicionais
+                ],
             )
             for linha in previa.linhas
         ],
@@ -584,11 +693,7 @@ def criar_pedido_totem(
 
     criado = contexto.comandas.criar_pedido_totem(
         [
-            ItemParaLancar(
-                produto_id=item.produto_id,
-                quantidade=item.quantidade,
-                observacao=item.observacao,
-            )
+            _item_do_totem(item)
             for item in pedido.itens
         ],
         pedido.chave,

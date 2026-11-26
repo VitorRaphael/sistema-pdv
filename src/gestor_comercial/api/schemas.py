@@ -289,16 +289,42 @@ class PagamentoAceito(RespostaBase):
     impressao: ResultadoDaImpressao | None = None
 
 
+class AdicionalDoItemTotem(BaseModel):
+    """Um adicional pendurado no item; `quantidade` é por unidade do item."""
+
+    produto_id: int
+    quantidade: int = Field(default=1, ge=1, le=5)
+
+
 class ItemDoTotem(BaseModel):
     """Uma linha enviada pelo totem, com os limites do contrato v1."""
 
     produto_id: int
     quantidade: int = Field(ge=1, le=20)
     observacao: str | None = Field(default=None, max_length=80)
+    # Acréscimo de 2026-11-26 (contrato §Vitrine e adicionais). Ausente = [].
+    adicionais: list[AdicionalDoItemTotem] = Field(default_factory=list, max_length=6)
+
+    @field_validator("adicionais")
+    @classmethod
+    def _adicional_sem_repetir(cls, valor: list[AdicionalDoItemTotem]) -> list[AdicionalDoItemTotem]:
+        ids = [a.produto_id for a in valor]
+        if len(set(ids)) != len(ids):
+            raise ValueError("O mesmo adicional veio repetido no item.")
+        return valor
 
 
 class PedidoTotemPrevia(BaseModel):
     itens: list[ItemDoTotem] = Field(min_length=1, max_length=30)
+
+
+class LinhaDoAdicionalDaPrevia(BaseModel):
+    produto_id: int
+    nome: str
+    # Já é o total: por unidade × quantidade do item.
+    quantidade: int
+    unitario: str
+    subtotal: str
 
 
 class LinhaDaPreviaTotem(BaseModel):
@@ -308,6 +334,51 @@ class LinhaDaPreviaTotem(BaseModel):
     unitario: str
     subtotal: str
     observacao: str | None = None
+    adicionais: list[LinhaDoAdicionalDaPrevia] = Field(default_factory=list)
+
+
+class FiltroDaVitrine(BaseModel):
+    id: int
+    nome: str
+    produto_ids: list[int]
+
+
+class SecaoDaVitrine(BaseModel):
+    id: str
+    nome: str
+    filtros: list[FiltroDaVitrine] = Field(default_factory=list)
+    produto_ids: list[int]
+
+
+class ComboOferecido(BaseModel):
+    produto_id: int
+    # Soma avulsa − preço do combo, calculada no Núcleo. `None` = sem economia.
+    economia: str | None = None
+
+
+class ProdutoDaVitrine(BaseModel):
+    id: int
+    nome: str
+    preco: str
+    descricao: str | None = None
+    is_combo: bool = False
+    # A versão da foto (vai no `ETag` de `/totem/fotos/{id}`); `None` = sem foto.
+    foto: str | None = None
+    adicionais: list[int] = Field(default_factory=list)
+    combos: list[ComboOferecido] = Field(default_factory=list)
+
+
+class SugestoesDaVitrine(BaseModel):
+    secao_id: str
+    produto_ids: list[int]
+
+
+class VitrineTotem(RespostaBase):
+    """O cardápio arrumado para o cliente. Contrato: §Vitrine e adicionais."""
+
+    secoes: list[SecaoDaVitrine]
+    produtos: list[ProdutoDaVitrine]
+    sugestoes: SugestoesDaVitrine | None = None
 
 
 class PreviaTotem(RespostaBase):

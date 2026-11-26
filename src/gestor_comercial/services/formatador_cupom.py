@@ -255,6 +255,60 @@ def agrupar_itens_producao(
     return [tuple(grupos[chave]) for chave in ordem]
 
 
+def nome_do_adicional(nome: str) -> str:
+    """'Adicional - Bacon' → 'Bacon': embaixo do lanche o prefixo só ocupa coluna.
+
+    Só tira o prefixo quando sobra nome depois dele; um produto chamado só
+    "Adicional" sai como está.
+    """
+    texto = " ".join(str(nome).split())
+    minusculo = texto.casefold()
+    for prefixo in ("adicional -", "adicional", "adiconal -", "adiconal"):
+        if minusculo.startswith(prefixo):
+            resto = texto[len(prefixo) :].strip(" -")
+            if resto:
+                return resto
+    return texto
+
+
+def agrupar_producao_com_adicionais(
+    itens: list[tuple[int, str, int, str | None, tuple[tuple[int, str, int], ...]]],
+) -> list[tuple[int, str, int, str | None, list[tuple[str, int]]]]:
+    """Como `agrupar_itens_producao`, com os adicionais pendurados em cada item.
+
+    Entrada: `(produto_id, nome, quantidade, observacao, adicionais)`, com
+    `adicionais` = `(produto_id, nome, quantidade TOTAL)` dos filhos do item.
+    Saída: `(produto_id, nome, quantidade, observacao, [(nome, quantidade)])`.
+
+    Dois itens só se fundem se, além do produto e da observação, tiverem os
+    MESMOS adicionais por unidade: "X-Tudo + Bacon" e "X-Tudo" puro são dois
+    preparos diferentes e não podem virar "2x X-Tudo + 1x Bacon" (a cozinha
+    não saberia em qual vai). Dois "X-Tudo + 1 Bacon" viram "2x X-Tudo + 2x
+    Bacon", que é o mesmo preparo duas vezes.
+    """
+    grupos: dict[tuple, list] = {}
+    ordem: list[tuple] = []
+    for produto_id, nome, quantidade, observacao, adicionais in itens:
+        obs_normalizada = " ".join(str(observacao).split()).casefold() if observacao else ""
+        por_unidade = tuple(
+            (adicional_id, nome_adicional, total // max(int(quantidade), 1))
+            for adicional_id, nome_adicional, total in adicionais
+        )
+        chave = (produto_id, obs_normalizada, tuple((a, q) for a, _, q in por_unidade))
+        if chave not in grupos:
+            grupos[chave] = [produto_id, nome, 0, observacao, por_unidade]
+            ordem.append(chave)
+        grupos[chave][2] += int(quantidade)
+
+    resultado = []
+    for chave in ordem:
+        produto_id, nome, quantidade, observacao, por_unidade = grupos[chave]
+        resultado.append(
+            (produto_id, nome, quantidade, observacao, [(n, q * quantidade) for _, n, q in por_unidade])
+        )
+    return resultado
+
+
 def regua(largura: int) -> str:
     """Régua '1234567890...' para conferir a largura da bobina no cupom de teste.
 

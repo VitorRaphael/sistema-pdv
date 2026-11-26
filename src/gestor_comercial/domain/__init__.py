@@ -19,8 +19,15 @@ from gestor_comercial.domain.produto import Produto
 from gestor_comercial.domain.quitacao_consumo import QuitacaoConsumo
 from gestor_comercial.domain.subcategoria import Subcategoria
 from gestor_comercial.domain.usuario import Usuario
+from gestor_comercial.domain.vitrine import (
+    AdicionalDaSubcategoria,
+    VitrineSecao,
+    VitrineSecaoSubcategoria,
+    VitrineSugestao,
+)
 
 __all__ = [
+    "AdicionalDaSubcategoria",
     "Caixa",
     "Categoria",
     "ChaveIdempotencia",
@@ -42,4 +49,7 @@ __all__ = [
     "QuitacaoConsumo",
     "Subcategoria",
     "Usuario",
+    "VitrineSecao",
+    "VitrineSecaoSubcategoria",
+    "VitrineSugestao",
 ]

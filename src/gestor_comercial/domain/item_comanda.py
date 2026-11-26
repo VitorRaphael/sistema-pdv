@@ -40,6 +40,18 @@ class ItemComanda(Base):
     comanda_id: Mapped[int] = mapped_column(ForeignKey("comandas.id"), nullable=False, index=True)
     produto_id: Mapped[int] = mapped_column(ForeignKey("produtos.id"), nullable=False, index=True)
     cancelado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    # O item a que este adicional pertence ("+ Bacon" do X-Tudo), 2026-11-26.
+    # NULL é o item comum, e é tudo o que existia antes. O adicional continua
+    # sendo um item completo (preço e custo congelados, conta no total, no caixa,
+    # no relatório e no espelho): esta coluna só diz ONDE ele se imprime e que
+    # cancelar o pai cancela ele junto. No banco migrado a coluna não tem FK (o
+    # SQLite não acrescenta restrição sem recriar a tabela; ver a migração
+    # `b3f8e1d6c2a7`), igual a `produtos.subcategoria_id`. Nos bancos criados
+    # pelo `create_all` dos testes ela tem, com `CASCADE` para a limpeza de
+    # vendas em lote não travar num filho.
+    item_pai_id: Mapped[int | None] = mapped_column(
+        ForeignKey("itens_comanda.id", ondelete="CASCADE"), index=True
+    )
 
     comanda: Mapped["Comanda"] = relationship(back_populates="itens")
     produto: Mapped["Produto"] = relationship(back_populates="itens_comanda")

@@ -28,6 +28,7 @@ from gestor_comercial.repository.produto_repository import ProdutoRepository
 from gestor_comercial.repository.quitacao_consumo_repository import QuitacaoConsumoRepository
 from gestor_comercial.repository.subcategoria_repository import SubcategoriaRepository
 from gestor_comercial.repository.usuario_repository import UsuarioRepository
+from gestor_comercial.repository.vitrine_repository import VitrineRepository
 
 
 class UnitOfWork:
@@ -68,6 +69,7 @@ class UnitOfWork:
         self.idempotencia = IdempotenciaRepository(self.session)
         self.loja_config = LojaConfigRepository(self.session)
         self.preferencias = PreferenciaRepository(self.session)
+        self.vitrine = VitrineRepository(self.session)
 
     def commit(self) -> None:
         self.session.commit()

@@ -145,6 +145,7 @@ def test_previa_calcula_linhas_e_total_sem_gravar_nada(
             "unitario": "19.00",
             "subtotal": "38.00",
             "observacao": "sem cebola",
+            "adicionais": [],
         },
         {
             "produto_id": p2.id,
@@ -153,6 +154,7 @@ def test_previa_calcula_linhas_e_total_sem_gravar_nada(
             "unitario": "7.50",
             "subtotal": "7.50",
             "observacao": None,
+            "adicionais": [],
         },
     ]
     assert uow.comandas.listar_todos() == []

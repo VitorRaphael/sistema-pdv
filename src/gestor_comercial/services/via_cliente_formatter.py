@@ -39,6 +39,8 @@ class ItemViaCliente:
     quantidade: int
     nome: str
     observacao: str | None = None
+    # (quantidade total, nome curto) dos adicionais pendurados no item.
+    adicionais: tuple[tuple[int, str], ...] = ()
 
 
 def montar_via_cliente(
@@ -76,6 +78,10 @@ def montar_via_cliente(
         texto_item = f"{item.quantidade}x {item.nome}"
         for linha in cupom.quebrar(texto_item, largura):
             documento.append(BlocoTexto(linha))
+        # Mesmo recuo da observação: tudo que pende do item fica na mesma coluna.
+        for quantidade_extra, nome_extra in item.adicionais:
+            for linha_extra in cupom.linha_secundaria(f"+ {quantidade_extra}x {nome_extra}", largura):
+                documento.append(BlocoTexto(linha_extra))
         for linha_obs in cupom.linha_secundaria(item.observacao, largura, prefixo="   obs: "):
             documento.append(BlocoTexto(linha_obs))
 

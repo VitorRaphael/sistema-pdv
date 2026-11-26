@@ -334,14 +334,7 @@ class ImpressaoService:
             nome_loja=nome_loja,
             numero=numero,
             quando=datetime.now(),
-            itens=[
-                via_cliente.ItemViaCliente(
-                    quantidade=item.quantidade,
-                    nome=item.produto.nome,
-                    observacao=item.observacao,
-                )
-                for item in itens
-            ],
+            itens=self._itens_da_via_do_cliente(itens),
             total=total,
             largura=largura,
             nome_cliente=comanda.nome_cliente,
@@ -349,6 +342,28 @@ class ImpressaoService:
         )
         documento = _aplicar_tamanho(documento, corpo, destaque)
         return self._enviar(padrao, documento, len(itens), f"Via do cliente {numero}")
+
+    @staticmethod
+    def _itens_da_via_do_cliente(itens: list[ItemComanda]) -> list[via_cliente.ItemViaCliente]:
+        """Uma linha por item, com os adicionais dele embaixo (e não soltos)."""
+        ids = {item.id for item in itens}
+        filhos: dict[int, list[ItemComanda]] = {}
+        for item in itens:
+            if item.item_pai_id in ids:
+                filhos.setdefault(item.item_pai_id, []).append(item)
+        return [
+            via_cliente.ItemViaCliente(
+                quantidade=item.quantidade,
+                nome=item.produto.nome,
+                observacao=item.observacao,
+                adicionais=tuple(
+                    (filho.quantidade, cupom.nome_do_adicional(filho.produto.nome))
+                    for filho in filhos.get(item.id, ())
+                ),
+            )
+            for item in itens
+            if item.item_pai_id not in ids
+        ]
 
     # ------------------------------------------------------------------
     # Recibo do cliente
@@ -553,9 +568,13 @@ class ImpressaoService:
         """
         padrao = self.uow.impressoras.buscar_padrao()
         grupos: dict[int | None, _GrupoDeImpressao] = {}
+        por_id = {item.id: item for item in itens}
 
         for item in itens:
-            impressora, motivo = self._destino_do_item(item, padrao)
+            # O adicional sai onde o item dele sai: "+ Bacon" é da chapa do
+            # X-Tudo, mesmo cadastrado em outra categoria.
+            pai = por_id.get(getattr(item, "item_pai_id", None))
+            impressora, motivo = self._destino_do_item(pai if pai is not None else item, padrao)
             chave = None if impressora is None else impressora.id
             grupo = grupos.get(chave)
             if grupo is None:
@@ -930,10 +949,28 @@ class ImpressaoService:
         # Consolida itens idênticos (mesmo produto e mesma observação) antes de
         # renderizar: "1x Coca" + "1x Coca" na mesma comanda vira "2x Coca" no
         # papel, e não duas linhas repetidas confundindo a cozinha.
-        agrupados = cupom.agrupar_itens_producao(
+        # O adicional cujo item está neste mesmo cupom sai pendurado nele, e não
+        # como linha solta (contrato do totem §Vitrine e adicionais).
+        ids_do_grupo = {item.id for item in grupo.itens}
+        filhos: dict[int, list[ItemComanda]] = {}
+        for item in grupo.itens:
+            pai_id = getattr(item, "item_pai_id", None)
+            if pai_id in ids_do_grupo:
+                filhos.setdefault(pai_id, []).append(item)
+        agrupados = cupom.agrupar_producao_com_adicionais(
             [
-                (item.produto.id, item.produto.nome, item.quantidade, item.observacao)
+                (
+                    item.produto.id,
+                    item.produto.nome,
+                    item.quantidade,
+                    item.observacao,
+                    tuple(
+                        (filho.produto.id, cupom.nome_do_adicional(filho.produto.nome), filho.quantidade)
+                        for filho in filhos.get(item.id, ())
+                    ),
+                )
                 for item in grupo.itens
+                if getattr(item, "item_pai_id", None) not in ids_do_grupo
             ]
         )
         descricoes = {item.produto.id: item.produto.descricao for item in grupo.itens}
@@ -941,7 +978,12 @@ class ImpressaoService:
         # A coluna QTD sai dos DADOS: 3 itens ocupam 1 caractere, 12 ocupam 2, e
         # a descrição fica com o que sobrar.
         largura_qtd = max(
-            [len(ROTULO_QTD), *(len(str(q)) for _, _, q, _ in agrupados)] or [len(ROTULO_QTD)]
+            [
+                len(ROTULO_QTD),
+                *(len(str(q)) for _, _, q, _, _ in agrupados),
+                *(len(str(q)) for *_, extras in agrupados for _, q in extras),
+            ]
+            or [len(ROTULO_QTD)]
         )
         largura_descricao = max(largura - largura_qtd - 1, 1)
 
@@ -952,7 +994,7 @@ class ImpressaoService:
         )
         documento.append(BlocoTexto(cupom.separador(largura)))
 
-        for produto_id, nome, quantidade, observacao in agrupados:
+        for produto_id, nome, quantidade, observacao, adicionais in agrupados:
             # O nome QUEBRA em vez de ser cortado: com o corpo ampliado a linha
             # tem 16 ou 24 colunas, e "2 Smash + 2 Fritas + 2 Coca KS" cortado
             # em "2 Smash + 2 Frita" é o nome de outro pedido. A quantidade fica
@@ -968,6 +1010,18 @@ class ImpressaoService:
                 documento.append(BlocoTexto(continuacao, negrito=True))
             for linha in cupom.linha_secundaria(descricoes.get(produto_id), largura):
                 documento.append(BlocoTexto(linha))
+            # Os adicionais logo embaixo, em negrito e com a quantidade na mesma
+            # coluna: "+ Bacon  2" é tão parte do preparo quanto o lanche.
+            for nome_extra, quantidade_extra in adicionais:
+                linhas_extra = cupom.quebrar(f"+ {nome_extra}", max(largura_descricao - len(cupom.RECUO), 1)) or [""]
+                documento.append(
+                    BlocoTexto(
+                        cupom.duas_colunas(cupom.RECUO + linhas_extra[0], str(quantidade_extra), largura),
+                        negrito=True,
+                    )
+                )
+                for continuacao in linhas_extra[1:]:
+                    documento.append(BlocoTexto(cupom.RECUO + continuacao, negrito=True))
             # "[!]" chama atenção do cozinheiro pra uma instrução que muda o
             # preparo padrão — negrito exclusivo desta linha, é o que não pode
             # passar batido no meio da correria.
@@ -977,7 +1031,8 @@ class ImpressaoService:
         documento.append(BlocoTexto(cupom.separador(largura)))
         # O total de itens: a conferência que a cozinha faz antes de entregar a
         # bandeja.
-        total_itens = sum(quantidade for _, _, quantidade, _ in agrupados)
+        # Conta pratos, não adicionais: "+ Bacon" não é uma bandeja a mais.
+        total_itens = sum(quantidade for _, _, quantidade, _, _ in agrupados)
         documento.append(
             BlocoTexto(cupom.duas_colunas("TOTAL DE ITENS", str(total_itens), largura), negrito=True)
         )

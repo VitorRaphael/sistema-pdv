@@ -53,6 +53,28 @@ FILTRO_DO_SELETOR = "Imagens suportadas ({})".format(" ".join(f"*{e}" for e in E
 MENSAGEM_FORMATO_INVALIDO = "Formato inválido. Selecione PNG, JPG ou WEBP."
 
 
+# A versão grande, para o cartão e a folha do totem (2026-11-26). A miniatura
+# de 120 px fica esticada e borrada no tablet; esta tem 480 px de lado, o mesmo
+# recorte quadrado central, e guarda o MESMO nome de arquivo da miniatura numa
+# pasta irmã — então `Produto.imagem_path` continua sendo a única referência, e
+# quem não conhece a versão grande (PDV, espelho, app do dono) não percebe nada.
+# Só nasce de foto nova cadastrada no PDV: o original das fotos antigas nunca
+# foi guardado (ver o topo deste módulo), e esticar a miniatura não é foto
+# grande.
+TAMANHO_VITRINE_PX = 480
+TAMANHO_VITRINE_MAXIMO_BYTES = 90 * 1024
+_DEGRAUS_QUALIDADE_VITRINE = (82, 75, 68, 60)
+# Foto menor que isto não ganha versão grande: seria só a miniatura ampliada.
+LADO_MINIMO_PARA_VITRINE = 240
+
+
+def pasta_vitrine() -> Path:
+    """Pasta das fotos grandes do totem, irmã da de miniaturas."""
+    pasta = DB_PATH.parent / SUBPASTA_DAS_FOTOS.parent / "vitrine"
+    pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
+
+
 def pasta_thumbnails() -> Path:
     """Pasta de miniaturas, ao lado do banco (mesmo diretório de dados)."""
     pasta = DB_PATH.parent / SUBPASTA_DAS_FOTOS
@@ -129,7 +151,30 @@ def processar_imagem_produto(caminho_original: str) -> str:
             break
         # Continua tentando o próximo degrau; o save seguinte sobrescreve.
 
+    _salvar_versao_da_vitrine(caminho_original, destino.name)
     return destino.name
+
+
+def _salvar_versao_da_vitrine(caminho_original: str, nome: str) -> None:
+    """Grava a versão de 480 px com o mesmo nome da miniatura. Nunca levanta.
+
+    Falhar aqui não pode impedir o cadastro da foto: a miniatura já está salva
+    e o totem cai nela sozinho (`resolver_foto_da_vitrine`).
+    """
+    try:
+        tamanho = QImageReader(str(caminho_original)).size()
+        if not tamanho.isValid() or min(tamanho.width(), tamanho.height()) < LADO_MINIMO_PARA_VITRINE:
+            return
+        grande = _sem_transparencia(ler_quadrado_central(caminho_original, TAMANHO_VITRINE_PX))
+        destino = pasta_vitrine() / nome
+        for qualidade in _DEGRAUS_QUALIDADE_VITRINE:
+            if not grande.save(str(destino), "JPG", qualidade):
+                destino.unlink(missing_ok=True)
+                return
+            if destino.stat().st_size <= TAMANHO_VITRINE_MAXIMO_BYTES:
+                break
+    except Exception:
+        logger_do_app().exception("Versão grande da foto não foi salva: %s", caminho_original)
 
 
 def _sem_transparencia(imagem: QImage) -> QImage:
@@ -186,3 +231,22 @@ def remover_thumbnail(imagem_path: str | None) -> None:
     caminho = resolver_caminho_thumbnail(imagem_path)
     if caminho is not None:
         caminho.unlink(missing_ok=True)
+        (pasta_vitrine() / caminho.name).unlink(missing_ok=True)
+
+
+def resolver_foto_da_vitrine(imagem_path: str | None) -> tuple[Path, str] | None:
+    """(arquivo, versão) da melhor foto que o totem pode mostrar, ou `None`.
+
+    A versão grande quando existe, senão a miniatura. A versão é o nome do
+    arquivo (cada foto nova cadastrada ganha nome novo) com `-g` na grande: é o
+    `ETag` da rota de fotos, e o tablet só baixa de novo quando ela muda.
+    Mesma conferência de nome de `resolver_caminho_thumbnail` — a miniatura
+    precisa existir, então nome inválido ou foto apagada dão `None`.
+    """
+    miniatura = resolver_caminho_thumbnail(imagem_path)
+    if miniatura is None:
+        return None
+    grande = pasta_vitrine() / miniatura.name
+    if grande.is_file():
+        return grande, f"{miniatura.stem}-g"
+    return miniatura, miniatura.stem
