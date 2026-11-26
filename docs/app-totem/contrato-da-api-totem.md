@@ -155,6 +155,116 @@ Corpo:
    e o **recibo** para a impressora padrão. Pagamento parcial não envia para a
    cozinha. Comandas normais mantêm exatamente o comportamento atual (só recibo).
 
+## Vitrine e adicionais (v1, acréscimo de 2026-11-26)
+
+Reestruturação do cardápio do totem (plano em `docs/app-totem/vitrine-do-totem.md`).
+Tudo aqui é **aditivo**: `versao_contrato` continua `1`, `/cardapio` não muda
+(o app do atendente não percebe nada) e um item sem `adicionais` grava
+exatamente como antes. O app novo descobre se o Núcleo tem a vitrine pelo
+próprio `GET /totem/vitrine`: **404** = Núcleo antigo, e o app volta ao cardápio
+por categorias de `/cardapio`, **sem oferecer adicional nem combo** (nada some
+calado: o que não é oferecido não pode ser perdido).
+
+### `GET /api/v1/totem/vitrine`
+
+Só token de totem (atendente/dono: **403**). Monta, a cada chamada, o que o
+totem mostra. Só entra produto **vendável agora** (a mesma regra de `/cardapio`).
+
+```json
+{
+  "versao_contrato": 1,
+  "secoes": [
+    {"id": "mais-pedidos", "nome": "Mais pedidos", "filtros": [], "produto_ids": [294, 295, 301]},
+    {"id": "3", "nome": "Lanches",
+     "filtros": [{"id": 7, "nome": "Podrão", "produto_ids": [174, 173]},
+                 {"id": 9, "nome": "Artesanais", "produto_ids": [158]}],
+     "produto_ids": [174, 173, 158]}
+  ],
+  "produtos": [
+    {"id": 177, "nome": "X-Tudo Duplo", "preco": "20.00", "descricao": "Pão, 2 Hamburgueres, ...",
+     "is_combo": false, "foto": "9f2c41aa", "adicionais": [303, 302, 281, 283],
+     "combos": [{"produto_id": 298, "economia": "9.00"}]},
+    {"id": 283, "nome": "Adicional - Bacon", "preco": "2.50", "descricao": null,
+     "is_combo": false, "foto": null, "adicionais": [], "combos": []}
+  ],
+  "sugestoes": {"secao_id": "6", "produto_ids": [115, 120, 118, 124]}
+}
+```
+
+- **`secoes`** em ordem de exibição. `id` é texto (a seção automática
+  `"mais-pedidos"` não tem linha no banco). `filtros` são as subcategorias da
+  seção, em ordem; `produto_ids` da seção é a união deles, na mesma ordem. Seção
+  sem nenhum produto vendável **não vem**.
+- **`"mais-pedidos"`**: até 6 produtos com mais unidades vendidas (não
+  canceladas) nos últimos 30 dias, sem adicional. Só vem com **3 ou mais**.
+- Subcategoria que não foi posta em nenhuma seção, e produto sem subcategoria,
+  vão para a seção final `"outros"` ("Mais opções"): produto novo cadastrado no
+  PDV **nunca some do totem** por falta de configuração.
+- **Produto que é adicional** (está em `adicionais` de algum produto) **não
+  aparece em seção nenhuma**: só dentro da folha do lanche. Ele vem em
+  `produtos` para o app ter nome e preço.
+- **`adicionais`**: ids, em ordem, dos adicionais que o item aceita. Vêm da
+  subcategoria do item; num combo, da subcategoria do seu **componente
+  principal** (o de maior preço unitário).
+- **`combos`**: combos vendáveis em que este produto é o componente principal,
+  com quantidade 1. `economia` = soma avulsa dos componentes − preço do combo,
+  calculada em `Decimal` no Núcleo; `null` quando não há economia. O app mostra
+  como veio.
+- **`sugestoes`**: tela única no fim do pedido. O app só a mostra se **nenhum**
+  item da sacola pertencer à seção `secao_id`. `null` se não configurada.
+
+### `GET /api/v1/totem/fotos/{produto_id}`
+
+Só token de totem. Devolve o JPEG do produto (`image/jpeg`), a versão grande
+quando existir e a miniatura de 120×120 enquanto não. Cabeçalho `ETag`; com
+`If-None-Match` igual, **304** sem corpo. **404** se o produto não tem foto ou não
+é vendável. O campo `foto` em cada produto da vitrine traz a versão (`ETag`)
+para o app saber quando baixar de novo, ou `null` sem foto.
+
+### Adicionais no pedido (`/totem/previa` e `/totem/pedidos`)
+
+Cada item ganha o campo opcional `adicionais`:
+
+```json
+{"produto_id": 177, "quantidade": 2, "observacao": "sem cebola",
+ "adicionais": [{"produto_id": 283, "quantidade": 1}, {"produto_id": 302, "quantidade": 2}]}
+```
+
+- A quantidade do adicional é **por unidade** do item: 2× X-Tudo Duplo com
+  1 Bacon = 2 Bacons cobrados.
+- Limites (**422**): até 6 adicionais por item, quantidade de 1 a 5, sem
+  `produto_id` repetido.
+- **409** se o adicional não for vendável ou **não for aceito por aquele item**
+  (`"<adicional> não pode ser adicionado a <item>."`). O Núcleo confere contra a
+  mesma regra da vitrine; o app não decide nada.
+- Na gravação, cada adicional vira um item da comanda com preço e custo
+  congelados próprios e `item_pai_id` apontando para o item. Total, caixa,
+  relatórios e espelho somam como sempre (é item comum).
+- Cancelar o item no PDV cancela os adicionais dele junto.
+
+A prévia devolve os adicionais **dentro** da linha do item:
+
+```json
+{"produto_id": 177, "nome": "X-Tudo Duplo", "quantidade": 2, "unitario": "20.00",
+ "subtotal": "40.00", "observacao": "sem cebola",
+ "adicionais": [{"produto_id": 283, "nome": "Adicional - Bacon", "quantidade": 2,
+                 "unitario": "2.50", "subtotal": "5.00"}]}
+```
+
+`quantidade` do adicional na prévia já é o total (por unidade × quantidade do
+item). `total` da prévia e do pedido inclui os adicionais.
+
+Na cozinha e na via do cliente o adicional sai **embaixo do item**, na impressora
+do item (mesmo que o adicional seja de outra categoria). No recibo, que é a
+conta, cada adicional continua sendo uma linha com o preço dele
+(`Adicional - Bacon  2 x 2,50`):
+
+```
+2x X-TUDO DUPLO
+   + 2x Bacon
+   [!] OBS: sem cebola
+```
+
 ## Fora deste contrato (v1 — Modo A)
 
 Cobrança Pix (Modo B) e maquininha (Modo C) · `GET /api/v1/totem/pedidos/{id}` ·
