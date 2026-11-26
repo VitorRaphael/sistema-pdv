@@ -3,7 +3,7 @@
     "name": "Scooby Lanches",
     "slug": "projeto-turing-atendente",
     "scheme": "gestorcomercial",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.projetoturing.atendente",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "android.permission.CAMERA"
       ]
