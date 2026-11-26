@@ -60,6 +60,17 @@ No APK, ler o QR do PDV com a **câmera do próprio celular** também abre o app
 conclui o pareamento: o esquema `gestorcomercial` está no `app.json`. É
 configuração nativa — não vale no Expo Go e só chega ao aparelho num APK novo.
 
+## Gerar o APK e atualizar os celulares
+
+Nos aparelhos da loja (atendente, totem e dono) o app roda como **APK de
+release**, perfil `apk` do `eas.json`. Desde 2026-11-26 o APK é montado **no
+notebook** (`eas build --local`), sem gastar a cota grátis do EAS, e só o
+arquivo sobe para a Expo (`eas upload`) para gerar o link de download. A
+keystore é a da conta, então o APK novo instala por cima do antigo.
+
+Pré-requisitos, comandos, versão no `app.json` e como instalar no celular:
+[`../docs/mobile/build-e-atualizacao.md`](../docs/mobile/build-e-atualizacao.md).
+
 ## Conferências
 
 ```bash
@@ -148,7 +159,6 @@ senha Operacional/Master), sem abrir o teclado nativo do tablet. Ver detalhes em
 
 ## O que fica para depois
 
-- **Build APK de release (EAS Build)** já está configurada em `eas.json` com `android.usesCleartextTraffic: true` para distribuição em produção (especialmente o Totem em tablet Android); o Expo Go segue como atalho para desenvolvimento.
 - **Pedido sem garçom vinculado.** A rota `GET /api/v1/funcionarios` já existe
   (hoje serve ao consumo interno no pagamento), mas o app ainda não deixa
   escolher o atendente ao lançar o pedido: o `funcionario_id` não é enviado e a
