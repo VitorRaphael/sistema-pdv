@@ -108,6 +108,32 @@ const VITRINE: VitrineTotem = {
   sugestoes: { secao_id: '2', produto_ids: [20] },
 };
 
+/** A segunda rodada: o X-Tudo abre "Turbine seu Lanche"; a jantinha, "Escolha sua bebida". */
+const VITRINE_COM_COMPLEMENTOS: VitrineTotem = {
+  ...VITRINE,
+  secoes: [
+    ...VITRINE.secoes,
+    { id: '4', nome: 'Churrasco', filtros: [{ id: 26, nome: 'Jantinhas', produto_ids: [40] }], produto_ids: [40] },
+  ],
+  produtos: [
+    ...VITRINE.produtos.map((p) => (p.id === 10 ? { ...p, complemento_id: 1 } : p)),
+    produto({ id: 31, nome: 'Combo Fritas + Coca KS', preco: '14.00', is_combo: true }),
+    produto({ id: 40, nome: 'Jantinha Grill 1 Espeto', preco: '26.00', complemento_id: 2 }),
+  ],
+  complementos: [
+    {
+      id: 1,
+      titulo: 'Turbine seu Lanche',
+      caixas: [
+        { titulo: 'Combos', tipo: 'PRODUTOS', produto_ids: [31] },
+        { titulo: 'Bebidas', tipo: 'PRODUTOS', produto_ids: [20] },
+        { titulo: 'Adicionais', tipo: 'ADICIONAIS', produto_ids: [] },
+      ],
+    },
+    { id: 2, titulo: 'Escolha sua bebida', caixas: [{ titulo: 'Bebidas', tipo: 'PRODUTOS', produto_ids: [20] }] },
+  ],
+};
+
 const PREVIA: PreviaTotem = {
   versao_contrato: 1,
   linhas: [
@@ -238,9 +264,8 @@ describe('FluxoDoTotem', () => {
     await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
     expect(await screen.findByText('Turbine seu pedido')).toBeTruthy();
     expect(screen.getByText('+ R$ 2,50')).toBeTruthy();
-    expect(screen.getByText('Adicionar só o lanche ✓')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Adicionar Bacon'));
     expect(screen.getByText('Adicionar ao pedido ✓')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Adicionar Bacon'));
     await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
 
     // Sacola lateral: o adicional aparece embaixo do lanche, sem total
@@ -274,6 +299,73 @@ describe('FluxoDoTotem', () => {
         itens: [{ produto_id: 10, quantidade: 1, observacao: null, adicionais: [{ produto_id: 90, quantidade: 1 }] }],
       }),
     );
+  });
+
+  it('"Turbine seu Lanche": caixas fechadas; adicional vira filho, bebida vira linha própria', async () => {
+    mockNucleo.vitrineTotem.mockResolvedValue(VITRINE_COM_COMPLEMENTOS);
+    await montar();
+    await irParaCardapio();
+
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+    expect(await screen.findByText('Turbine seu Lanche')).toBeTruthy();
+    // A descrição inteira embaixo da foto; as caixas substituem "virar combo".
+    // (o cartão da grade corta em 1 linha; a folha, não).
+    const descricoes = screen.getAllByText('Pão, Hamburguer, Ovo e Bacon');
+    expect(descricoes.some((t) => t.props.numberOfLines === undefined)).toBe(true);
+    expect(screen.queryByText('Quer virar combo?')).toBeNull();
+    expect(screen.queryByLabelText('Adicionar Bacon')).toBeNull();
+    expect(screen.getByText('2 opções')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Abrir Adicionais'));
+    await fireEvent.press(screen.getByLabelText('Adicionar Bacon'));
+    expect(screen.getByText('1 escolhido')).toBeTruthy();
+    // Abrir outra caixa fecha a anterior.
+    await fireEvent.press(screen.getByLabelText('Abrir Bebidas'));
+    expect(screen.queryByLabelText('Adicionar Bacon')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Adicionar Coca Cola Lata'));
+    await fireEvent.press(screen.getByLabelText('Adicionar Coca Cola Lata'));
+    await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
+
+    // Já tem bebida: sem tela de sugestão.
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await screen.findByText('Confira seu pedido');
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
+      { produto_id: 10, quantidade: 1, observacao: null, adicionais: [{ produto_id: 90, quantidade: 1 }] },
+      { produto_id: 20, quantidade: 2, observacao: null },
+    ]);
+  });
+
+  it('a jantinha abre "Escolha sua bebida" direto, sem caixa para abrir', async () => {
+    mockNucleo.vitrineTotem.mockResolvedValue(VITRINE_COM_COMPLEMENTOS);
+    await montar();
+    await irParaCardapio();
+
+    await fireEvent.press(screen.getByLabelText('Seção Churrasco'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar Jantinha Grill 1 Espeto'));
+    expect(await screen.findByText('Escolha sua bebida')).toBeTruthy();
+    expect(screen.queryByLabelText('Abrir Bebidas')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Adicionar Coca Cola Lata'));
+    await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
+
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await screen.findByText('Confira seu pedido');
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
+      { produto_id: 40, quantidade: 1, observacao: null },
+      { produto_id: 20, quantidade: 1, observacao: null },
+    ]);
+  });
+
+  it('editar o lanche pela sacola mostra só os adicionais, não as outras caixas', async () => {
+    mockNucleo.vitrineTotem.mockResolvedValue(VITRINE_COM_COMPLEMENTOS);
+    await montar();
+    await irParaCardapio();
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar ao pedido'));
+
+    await fireEvent.press(screen.getByLabelText('Editar X-Tudo'));
+    expect(await screen.findByText('Adicionais')).toBeTruthy();
+    expect(screen.queryByLabelText('Abrir Bebidas')).toBeNull();
+    expect(screen.getByLabelText('Adicionar Bacon')).toBeTruthy();
   });
 
   it('item sem escolhas entra direto; com bebida na sacola não há sugestão', async () => {

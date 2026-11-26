@@ -292,7 +292,7 @@ export type LinhaDaPreviaTotem = {
 export type FiltroDaVitrine = { id: number; nome: string; produto_ids: number[] };
 
 export type SecaoDaVitrine = {
-  /** Texto: "mais-pedidos" e "outros" não têm linha no banco. */
+  /** Texto: "outros" ("Mais opções") não tem linha no banco. */
   id: string;
   nome: string;
   filtros: FiltroDaVitrine[];
@@ -315,13 +315,29 @@ export type ProdutoDaVitrine = {
   foto: string | null;
   adicionais: number[];
   combos: ComboOferecido[];
+  /** O complemento da folha ("Turbine seu Lanche"); ausente num Núcleo da 1ª rodada. */
+  complemento_id?: number | null;
 };
+
+/**
+ * Uma caixa da folha. `ADICIONAIS`: os do próprio produto (`adicionais`), que
+ * viram filhos dele; `PRODUTOS`: itens que entram no pedido como linha própria.
+ */
+export type CaixaDoComplemento = {
+  titulo: string;
+  tipo: 'ADICIONAIS' | 'PRODUTOS';
+  produto_ids: number[];
+};
+
+export type ComplementoDaVitrine = { id: number; titulo: string; caixas: CaixaDoComplemento[] };
 
 export type VitrineTotem = {
   versao_contrato: number;
   secoes: SecaoDaVitrine[];
   produtos: ProdutoDaVitrine[];
   sugestoes: { secao_id: string; produto_ids: number[] } | null;
+  /** Ausente num Núcleo da 1ª rodada da vitrine. */
+  complementos?: ComplementoDaVitrine[];
 };
 
 export type PreviaTotem = {

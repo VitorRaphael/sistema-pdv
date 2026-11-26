@@ -1,4 +1,5 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
 
@@ -7,10 +8,12 @@ const LOGO_SCOOBY = require('../../../assets/scooby-logo.png');
 /**
  * A primeira tela do totem desde 2026-11-26: "Comer aqui" ou "Para levar" com
  * um toque, e o cliente já está no cardápio. O nome ficou para o fim.
+ *
+ * Desde a segunda rodada (2026-11-26): só a logo, grande, e a pergunta; os dois
+ * cartões sem borda de cor, destacados do fundo pela sombra.
  */
 type Props = {
   loja: string;
-  nomeCliente?: string;
   aoEscolher: (tipo: TipoConsumoTotem) => void;
   aoVoltar?: () => void;
   aoInteragir: () => void;
@@ -19,7 +22,6 @@ type Props = {
 
 export function TotemConsumo({
   loja,
-  nomeCliente,
   aoEscolher,
   aoVoltar,
   aoInteragir,
@@ -38,13 +40,9 @@ export function TotemConsumo({
         <Image
           source={LOGO_SCOOBY}
           resizeMode="contain"
-          accessibilityLabel="Logo Scooby Lanches"
+          accessibilityLabel={`Logo ${loja}`}
           style={estilos.logo}
         />
-        <View style={estilos.seloMarca}>
-          <Text style={estilos.marca}>{loja}</Text>
-        </View>
-        <Text style={estilos.saudacao}>{nomeCliente ? `Olá, ${nomeCliente}!` : 'Bem-vindo! Toque para começar'}</Text>
         <Text style={estilos.titulo}>Onde você prefere comer?</Text>
       </View>
 
@@ -56,13 +54,9 @@ export function TotemConsumo({
             aoInteragir();
             aoEscolher('LOCAL');
           }}
-          style={({ pressed }) => [
-            estilos.cartaoOpcao,
-            estilos.cartaoLocal,
-            pressed && estilos.cartaoPressionado,
-          ]}
+          style={({ pressed }) => [estilos.cartaoOpcao, pressed && estilos.cartaoPressionado]}
         >
-          <View style={[estilos.circuloIcone, { backgroundColor: temaTotem.laranjaSuave }]}>
+          <View style={estilos.circuloIcone}>
             <Text style={estilos.icone}>🍽️</Text>
           </View>
           <Text style={estilos.tituloOpcao}>Consumir no local</Text>
@@ -76,14 +70,10 @@ export function TotemConsumo({
             aoInteragir();
             aoEscolher('VIAGEM');
           }}
-          style={({ pressed }) => [
-            estilos.cartaoOpcao,
-            estilos.cartaoViagem,
-            pressed && estilos.cartaoPressionado,
-          ]}
+          style={({ pressed }) => [estilos.cartaoOpcao, pressed && estilos.cartaoPressionado]}
         >
-          <View style={[estilos.circuloIcone, { backgroundColor: temaTotem.roxoSuave }]}>
-            <Text style={estilos.icone}>🛍️</Text>
+          <View style={estilos.circuloIcone}>
+            <EmbalagemParaViagem />
           </View>
           <Text style={estilos.tituloOpcao}>Para levar</Text>
           <Text style={estilos.descricaoOpcao}>Embalado para viagem</Text>
@@ -107,8 +97,27 @@ export function TotemConsumo({
   );
 }
 
+/** Caixa de comida para viagem, em traço cinza: neutra, sem cor de loja. */
+function EmbalagemParaViagem() {
+  const traco = {
+    stroke: temaTotem.textoSecundario,
+    strokeWidth: 3,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    fill: 'none',
+  };
+  return (
+    <Svg width={54} height={54} viewBox="0 0 64 64" accessibilityElementsHidden importantForAccessibility="no">
+      <Path d="M26 15 C26 6 38 6 38 15" {...traco} />
+      <Path d="M10 24 L20 15 H44 L54 24" {...traco} />
+      <Path d="M20 15 L32 24 L44 15" {...traco} />
+      <Path d="M10 24 H54 L48 56 H16 Z" {...traco} />
+    </Svg>
+  );
+}
+
 const estilos = StyleSheet.create({
-  logo: { width: 150, height: 150, marginBottom: 4 },
+  logo: { width: 260, height: 260, borderRadius: 36 },
   tela: {
     flex: 1,
     backgroundColor: temaTotem.fundo,
@@ -126,27 +135,7 @@ const estilos = StyleSheet.create({
   },
   topo: {
     alignItems: 'center',
-    gap: 10,
-  },
-  seloMarca: {
-    backgroundColor: temaTotem.roxoSuave,
-    borderColor: temaTotem.roxoBorda,
-    borderWidth: 1.5,
-    paddingHorizontal: 18,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  marca: {
-    color: temaTotem.roxoEscuro,
-    fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-  },
-  saudacao: {
-    color: temaTotem.laranja,
-    fontSize: 24,
-    fontWeight: '800',
+    gap: 22,
   },
   titulo: {
     color: temaTotem.texto,
@@ -170,26 +159,23 @@ const estilos = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
-    borderWidth: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
-  },
-  cartaoLocal: {
-    borderColor: temaTotem.laranja,
-  },
-  cartaoViagem: {
-    borderColor: temaTotem.roxo,
+    // Sem borda: a sombra larga e macia é que solta o cartão do fundo bege.
+    shadowColor: '#3A2A12',
+    shadowOpacity: 0.18,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 12,
   },
   cartaoPressionado: {
     transform: [{ scale: 0.98 }],
+    shadowOpacity: 0.1,
+    elevation: 5,
   },
   circuloIcone: {
     width: 96,
     height: 96,
     borderRadius: 48,
+    backgroundColor: temaTotem.superficiePedra,
     alignItems: 'center',
     justifyContent: 'center',
   },

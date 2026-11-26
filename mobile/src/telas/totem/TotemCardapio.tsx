@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { AdicionalDoItem, ProdutoDaVitrine, VitrineTotem } from '../../contrato';
-import { ItemDoCarrinho, contarItens } from '../../totem/carrinho';
+import { Acompanhamento, ItemDoCarrinho, contarItens } from '../../totem/carrinho';
 import { formatarReais } from '../../totem/formato';
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
 import { ESPACO_ENTRE_CARTOES, colunasDaGrade, larguraDoCartao, leiauteDoCardapio } from '../../totem/leiaute';
-import { temEscolhas } from '../../totem/vitrine';
+import { complementoDaFolha, indexarComplementos, temEscolhas } from '../../totem/vitrine';
 import { FolhaDoProduto } from './FolhaDoProduto';
 import { FonteDaFoto, FotoDoProduto } from './FotoDoProduto';
 import { SacolaLateral } from './SacolaLateral';
@@ -17,13 +17,12 @@ import { SacolaLateral } from './SacolaLateral';
  * em pé) a sacola vira uma barra fixa embaixo que abre por cima, e a grade
  * ganha as colunas que couberem (`totem/leiaute.ts`).
  *
- * Um toque no cartão: se o item tem adicional ou combo, abre a folha; se não,
- * já entra na sacola. É o caminho mais curto até o pedido (pesquisa e plano
+ * Um toque no cartão: se o item tem caixas ("Turbine seu Lanche"), adicional
+ * ou combo, abre a folha; se não, já entra na sacola. É o caminho mais curto até o pedido (pesquisa e plano
  * em `docs/app-totem/vitrine-do-totem.md`).
  */
 
 type Props = {
-  loja: string;
   tipoConsumo: TipoConsumoTotem;
   vitrine: VitrineTotem;
   produtos: Map<number, ProdutoDaVitrine>;
@@ -31,7 +30,12 @@ type Props = {
   carrinho: ItemDoCarrinho[];
   erro: string | null;
   carregandoPrevia: boolean;
-  aoAdicionar: (produtoId: number, adicionais: AdicionalDoItem[], observacao: string) => void;
+  aoAdicionar: (
+    produtoId: number,
+    adicionais: AdicionalDoItem[],
+    observacao: string,
+    acompanhamentos: Acompanhamento[],
+  ) => void;
   aoSubstituir: (indice: number, produtoId: number, adicionais: AdicionalDoItem[], observacao: string) => void;
   aoAlterarQuantidade: (indice: number, delta: number) => void;
   aoLimpar: () => void;
@@ -43,7 +47,6 @@ type Props = {
 type Folha = { produto: ProdutoDaVitrine; indice?: number };
 
 export function TotemCardapio({
-  loja,
   tipoConsumo,
   vitrine,
   produtos,
@@ -69,6 +72,8 @@ export function TotemCardapio({
   const colunas = colunasDaGrade(larguraDaGrade);
   const larguraCartao = larguraDaGrade > 0 ? larguraDoCartao(larguraDaGrade, colunas) : undefined;
   const unidades = contarItens(carrinho);
+  const complementos = useMemo(() => indexarComplementos(vitrine), [vitrine]);
+  const complementoDe = (produto: ProdutoDaVitrine) => complementoDaFolha(produto, complementos, produtos);
 
   const secao = vitrine.secoes.find((s) => s.id === secaoId) ?? vitrine.secoes[0] ?? null;
   const filtro = secao?.filtros.find((f) => f.id === filtroId) ?? null;
@@ -90,10 +95,10 @@ export function TotemCardapio({
 
   function tocarProduto(produto: ProdutoDaVitrine) {
     aoInteragir();
-    if (temEscolhas(produto)) {
+    if (temEscolhas(produto, complementoDe(produto))) {
       setFolha({ produto });
     } else {
-      aoAdicionar(produto.id, [], '');
+      aoAdicionar(produto.id, [], '', []);
     }
   }
 
@@ -108,16 +113,6 @@ export function TotemCardapio({
   return (
     <View style={estilos.tela} onTouchStart={aoInteragir}>
       <View style={[estilos.trilho, { width: larguraDoTrilho }]}>
-        <Pressable
-          accessibilityLabel="Área administrativa"
-          delayLongPress={5000}
-          onLongPress={aoPedirSaida}
-          style={estilos.marca}
-        >
-          <Text style={estilos.nomeLoja} numberOfLines={2}>
-            {loja}
-          </Text>
-        </Pressable>
         <ScrollView contentContainerStyle={estilos.listaSecoes} showsVerticalScrollIndicator={false}>
           {vitrine.secoes.map((s) => {
             const ativa = s.id === secao?.id;
@@ -138,7 +133,7 @@ export function TotemCardapio({
                   style={[estilos.textoSecao, larguraDoTrilho < 200 && estilos.textoSecaoEstreito, ativa && estilos.textoSecaoAtivo]}
                   numberOfLines={2}
                 >
-                  {s.id === 'mais-pedidos' ? `⭐ ${s.nome}` : s.nome}
+                  {s.nome}
                 </Text>
               </Pressable>
             );
@@ -147,7 +142,10 @@ export function TotemCardapio({
       </View>
 
       <View style={estilos.centro}>
-        <Text style={estilos.tituloSecao}>{secao?.nome ?? 'Cardápio'}</Text>
+        {/* A saída do quiosque: 5 s pressionando o título da seção. */}
+        <Pressable accessibilityLabel="Área administrativa" delayLongPress={5000} onLongPress={aoPedirSaida}>
+          <Text style={estilos.tituloSecao}>{secao?.nome ?? 'Cardápio'}</Text>
+        </Pressable>
         {secao && secao.filtros.length > 1 ? (
           <ScrollView
             horizontal
@@ -186,7 +184,7 @@ export function TotemCardapio({
           contentContainerStyle={estilos.grade}
           renderItem={({ item }) => {
             const naSacola = quantidadePorProduto.get(item.id) ?? 0;
-            const escolhas = temEscolhas(item);
+            const escolhas = temEscolhas(item, complementoDe(item));
             return (
               <Pressable
                 accessibilityRole="button"
@@ -319,13 +317,14 @@ export function TotemCardapio({
           key={`${folha.produto.id}-${folha.indice ?? 'novo'}`}
           produto={folha.produto}
           produtos={produtos}
+          complemento={complementoDe(folha.produto)}
           fonteDaFoto={fonteDaFoto}
           inicial={linhaEditada ? { adicionais: linhaEditada.adicionais, observacao: linhaEditada.observacao } : undefined}
-          aoConfirmar={(produtoId, adicionais, observacao) => {
+          aoConfirmar={(produtoId, adicionais, observacao, acompanhamentos) => {
             if (folha.indice !== undefined) {
               aoSubstituir(folha.indice, produtoId, adicionais, observacao);
             } else {
-              aoAdicionar(produtoId, adicionais, observacao);
+              aoAdicionar(produtoId, adicionais, observacao, acompanhamentos);
             }
             setFolha(null);
           }}
@@ -347,17 +346,6 @@ const estilos = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 12,
   },
-  marca: {
-    minHeight: 72,
-    borderRadius: 16,
-    backgroundColor: temaTotem.laranjaSuave,
-    borderWidth: 1,
-    borderColor: temaTotem.laranjaBorda,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 8,
-  },
-  nomeLoja: { color: temaTotem.laranjaTexto, fontSize: 17, fontWeight: '900', textAlign: 'center' },
   listaSecoes: { gap: 8, paddingBottom: 12 },
   botaoSecao: {
     minHeight: 68,

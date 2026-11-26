@@ -1,4 +1,5 @@
 import {
+  adicionarAcompanhamentos,
   adicionarItem,
   alterarQuantidade,
   contarItens,
@@ -8,7 +9,15 @@ import {
   substituirLinha,
 } from '../totem/carrinho';
 import { VitrineTotem } from '../contrato';
-import { deveSugerir, nomeDoAdicional, vitrineDoCardapio } from '../totem/vitrine';
+import {
+  complementoDaFolha,
+  deveSugerir,
+  indexarComplementos,
+  indexarProdutos,
+  nomeDoAdicional,
+  temEscolhas,
+  vitrineDoCardapio,
+} from '../totem/vitrine';
 import { colunasDaGrade, larguraDoCartao, leiauteDoCardapio } from '../totem/leiaute';
 import { criarEnvioDoTotem } from '../totem/envio';
 import { criarRelogioDeInatividade } from '../totem/inatividade';
@@ -153,6 +162,70 @@ describe('totem/vitrine', () => {
     ]);
     expect(convertida.produtos[0]).toMatchObject({ adicionais: [], combos: [], foto: null });
     expect(convertida.sugestoes).toBeNull();
+  });
+});
+
+describe('totem/vitrine: complementos da folha', () => {
+  const produto = (id: number, extra: Partial<VitrineTotem['produtos'][number]> = {}) => ({
+    id,
+    nome: `P${id}`,
+    preco: '1.00',
+    descricao: null,
+    is_combo: false,
+    foto: null,
+    adicionais: [],
+    combos: [],
+    ...extra,
+  });
+  const vitrine: VitrineTotem = {
+    versao_contrato: 1,
+    secoes: [],
+    sugestoes: null,
+    produtos: [produto(1, { complemento_id: 5, adicionais: [9] }), produto(2, { complemento_id: 5 }), produto(3), produto(9)],
+    complementos: [
+      {
+        id: 5,
+        titulo: 'Turbine seu Lanche',
+        caixas: [
+          // 77 não está na vitrine; 1 é o próprio lanche: nenhum dos dois aparece.
+          { titulo: 'Bebidas', tipo: 'PRODUTOS', produto_ids: [3, 77, 1] },
+          { titulo: 'Adicionais', tipo: 'ADICIONAIS', produto_ids: [] },
+        ],
+      },
+    ],
+  };
+  const produtos = indexarProdutos(vitrine);
+  const complementos = indexarComplementos(vitrine);
+
+  it('resolve as caixas para o produto e some com a caixa vazia', () => {
+    const doLanche = complementoDaFolha(produtos.get(1)!, complementos, produtos);
+    expect(doLanche?.titulo).toBe('Turbine seu Lanche');
+    expect(doLanche?.caixas.map((c) => [c.titulo, c.itens.map((i) => i.id)])).toEqual([
+      ['Bebidas', [3]],
+      ['Adicionais', [9]],
+    ]);
+    // Sem adicional próprio, a caixa "Adicionais" some.
+    expect(complementoDaFolha(produtos.get(2)!, complementos, produtos)?.caixas.map((c) => c.titulo)).toEqual([
+      'Bebidas',
+    ]);
+    expect(complementoDaFolha(produtos.get(3)!, complementos, produtos)).toBeNull();
+  });
+
+  it('complemento faz o toque abrir a folha mesmo sem adicional nem combo', () => {
+    const p2 = produtos.get(2)!;
+    expect(temEscolhas(p2)).toBe(false);
+    expect(temEscolhas(p2, complementoDaFolha(p2, complementos, produtos))).toBe(true);
+  });
+
+  it('acompanhamentos entram como linhas próprias e juntam com a igual', () => {
+    const carrinho = adicionarAcompanhamentos(adicionarItem([], 20), [
+      { produto_id: 20, quantidade: 2 },
+      { produto_id: 31, quantidade: 1 },
+    ]);
+    expect(carrinho).toEqual([
+      { produto_id: 20, quantidade: 3, observacao: '', adicionais: [] },
+      { produto_id: 31, quantidade: 1, observacao: '', adicionais: [] },
+    ]);
   });
 });
 

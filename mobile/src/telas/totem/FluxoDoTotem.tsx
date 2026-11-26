@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
-  AdicionalDoItem,
   PedidoTotemAceito,
   PreviaTotem,
   ProdutoDaVitrine,
@@ -20,6 +19,7 @@ import {
 } from '../../totem/api';
 import {
   ItemDoCarrinho,
+  adicionarAcompanhamentos,
   adicionarItem,
   alterarQuantidade,
   limparCarrinho,
@@ -483,7 +483,6 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
 
     return (
       <TotemCardapio
-        loja={loja}
         tipoConsumo={tipoConsumo}
         vitrine={vitrine}
         produtos={produtos}
@@ -491,8 +490,10 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
         carrinho={carrinho}
         erro={erro}
         carregandoPrevia={carregandoPrevia}
-        aoAdicionar={(id: number, adicionais: AdicionalDoItem[], observacao: string) =>
-          mexeuNoCarrinho((atual) => adicionarItem(atual, id, adicionais, observacao))
+        aoAdicionar={(id, adicionais, observacao, acompanhamentos) =>
+          mexeuNoCarrinho((atual) =>
+            adicionarAcompanhamentos(adicionarItem(atual, id, adicionais, observacao), acompanhamentos),
+          )
         }
         aoSubstituir={(indice, id, adicionais, observacao) =>
           mexeuNoCarrinho((atual) => substituirLinha(atual, indice, id, adicionais, observacao))

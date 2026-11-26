@@ -75,6 +75,26 @@ export function adicionarItem(
   return [...carrinho, { produto_id: produtoId, quantidade: 1, observacao: obs, adicionais: extras }];
 }
 
+/** Um item escolhido numa caixa da folha ("Coca Cola Lata" junto do lanche). */
+export type Acompanhamento = { produto_id: number; quantidade: number };
+
+/**
+ * Os itens das caixas da folha entram como linhas próprias, cada um juntando
+ * com a linha igual que já estiver na sacola.
+ */
+export function adicionarAcompanhamentos(
+  carrinho: readonly ItemDoCarrinho[],
+  acompanhamentos: readonly Acompanhamento[],
+): ItemDoCarrinho[] {
+  let atual = [...carrinho];
+  for (const { produto_id, quantidade } of acompanhamentos) {
+    for (let i = 0; i < Math.min(quantidade, LIMITE_QUANTIDADE_ITEM); i += 1) {
+      atual = adicionarItem(atual, produto_id);
+    }
+  }
+  return atual;
+}
+
 /** A folha reaberta para editar uma linha: troca produto, adicionais e observação, mantém a quantidade. */
 export function substituirLinha(
   carrinho: readonly ItemDoCarrinho[],
