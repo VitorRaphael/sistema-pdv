@@ -1,11 +1,17 @@
 /**
  * A conta de uma mesa — a tela que abre ao tocar numa mesa ocupada (2026-11-07):
- * o que foi pedido, "Adicionar itens" e "Fechar conta".
+ * o que foi pedido, "Adicionar itens", "Gerar conta" e "Fechar conta".
  *
- * "Fechar conta" é o "Gerar conta" do PDV: o Núcleo imprime a pré-conta (quantas
- * vezes pedirem — a conta não tranca nem muda de estado); daqui o garçom segue
- * para o recebimento (`PagamentoTela`). Conta já paga ou cancelada não aceita
- * item novo e não tem mais o que cobrar, então o botão some.
+ * Redesenho de 2026-11-26 (pedido do Vitor): "Mesa 13" centralizado no topo, com
+ * o "← Salão" num botão com borda; sem o "COMANDA #"; os itens numa notinha só
+ * de texto (sem foto dos lanches), e no rodapé dois botões lado a lado:
+ *  - **Gerar conta** (roxo) — o "Gerar conta" do PDV: o Núcleo imprime a
+ *    pré-conta (quantas vezes pedirem — a conta não tranca nem muda de estado)
+ *    e o garçom continua aqui;
+ *  - **Fechar conta** (vermelho) — segue para o recebimento (`PagamentoTela`),
+ *    sem imprimir nada.
+ * Conta já paga ou cancelada não aceita item novo e não tem mais o que cobrar,
+ * então os dois somem.
  *
  * O atendente lança e atende com liberdade total e **sem senha**. A única coisa
  * que pede senha é cancelar — um item ou a conta inteira — e esta é a tela onde
@@ -45,8 +51,10 @@ import {
 } from '../nucleo';
 import { Botao, Cartao, Toque, batida } from '../ui';
 import { EntradaDeTexto } from './EntradaDeTexto';
-import { useFotosDoCardapio } from './useFotosDoCardapio';
-import { IconeMais, IconeVoltar, MiniaturaDoProduto, numerosTabulares, visual } from './visualAtendente';
+import { IconeMais, IconeVoltar, numerosTabulares, visual } from './visualAtendente';
+
+/** A letra da notinha: monoespaçada, como a da impressora. */
+const LETRA_DE_NOTINHA = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 type Props = {
   conexao: Conexao;
@@ -56,8 +64,8 @@ type Props = {
   aoVoltar: () => void;
   /** "Adicionar itens": abre o cardápio nesta mesa. */
   aoAdicionarItens: () => void;
-  /** A pré-conta foi mandada ao papel: segue ao recebimento.
-   * Recebe o aviso âmbar quando a pré-conta não saiu, ou `null`. */
+  /** "Fechar conta": segue ao recebimento. O aviso âmbar da pré-conta é
+   * sempre `null` daqui: quem imprime é o "Gerar conta", que avisa nesta tela. */
   aoFecharConta: (avisoDaPreConta: string | null) => void;
   /** A conta inteira foi cancelada: a mesa está livre, o salão precisa reler. */
   aoCancelarConta: () => void;
@@ -80,13 +88,14 @@ export function ContaTela({
   aoMudar,
   aoFalhar,
 }: Props) {
-  const fotos = useFotosDoCardapio(conexao);
-  const [fechando, setFechando] = useState(false);
+  const [gerando, setGerando] = useState(false);
   const [conta, setConta] = useState<ComandaDetalhada | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [alvo, setAlvo] = useState<AlvoDoCancelamento | null>(null);
-  /** O que aconteceu no último cancelamento — o aviso âmbar fica aqui. */
+  /** O que aconteceu no último cancelamento ou na última pré-conta — o aviso âmbar fica aqui. */
   const [aviso, setAviso] = useState<string | null>(null);
+  /** A pré-conta saiu no papel: a confirmação verde, até o próximo gesto. */
+  const [contaGerada, setContaGerada] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
@@ -129,23 +138,30 @@ export function ContaTela({
     await carregar();
   }
 
-  async function fechar() {
-    // Segundo toque antes de a tela repintar: o Núcleo não reimprime, mas o
-    // garçom veria duas navegações. O botão desligado já cobre; isto é o cinto.
-    if (fechando) return;
-    setFechando(true);
+  async function gerar() {
+    // Segundo toque antes de a tela repintar: sairiam duas pré-contas. O botão
+    // desligado já cobre; isto é o cinto.
+    if (gerando) return;
+    setGerando(true);
     setErro(null);
+    setAviso(null);
+    setContaGerada(false);
     try {
-      const fechada = await fecharConta(conexao, comandaId);
-      batida(fechada.impressao === null || fechada.impressao.sucesso ? 'sucesso' : 'aviso');
-      aoMudar(fechada.total);
-      aoFecharConta(
-        fechada.impressao !== null && !fechada.impressao.sucesso
-          ? `Conta fechada, mas a pré-conta não saiu. Avise o caixa.${
-              fechada.impressao.mensagem ? `\n\n${fechada.impressao.mensagem}` : ''
-            }`
-          : null,
-      );
+      // A rota se chama "fechar-conta" por história: ela só imprime a
+      // pré-conta e devolve o total, a conta continua aberta.
+      const gerada = await fecharConta(conexao, comandaId);
+      const saiu = gerada.impressao === null || gerada.impressao.sucesso;
+      batida(saiu ? 'sucesso' : 'aviso');
+      aoMudar(gerada.total);
+      if (saiu) {
+        setContaGerada(true);
+      } else {
+        setAviso(
+          `A pré-conta não saiu. Avise o caixa.${
+            gerada.impressao?.mensagem ? `\n\n${gerada.impressao.mensagem}` : ''
+          }`,
+        );
+      }
     } catch (falha) {
       if (falha instanceof FalhaDoNucleo) {
         if (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO') {
@@ -154,35 +170,39 @@ export function ContaTela({
         }
         setErro(falha.message);
       } else {
-        setErro('Não foi possível fechar a conta.');
+        setErro('Não foi possível gerar a conta.');
       }
       batida('aviso');
     } finally {
-      setFechando(false);
+      setGerando(false);
     }
   }
 
-  const topo = (sobretitulo?: string) => (
+  // "Mesa 13" no meio da faixa; o "← Salão" (um botão com borda) por cima, à
+  // esquerda. O título ocupa a linha inteira para ficar centrado na TELA, e não
+  // no que sobra ao lado do botão.
+  const topo = (
     <View style={estilos.cabecalho}>
+      <Text accessibilityRole="header" style={estilos.titulo} numberOfLines={1}>
+        {`Mesa ${numeroDaMesa}`}
+      </Text>
       <Toque
         accessibilityRole="button"
         accessibilityLabel="Voltar ao salão"
         onPress={aoVoltar}
-        hitSlop={12}
+        hitSlop={8}
         style={estilos.voltar}
       >
-        <IconeVoltar cor={visual.acento} tamanho={20} />
+        <IconeVoltar cor={visual.acentoDestaque} tamanho={18} />
         <Text style={estilos.voltarTexto}>Salão</Text>
       </Toque>
-      {sobretitulo ? <Text style={estilos.sobretitulo}>{sobretitulo}</Text> : null}
-      <Text accessibilityRole="header" style={estilos.titulo}>{`Conta da mesa ${numeroDaMesa}`}</Text>
     </View>
   );
 
   if (conta === null) {
     return (
       <View style={estilos.tela}>
-        {topo()}
+        {topo}
         {erro ? (
           <Cartao tom="perigo" style={estilos.cartaoErro}>
             <Text style={estilos.erro}>{erro}</Text>
@@ -199,7 +219,7 @@ export function ContaTela({
 
   return (
     <View style={estilos.tela}>
-      {topo(`COMANDA #${conta.comanda_id}`)}
+      {topo}
 
       {aberta ? (
         <Toque
@@ -226,6 +246,11 @@ export function ContaTela({
             <Text style={estilos.avisoTexto}>{aviso}</Text>
           </Cartao>
         ) : null}
+        {contaGerada ? (
+          <Text accessibilityLiveRegion="polite" style={estilos.contaGerada}>
+            Conta impressa no caixa.
+          </Text>
+        ) : null}
         {erro ? (
           <Cartao tom="perigo">
             <Text style={estilos.erro}>{erro}</Text>
@@ -234,34 +259,36 @@ export function ContaTela({
 
         {!temItens ? <Text style={estilos.vazio}>Esta conta não tem itens.</Text> : null}
 
-        {conta.itens.map((item) => (
-          <View key={item.id} style={estilos.item}>
-            <MiniaturaDoProduto base64={fotos[String(item.produto_id)]} />
-            <View style={estilos.itemCorpo}>
-              <View style={estilos.itemTopo}>
-                <Text style={estilos.itemNome}>
-                  {item.quantidade}× {item.produto}
-                </Text>
-                {/* Como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
-                <Text style={[estilos.itemValor, numerosTabulares]}>R$ {item.subtotal}</Text>
+        {/* A notinha: só texto, uma folha com as linhas separadas por traço. */}
+        {temItens ? (
+          <View style={estilos.notinha}>
+            {conta.itens.map((item, indice) => (
+              <View key={item.id} style={[estilos.item, indice > 0 && estilos.itemSeparado]}>
+                <View style={estilos.itemTopo}>
+                  <Text style={estilos.itemNome}>
+                    {item.quantidade}× {item.produto}
+                  </Text>
+                  {/* Como veio do Núcleo. O app nunca soma nem formata dinheiro. */}
+                  <Text style={[estilos.itemValor, numerosTabulares]}>R$ {item.subtotal}</Text>
+                </View>
+                {item.observacao ? <Text style={estilos.itemObs}>{item.observacao}</Text> : null}
+                <View style={estilos.itemRodape}>
+                  <Text style={item.enviado ? estilos.naCozinha : estilos.naoEnviado}>
+                    {item.enviado ? 'Já na cozinha' : 'Ainda não enviado'}
+                  </Text>
+                  {aberta ? (
+                    <Botao
+                      rotulo="Cancelar item"
+                      variante="link"
+                      aoTocar={() => setAlvo({ tipo: 'item', item })}
+                      style={estilos.cancelarItem}
+                    />
+                  ) : null}
+                </View>
               </View>
-              {item.observacao ? <Text style={estilos.itemObs}>{item.observacao}</Text> : null}
-              <View style={estilos.itemRodape}>
-                <Text style={item.enviado ? estilos.naCozinha : estilos.naoEnviado}>
-                  {item.enviado ? 'Já na cozinha' : 'Ainda não enviado'}
-                </Text>
-                {aberta ? (
-                  <Botao
-                    rotulo="Cancelar item"
-                    variante="link"
-                    aoTocar={() => setAlvo({ tipo: 'item', item })}
-                    style={estilos.cancelarItem}
-                  />
-                ) : null}
-              </View>
-            </View>
+            ))}
           </View>
-        ))}
+        ) : null}
       </ScrollView>
 
       <View style={estilos.rodape}>
@@ -270,20 +297,32 @@ export function ContaTela({
           <Text style={[estilos.total, numerosTabulares]}>R$ {conta.total}</Text>
         </View>
         {aberta ? (
-          <Toque
-            accessibilityRole="button"
-            accessibilityLabel="Fechar conta"
-            accessibilityState={{ disabled: !temItens || fechando, busy: fechando }}
-            disabled={!temItens || fechando}
-            onPress={() => void fechar()}
-            style={[estilos.fechar, !temItens && estilos.fecharDesligado]}
-          >
-            {fechando ? (
-              <ActivityIndicator color={visual.acentoTexto} />
-            ) : (
-              <Text style={estilos.fecharTexto}>Fechar conta</Text>
-            )}
-          </Toque>
+          <View style={estilos.botoes}>
+            <Toque
+              accessibilityRole="button"
+              accessibilityLabel="Gerar conta"
+              accessibilityState={{ disabled: !temItens || gerando, busy: gerando }}
+              disabled={!temItens || gerando}
+              onPress={() => void gerar()}
+              style={[estilos.botaoDoPar, estilos.gerar, !temItens && estilos.desligado]}
+            >
+              {gerando ? (
+                <ActivityIndicator color={visual.acentoTexto} />
+              ) : (
+                <Text style={estilos.botaoDoParTexto}>Gerar conta</Text>
+              )}
+            </Toque>
+            <Toque
+              accessibilityRole="button"
+              accessibilityLabel="Fechar conta"
+              accessibilityState={{ disabled: !temItens || gerando }}
+              disabled={!temItens || gerando}
+              onPress={() => aoFecharConta(null)}
+              style={[estilos.botaoDoPar, estilos.fechar, !temItens && estilos.desligado]}
+            >
+              <Text style={estilos.botaoDoParTexto}>Fechar conta</Text>
+            </Toque>
+          </View>
         ) : null}
         {aberta && temItens ? (
           <Botao
@@ -442,11 +481,27 @@ function FormularioDeCancelamento({
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: visual.fundo },
-  cabecalho: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 2 },
-  voltar: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 36, marginLeft: -2 },
-  voltarTexto: { color: visual.acentoDestaque, fontSize: 17, fontWeight: '600' },
-  sobretitulo: { color: visual.acentoDestaque, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, marginTop: 6 },
-  titulo: { color: visual.texto, fontSize: 28, fontWeight: '800' },
+  cabecalho: {
+    height: 64,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  voltar: {
+    position: 'absolute',
+    left: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: visual.acentoDestaque,
+    backgroundColor: visual.cartao,
+  },
+  voltarTexto: { color: visual.acentoDestaque, fontSize: 16, fontWeight: '700' },
+  // Margem dos dois lados do tamanho do botão: o nome longo não passa por baixo dele.
+  titulo: { color: visual.texto, fontSize: 26, fontWeight: '800', textAlign: 'center', marginHorizontal: 96 },
   adicionar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -467,20 +522,21 @@ const estilos = StyleSheet.create({
   erro: { color: cores.perigo, fontSize: 15, lineHeight: 21 },
   avisoTexto: { color: cores.aviso, fontSize: 14, lineHeight: 20 },
   vazio: { color: visual.textoFraco, fontSize: 15, textAlign: 'center', marginTop: 24 },
-  item: {
-    flexDirection: 'row',
-    gap: 12,
-    padding: 12,
-    borderRadius: visual.raio,
+  contaGerada: { color: visual.livreTexto, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  notinha: {
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 6,
     backgroundColor: visual.cartao,
     borderWidth: 1,
     borderColor: visual.borda,
   },
-  itemCorpo: { flex: 1, gap: 4, justifyContent: 'center' },
+  item: { paddingVertical: 10, gap: 2 },
+  itemSeparado: { borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: visual.borda },
   itemTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
-  itemNome: { color: visual.texto, fontSize: 17, fontWeight: '600', flexShrink: 1 },
-  itemValor: { color: visual.acentoDestaque, fontSize: 17, fontWeight: '800' },
-  itemObs: { color: visual.textoFraco, fontSize: 13 },
+  itemNome: { color: visual.texto, fontSize: 16, fontFamily: LETRA_DE_NOTINHA, flexShrink: 1 },
+  itemValor: { color: visual.texto, fontSize: 16, fontWeight: '700', fontFamily: LETRA_DE_NOTINHA },
+  itemObs: { color: visual.textoFraco, fontSize: 13, fontFamily: LETRA_DE_NOTINHA },
   itemRodape: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   naCozinha: { color: visual.livreTexto, fontSize: 13, fontWeight: '600' },
   naoEnviado: { color: visual.textoFraco, fontSize: 13 },
@@ -489,15 +545,18 @@ const estilos = StyleSheet.create({
   totalLinha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   totalRotulo: { color: visual.textoFraco, fontSize: 13, fontWeight: '600', letterSpacing: 0.8 },
   total: { color: visual.acentoDestaque, fontSize: 30, fontWeight: '900' },
-  fechar: {
+  botoes: { flexDirection: 'row', gap: 10 },
+  botaoDoPar: {
+    flex: 1,
     height: 54,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: visual.ocupada,
   },
-  fecharDesligado: { opacity: 0.4 },
-  fecharTexto: { color: visual.acentoTexto, fontSize: 17, fontWeight: '700' },
+  gerar: { backgroundColor: visual.roxo },
+  fechar: { backgroundColor: visual.ocupada },
+  desligado: { opacity: 0.4 },
+  botaoDoParTexto: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
   escurecedor: {
     flex: 1,
     backgroundColor: 'rgba(21, 24, 33, 0.45)',

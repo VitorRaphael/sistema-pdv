@@ -24,6 +24,8 @@ type Props = {
   /** Resolve a chave (guardada → nuvem) e testa no caixa. `null` enquanto a conta não está ligada a uma loja. */
   conectar: (() => Promise<Conectado>) | null;
   loja: string;
+  /** Repassado ao `FluxoDoSalao`: dentro da mesa, a casca esconde a barra de abas. */
+  aoEntrarNaMesa?: (dentro: boolean) => void;
 };
 
 type Estado =
@@ -31,7 +33,7 @@ type Estado =
   | { nome: 'pronto'; conexao: Conexao }
   | { nome: 'erro'; mensagem: string };
 
-export function BaterPedidosTela({ conectar, loja }: Props) {
+export function BaterPedidosTela({ conectar, loja, aoEntrarNaMesa }: Props) {
   const [estado, setEstado] = useState<Estado>({ nome: 'conectando' });
   /** Muda a cada reconexão: o salão nasce de novo com a conexão nova. */
   const [vez, setVez] = useState(0);
@@ -94,6 +96,7 @@ export function BaterPedidosTela({ conectar, loja }: Props) {
       loja={loja}
       atendente={{ id: null, nome: 'Dono (Caixa)' }}
       aoFalhar={aoFalhar}
+      aoEntrarNaMesa={aoEntrarNaMesa}
     />
   );
 }

@@ -130,31 +130,58 @@ describe('fechar a conta (2026-11-07)', () => {
     expect(props.aoAdicionarItens).toHaveBeenCalled();
   });
 
-  it('"Fechar conta" pede a pré-conta ao Núcleo e segue ao pagamento', async () => {
+  it('"Gerar conta" pede a pré-conta ao Núcleo e continua na conta', async () => {
     mockNucleo.fecharConta.mockResolvedValue(FECHADA({ sucesso: true, enfileirado: false, mensagem: null }));
+    const props = await montar();
+    await screen.findByText('2× X-Burger');
+
+    await fireEvent.press(screen.getByLabelText('Gerar conta'));
+
+    await waitFor(() => expect(mockNucleo.fecharConta).toHaveBeenCalledWith(CONEXAO, 41));
+    expect(await screen.findByText('Conta impressa no caixa.')).toBeTruthy();
+    expect(props.aoMudar).toHaveBeenCalledWith('60.00');
+    expect(props.aoFecharConta).not.toHaveBeenCalled();
+  });
+
+  it('"Fechar conta" segue ao pagamento sem imprimir nada', async () => {
     const props = await montar();
     await screen.findByText('2× X-Burger');
 
     await fireEvent.press(screen.getByLabelText('Fechar conta'));
 
-    await waitFor(() => expect(mockNucleo.fecharConta).toHaveBeenCalledWith(CONEXAO, 41));
-    await waitFor(() => expect(props.aoFecharConta).toHaveBeenCalledWith(null));
-    expect(props.aoMudar).toHaveBeenCalledWith('60.00');
+    expect(props.aoFecharConta).toHaveBeenCalledWith(null);
+    expect(mockNucleo.fecharConta).not.toHaveBeenCalled();
   });
 
-  it('pré-conta que não saiu é âmbar e segue ao pagamento (a conta já está fechada)', async () => {
+  it('pré-conta que não saiu é âmbar e fica na conta', async () => {
     mockNucleo.fecharConta.mockResolvedValue(
       FECHADA({ sucesso: false, enfileirado: true, mensagem: 'Impressora fora do ar.' }),
     );
     const props = await montar();
     await screen.findByText('2× X-Burger');
 
-    await fireEvent.press(screen.getByLabelText('Fechar conta'));
+    await fireEvent.press(screen.getByLabelText('Gerar conta'));
 
-    await waitFor(() => expect(props.aoFecharConta).toHaveBeenCalled());
-    const aviso = (props.aoFecharConta as jest.Mock).mock.calls[0][0] as string;
-    expect(aviso).toMatch(/pré-conta não saiu/);
-    expect(aviso).toMatch(/Impressora fora do ar/);
+    expect(await screen.findByText(/pré-conta não saiu[\s\S]*Impressora fora do ar/)).toBeTruthy();
+    expect(screen.queryByText('Conta impressa no caixa.')).toBeNull();
+    expect(props.aoFecharConta).not.toHaveBeenCalled();
+  });
+
+  it('o topo diz só "Mesa 12", sem o número da comanda', async () => {
+    await montar();
+    await screen.findByText('2× X-Burger');
+
+    expect(screen.getByText('Mesa 12')).toBeTruthy();
+    expect(screen.queryByText(/COMANDA #/)).toBeNull();
+    expect(screen.queryByText(/Conta da mesa/)).toBeNull();
+    expect(screen.getByLabelText('Voltar ao salão')).toBeTruthy();
+  });
+
+  it('a notinha não busca as fotos do cardápio', async () => {
+    await montar();
+    await screen.findByText('2× X-Burger');
+
+    expect(mockNucleo.fotosDoCardapio).not.toHaveBeenCalled();
   });
 
   it('conta vazia não fecha', async () => {
@@ -164,6 +191,7 @@ describe('fechar a conta (2026-11-07)', () => {
     await screen.findByText('Esta conta não tem itens.');
 
     expect(screen.getByLabelText('Fechar conta').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByLabelText('Gerar conta').props.accessibilityState.disabled).toBe(true);
   });
 
   it('recusa do Núcleo (sem caixa aberto) aparece na tela e não segue', async () => {
@@ -171,7 +199,7 @@ describe('fechar a conta (2026-11-07)', () => {
     const props = await montar();
     await screen.findByText('2× X-Burger');
 
-    await fireEvent.press(screen.getByLabelText('Fechar conta'));
+    await fireEvent.press(screen.getByLabelText('Gerar conta'));
 
     expect(await screen.findByText('Não há caixa aberto.')).toBeTruthy();
     expect(props.aoFecharConta).not.toHaveBeenCalled();
@@ -184,21 +212,22 @@ describe('fechar a conta (2026-11-07)', () => {
 
     expect(screen.queryByLabelText('Adicionar itens')).toBeNull();
     expect(screen.queryByLabelText('Fechar conta')).toBeNull();
+    expect(screen.queryByLabelText('Gerar conta')).toBeNull();
     expect(screen.queryByLabelText('Receber pagamento')).toBeNull();
     expect(mockNucleo.fecharConta).not.toHaveBeenCalled();
     expect(props.aoFecharConta).not.toHaveBeenCalled();
   });
 
-  it('fechar a conta de novo imprime outra pré-conta: o botão continua o mesmo', async () => {
+  it('gerar a conta de novo imprime outra pré-conta: o botão continua o mesmo', async () => {
     mockNucleo.fecharConta.mockResolvedValue(FECHADA({ sucesso: true, mensagem: null }));
-    const props = await montar();
+    await montar();
     await screen.findByText('2× X-Burger');
 
-    await fireEvent.press(screen.getByLabelText('Fechar conta'));
-    await fireEvent.press(screen.getByLabelText('Fechar conta'));
+    await fireEvent.press(screen.getByLabelText('Gerar conta'));
+    await screen.findByText('Conta impressa no caixa.');
+    await fireEvent.press(screen.getByLabelText('Gerar conta'));
 
-    expect(mockNucleo.fecharConta).toHaveBeenCalledTimes(2);
-    expect(props.aoFecharConta).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mockNucleo.fecharConta).toHaveBeenCalledTimes(2));
   });
 });
 

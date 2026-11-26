@@ -109,6 +109,10 @@ export function DonoCasca({
   const avisos = useAvisos(restauranteId, carregarAvisos);
   /** O "Bater Pedidos" só monta na primeira visita, e daí em diante fica montado. */
   const [pedidosAbertos, setPedidosAbertos] = useState(telaInicial === 'pedidos');
+  /** Dentro de uma mesa do "Bater Pedidos" (conta, pagamento…) a barra de abas
+   * some: a tela da mesa fica maior e não se troca de aba no meio de uma conta. */
+  const [dentroDaMesa, setDentroDaMesa] = useState(false);
+  const semBarra = aberta.tela === 'pedidos' && dentroDaMesa;
   const abrir = (tela: TelaAberta, voltarPara?: { tela: TelaAberta; rotulo: string }) => {
     if (tela === 'pedidos') setPedidosAbertos(true);
     // Abrir os Avisos relê: é para isso que o dono foi até lá.
@@ -143,7 +147,7 @@ export function DonoCasca({
             ) : null}
             {pedidosAbertos ? (
               <View style={[estilos.conteudo, aberta.tela !== 'pedidos' && estilos.escondido]}>
-                <BaterPedidosTela conectar={conectarNaLoja} loja={loja} />
+                <BaterPedidosTela conectar={conectarNaLoja} loja={loja} aoEntrarNaMesa={setDentroDaMesa} />
               </View>
             ) : null}
             {aberta.tela === 'avisos' ? <AvisosTela avisos={avisos} /> : null}
@@ -209,38 +213,40 @@ export function DonoCasca({
             ) : null}
           </View>
 
-          <View style={estilos.barra} accessibilityRole="tablist">
-            {ABAS_DA_BARRA.map((aba) => {
-              const acesa = aba.id === abaAcesa;
-              return (
-                <Toque
-                  key={aba.id}
-                  accessibilityRole="tab"
-                  accessibilityLabel={aba.rotulo}
-                  accessibilityState={{ selected: acesa }}
-                  onPress={() => abrir(aba.id)}
-                  style={estilos.aba}
-                >
-                  <View>
-                    <Icone
-                      nome={aba.icone}
-                      cor={acesa ? cores.douradoAba : cores.textoFraco}
-                      tamanho={23}
-                      espessura={acesa ? 2.1 : 1.7}
-                    />
-                    {aba.id === 'avisos' && avisos.naoVistos > 0 ? (
-                      <View style={estilos.contagem} accessibilityLabel={`${avisos.naoVistos} avisos não vistos`}>
-                        <Text style={estilos.contagemTexto}>{avisos.naoVistos > 99 ? '99+' : avisos.naoVistos}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={[estilos.abaRotulo, acesa && estilos.abaRotuloAceso]} numberOfLines={1}>
-                    {aba.rotulo}
-                  </Text>
-                </Toque>
-              );
-            })}
-          </View>
+          {semBarra ? null : (
+            <View style={estilos.barra} accessibilityRole="tablist">
+              {ABAS_DA_BARRA.map((aba) => {
+                const acesa = aba.id === abaAcesa;
+                return (
+                  <Toque
+                    key={aba.id}
+                    accessibilityRole="tab"
+                    accessibilityLabel={aba.rotulo}
+                    accessibilityState={{ selected: acesa }}
+                    onPress={() => abrir(aba.id)}
+                    style={estilos.aba}
+                  >
+                    <View>
+                      <Icone
+                        nome={aba.icone}
+                        cor={acesa ? cores.douradoAba : cores.textoFraco}
+                        tamanho={23}
+                        espessura={acesa ? 2.1 : 1.7}
+                      />
+                      {aba.id === 'avisos' && avisos.naoVistos > 0 ? (
+                        <View style={estilos.contagem} accessibilityLabel={`${avisos.naoVistos} avisos não vistos`}>
+                          <Text style={estilos.contagemTexto}>{avisos.naoVistos > 99 ? '99+' : avisos.naoVistos}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={[estilos.abaRotulo, acesa && estilos.abaRotuloAceso]} numberOfLines={1}>
+                      {aba.rotulo}
+                    </Text>
+                  </Toque>
+                );
+              })}
+            </View>
+          )}
         </View>
       </LojaContexto.Provider>
     </FotosContexto.Provider>

@@ -15,7 +15,7 @@
  * Este arquivo **não importa Firebase**: é a cerca do celular do garçom.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { MesaDoSalao, PedidoAceito } from '../contrato';
 import { Conexao, FalhaDoNucleo } from '../nucleo';
@@ -46,6 +46,9 @@ type Props = {
   aoAtendenteRecusado?: (mensagem: string, pendente: PedidoPendente) => void;
   /** O pedido que volta à mesa depois de escolher de novo quem atende. */
   pendente?: PedidoPendente;
+  /** Entrou numa mesa (pedido, conta, pagamento) ou voltou ao salão. A casca
+   * do dono esconde a barra de abas dentro da mesa (2026-11-26). */
+  aoEntrarNaMesa?: (dentro: boolean) => void;
 };
 
 export function FluxoDoSalao({
@@ -57,12 +60,20 @@ export function FluxoDoSalao({
   aoDesconectar,
   aoAtendenteRecusado,
   pendente,
+  aoEntrarNaMesa,
 }: Props) {
   const [tela, setTela] = useState<Tela>(() =>
     pendente ? { nome: 'pedido', mesa: pendente.mesa, carrinho: pendente.carrinho } : { nome: 'salao' },
   );
   /** Muda para pedir ao salão que releia — depois de enviar um pedido. */
   const [recarregarSalao, setRecarregarSalao] = useState(0);
+
+  const dentroDaMesa = tela.nome !== 'salao';
+  useEffect(() => {
+    aoEntrarNaMesa?.(dentroDaMesa);
+  }, [dentroDaMesa, aoEntrarNaMesa]);
+  // Desmontou (reconexão, troca de aba que remonta): a barra volta.
+  useEffect(() => () => aoEntrarNaMesa?.(false), [aoEntrarNaMesa]);
 
   const voltarAoSalao = () => {
     setRecarregarSalao((n) => n + 1);
