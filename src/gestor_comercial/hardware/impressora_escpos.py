@@ -115,7 +115,9 @@ class BlocoTexto:
     `colunas_da_fonte_cheia`), e quem monta o documento conta com isso. Ela sai
     também em ALTURA DUPLA (o `GS !` com largura 1 e altura 2): a letra dobra
     de altura sem roubar coluna nenhuma — o "ainda maior" do mesmo pedido.
-    Sem a condensada ligada a fonte já é a A, e só a altura muda.
+    E sai em NEGRITO (`ESC E 1`): só esticada, a letra ficava alta e fina e
+    cansava a leitura (foto do Vitor, 2026-11-26); o negrito engrossa o traço.
+    Sem a condensada ligada a fonte já é a A, e só a altura e o negrito mudam.
     """
 
     texto: str
@@ -407,7 +409,9 @@ class _DriverEscpos:
                 # dois, então a condensada escolhida vale para o cupom inteiro.
                 self._conexao.set(
                     align="center" if bloco.centralizado else "left",
-                    bold=bloco.negrito,
+                    # A linha dos itens sai sempre em negrito: na altura
+                    # dupla, o traço fino da térmica fica difícil de ler.
+                    bold=bloco.negrito or bloco.fonte_cheia,
                     # `None` quando não é condensada: nada é enviado, e o cupom
                     # de quem cabe na fonte normal não ganha bytes à toa. Na
                     # condensada, a linha `fonte_cheia` (os itens da conta)

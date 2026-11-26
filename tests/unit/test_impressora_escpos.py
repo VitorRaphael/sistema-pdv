@@ -813,3 +813,12 @@ def test_a_linha_de_fonte_cheia_sai_em_altura_dupla_sem_perder_coluna():
     item, depois = _pedacos_por_texto(saida, textos)
     assert b"\x1d!\x01" in item
     assert TAMANHO_NORMAL in depois
+
+
+def test_a_linha_de_fonte_cheia_sai_em_negrito_para_engrossar_o_traco():
+    textos = ["X-Burger   20,00 001   20,00", "Subtotal"]
+    saida = _bytes_do_cupom([BlocoTexto(textos[0], fonte_cheia=True), BlocoTexto(textos[1])], condensada=True)
+
+    item, depois = _pedacos_por_texto(saida, textos)
+    assert ENFASE_LIGA in item
+    assert ENFASE_DESLIGA in depois
