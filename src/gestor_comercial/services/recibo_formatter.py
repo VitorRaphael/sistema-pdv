@@ -7,8 +7,13 @@ o recibo, os pagamentos), e este módulo é a parte comum:
 
 * **cabeçalho** — nome da loja em destaque, telefone, cidade/UF, número da
   comanda e data/hora;
-* **tabela de itens** — `CÓDIGO | DESCRIÇÃO | PREÇO | QTD | TOTAL` entre
-  tracejados, com as colunas numéricas encostadas na direita;
+* **tabela de itens** — `DESCRIÇÃO | PREÇO | QTD | TOTAL` entre tracejados,
+  com as colunas numéricas encostadas na direita. O mesmo produto lançado em
+  rodadas diferentes sai numa linha só (`agrupar_itens`). Não há coluna de
+  código (o id do produto não diz nada ao cliente e tomava 8 letras da
+  descrição) nem observação ("sem maionese" é recado para a cozinha, que já
+  saiu no cupom de produção; na conta o cliente confere o que pediu e quanto
+  custou);
 * **total em destaque** e **rodapé** — operador, local, permanência e o aviso
   `NÃO É DOCUMENTO FISCAL`.
 
@@ -28,8 +33,8 @@ QUEBRAR a linha ampliada na largura que ela vai ter no papel.
 ## A tabela em duas larguras
 
 Com 40 colunas ou mais, uma linha por item com as cinco colunas lado a lado.
-Abaixo disso (a bobina de 58mm, 32 colunas), a descrição ficaria com seis
-letras; aí cada item vira DUAS linhas — código e descrição em cima, preço,
+Abaixo disso (a bobina de 58mm, 32 colunas), a descrição ficaria curta
+demais; aí cada item vira DUAS linhas — a descrição em cima, preço,
 quantidade e total embaixo, nas mesmas colunas do cabeçalho. As colunas
 continuam alinhadas, só empilhadas.
 """
@@ -55,8 +60,6 @@ LARGURA_MINIMA_DA_DESCRICAO = 12
 # Largura do relatório em papel largo (impressora de 80 colunas). Nela o cupom
 # usa o layout FIXO abaixo, em vez das colunas calculadas pelos dados.
 LARGURA_RELATORIO = 80
-COL_CODIGO = 8
-COL_DESCRICAO = 42
 COL_PRECO = 10
 COL_QTD = 6
 COL_TOTAL = 14
@@ -67,8 +70,6 @@ COL_TOTAL = 14
 LARGURA_MINIMA_RELATORIO = 48
 
 ROTULO_PRECO_UNIT = "PREÇO UNIT"
-ROTULO_CODIGO = "CÓDIGO"
-ROTULO_CODIGO_CURTO = "CÓD"
 ROTULO_DESCRICAO = "DESCRIÇÃO"
 ROTULO_PRECO = "PREÇO"
 ROTULO_QTD = "QTD"
@@ -108,8 +109,10 @@ class DadosDaLoja:
 class ItemDoRecibo:
     """Uma linha da tabela, já sem vínculo com o SQLAlchemy.
 
-    `codigo` é o id do produto: o cadastro não tem código próprio, e o id é o
-    número que já identifica o produto em todo o sistema.
+    `codigo` é o id do produto. Não sai no papel: é a chave que junta as
+    rodadas do mesmo produto em `agrupar_itens`. `observacao` também não sai
+    no cupom do cliente (é recado de produção); fica no tipo porque é o dado
+    do item, lido junto com o resto.
     """
 
     codigo: int
@@ -123,16 +126,45 @@ class ItemDoRecibo:
         return dinheiro(dinheiro(self.preco_unitario) * self.quantidade)
 
 
+def agrupar_itens(itens: Sequence[ItemDoRecibo]) -> list[ItemDoRecibo]:
+    """Junta numa linha o mesmo produto lançado em rodadas diferentes.
+
+    Três "Artesanal De Picles" pedidos em duas vezes saem como uma linha de
+    QTD 3, e não como duas linhas soltas que o cliente precisa somar de cabeça.
+
+    A chave é `(produto, preço)`:
+
+    * o **produto** pelo id, e não pelo nome — dois produtos com o mesmo nome
+      cadastrado não se fundem (mesma regra de `agrupar_itens_producao`);
+    * o **preço** congelado entra porque o cardápio pode mudar de preço entre
+      uma rodada e outra, e uma linha só mostraria um preço unitário que não
+      fecha com o total.
+
+    A **observação** NÃO entra, ao contrário do cupom de produção: ela não sai
+    na conta, e "X-Burger sem cebola" + "X-Burger com cebola" virariam duas
+    linhas idênticas no papel. O item agrupado sai sem observação.
+
+    A ordem é a da primeira aparição de cada chave: a conta segue a ordem em
+    que os itens foram lançados.
+    """
+    grupos: dict[tuple[int, Decimal], ItemDoRecibo] = {}
+    for item in itens:
+        chave = (item.codigo, dinheiro(item.preco_unitario))
+        anterior = grupos.get(chave)
+        quantidade = item.quantidade + (anterior.quantidade if anterior else 0)
+        base = anterior or item
+        grupos[chave] = ItemDoRecibo(base.codigo, base.descricao, base.preco_unitario, quantidade)
+    return list(grupos.values())
+
+
 @dataclass(frozen=True, slots=True)
 class _Colunas:
     """As larguras de uma tabela, calculadas uma vez para todos os itens."""
 
-    codigo: int
     descricao: int
     preco: int
     qtd: int
     total: int
-    rotulo_codigo: str
     empilhada: bool
 
 
@@ -246,29 +278,17 @@ def cabecalho(
 def _colunas(itens: Sequence[ItemDoRecibo], largura: int) -> _Colunas:
     """As larguras vêm dos DADOS, não de um número fixo: um total de R$ 1.234,56
     alarga a coluna TOTAL para todos, e nenhum valor é cortado."""
-    codigo = max([len(ROTULO_CODIGO_CURTO), *(len(str(i.codigo)) for i in itens)])
     preco = max([len(ROTULO_PRECO), *(len(cupom.moeda(i.preco_unitario)) for i in itens)])
     qtd = max([len(ROTULO_QTD), *(len(str(i.quantidade)) for i in itens)])
     total = max([len(ROTULO_TOTAL), *(len(cupom.moeda(i.total)) for i in itens)])
 
-    # Linha única: código, descrição e três números, com um espaço entre cada.
+    # Linha única: descrição e três números, com um espaço entre cada.
     numeros = preco + 1 + qtd + 1 + total
-    for rotulo in (ROTULO_CODIGO, ROTULO_CODIGO_CURTO):
-        largura_codigo = max(codigo, len(rotulo))
-        descricao = largura - largura_codigo - 1 - 1 - numeros
-        if descricao >= LARGURA_MINIMA_DA_DESCRICAO:
-            return _Colunas(largura_codigo, descricao, preco, qtd, total, rotulo, False)
-
-    # Empilhada: a descrição tem a linha de cima inteira depois do código.
-    return _Colunas(
-        codigo,
-        max(largura - codigo - 1, 1),
-        preco,
-        qtd,
-        total,
-        ROTULO_CODIGO_CURTO,
-        True,
-    )
+    descricao = largura - 1 - numeros
+    if descricao >= LARGURA_MINIMA_DA_DESCRICAO:
+        return _Colunas(descricao, preco, qtd, total, False)
+    # Empilhada: a descrição tem a linha de cima inteira.
+    return _Colunas(max(largura, 1), preco, qtd, total, True)
 
 
 def _numeros(preco: str, qtd: str, total: str, c: _Colunas) -> str:
@@ -276,16 +296,20 @@ def _numeros(preco: str, qtd: str, total: str, c: _Colunas) -> str:
 
 
 def tabela_de_itens(itens: Sequence[ItemDoRecibo], largura: int) -> Documento:
-    """Cabeçalho de colunas e uma (ou duas) linhas por item, entre tracejados."""
+    """Cabeçalho de colunas e uma (ou duas) linhas por item, entre tracejados.
+
+    Os itens repetidos são agrupados aqui (`agrupar_itens`), para que nenhum
+    cupom do cliente — pré-conta ou recibo — saia com o mesmo produto em duas
+    linhas.
+    """
+    itens = agrupar_itens(itens)
     if largura >= LARGURA_MINIMA_RELATORIO:
         return _tabela_80(itens, largura)
     c = _colunas(itens, largura)
     documento: Documento = [BlocoTexto(cupom.separador(largura))]
 
     if c.empilhada:
-        documento.append(
-            BlocoTexto(f"{c.rotulo_codigo.ljust(c.codigo)} {ROTULO_DESCRICAO}"[:largura], negrito=True)
-        )
+        documento.append(BlocoTexto(ROTULO_DESCRICAO[:largura], negrito=True))
         documento.append(
             BlocoTexto(
                 _numeros(ROTULO_PRECO, ROTULO_QTD, ROTULO_TOTAL, c).rjust(largura), negrito=True
@@ -294,29 +318,24 @@ def tabela_de_itens(itens: Sequence[ItemDoRecibo], largura: int) -> Documento:
     else:
         documento.append(
             BlocoTexto(
-                f"{c.rotulo_codigo.ljust(c.codigo)} {ROTULO_DESCRICAO.ljust(c.descricao)[: c.descricao]} "
+                f"{ROTULO_DESCRICAO.ljust(c.descricao)[: c.descricao]} "
                 + _numeros(ROTULO_PRECO, ROTULO_QTD, ROTULO_TOTAL, c),
                 negrito=True,
             )
         )
     documento.append(BlocoTexto(cupom.separador(largura)))
 
-    recuo = " " * (c.codigo + 1)
     for item in itens:
         descricao = cupom.quebrar(item.descricao, c.descricao) or [""]
         numeros = _numeros(
             cupom.moeda(item.preco_unitario), str(item.quantidade), cupom.moeda(item.total), c
         )
-        primeira = f"{str(item.codigo).ljust(c.codigo)} {descricao[0]}"
         if c.empilhada:
-            documento.append(BlocoTexto(primeira))
-            documento.extend(BlocoTexto(f"{recuo}{resto}") for resto in descricao[1:])
+            documento.extend(BlocoTexto(linha) for linha in descricao)
             documento.append(BlocoTexto(numeros.rjust(largura)))
         else:
-            documento.append(BlocoTexto(f"{primeira.ljust(c.codigo + 1 + c.descricao)} {numeros}"))
-            documento.extend(BlocoTexto(f"{recuo}{resto}") for resto in descricao[1:])
-        for linha in cupom.linha_secundaria(item.observacao, largura, prefixo="Obs: "):
-            documento.append(BlocoTexto(linha))
+            documento.append(BlocoTexto(f"{descricao[0].ljust(c.descricao)} {numeros}"))
+            documento.extend(BlocoTexto(resto) for resto in descricao[1:])
 
     documento.append(BlocoTexto(cupom.separador(largura)))
     return documento
@@ -461,31 +480,27 @@ def _cabecalho_80(
     return documento
 
 
-def _larguras_da_tabela(L: int) -> tuple[int, int, int, int, int]:
-    """(código, descrição, preço, qtd, total) somando exatamente `L`.
+def _larguras_da_tabela(L: int) -> tuple[int, int, int, int]:
+    """(descrição, preço, qtd, total) somando exatamente `L`.
 
     Em 80 colunas são as larguras fixas do relatório. Mais estreito, os
     números encolhem (e "PREÇO UNIT" vira "PREÇO") para a descrição ter o resto.
     """
     if L >= LARGURA_RELATORIO:
-        return COL_CODIGO, L - COL_CODIGO - COL_PRECO - COL_QTD - COL_TOTAL, COL_PRECO, COL_QTD, COL_TOTAL
-    return 8, L - 8 - 8 - 4 - 9, 8, 4, 9
+        return L - COL_PRECO - COL_QTD - COL_TOTAL, COL_PRECO, COL_QTD, COL_TOTAL
+    return L - 8 - 4 - 9, 8, 4, 9
 
 
 def _linha_da_tabela_80(
-    codigo: str,
     descricao: str,
     preco: str,
     qtd: str,
     total: str,
     L: int = LARGURA_RELATORIO,
 ) -> str:
-    # A descrição abre com um espaço, que separa o código: o texto útil é a
-    # coluna menos um. A soma das colunas fecha em `L`, sem folga nem estouro.
-    c, d, p, q, t = _larguras_da_tabela(L)
-    return (
-        pad_end(codigo, c) + pad_end(" " + descricao, d) + pad_start(preco, p) + pad_start(qtd, q) + pad_start(total, t)
-    )
+    # A soma das colunas fecha em `L`, sem folga nem estouro.
+    d, p, q, t = _larguras_da_tabela(L)
+    return pad_end(descricao, d) + pad_start(preco, p) + pad_start(qtd, q) + pad_start(total, t)
 
 
 def _tabela_80(itens: Sequence[ItemDoRecibo], L: int = LARGURA_RELATORIO) -> Documento:
@@ -493,25 +508,23 @@ def _tabela_80(itens: Sequence[ItemDoRecibo], L: int = LARGURA_RELATORIO) -> Doc
     documento: Documento = [
         BlocoTexto("-" * L),
         BlocoTexto(
-            _linha_da_tabela_80(
-                ROTULO_CODIGO, ROTULO_DESCRICAO, rotulo_preco, ROTULO_QTD, ROTULO_TOTAL, L
-            ),
+            _linha_da_tabela_80(ROTULO_DESCRICAO, rotulo_preco, ROTULO_QTD, ROTULO_TOTAL, L),
             negrito=True,
         ),
         BlocoTexto("-" * L),
     ]
-    _, largura_desc, *_ = _larguras_da_tabela(L)
+    largura_desc, *_ = _larguras_da_tabela(L)
     for item in itens:
         # Estreito, o nome longo quebra em mais linhas em vez de ser cortado.
+        # A descrição guarda um espaço antes do preço, para os dois não colarem.
         partes = (
             cupom.quebrar(item.descricao, largura_desc - 1) or [""]
             if L < LARGURA_RELATORIO
-            else [" ".join(item.descricao.split())]
+            else [" ".join(item.descricao.split())[: largura_desc - 1]]
         )
         documento.append(
             BlocoTexto(
                 _linha_da_tabela_80(
-                    f"{item.codigo:08d}",
                     partes[0],
                     cupom.moeda(item.preco_unitario),
                     f"{item.quantidade:03d}",
@@ -521,9 +534,7 @@ def _tabela_80(itens: Sequence[ItemDoRecibo], L: int = LARGURA_RELATORIO) -> Doc
             )
         )
         for resto in partes[1:]:
-            documento.append(BlocoTexto(pad_end(" " * 8 + " " + resto, L)))
-        for linha in cupom.linha_secundaria(item.observacao, L, prefixo="Obs: "):
-            documento.append(BlocoTexto(pad_end(linha, L)))
+            documento.append(BlocoTexto(pad_end(resto, L)))
     documento.append(BlocoTexto("-" * L))
     return documento
 

@@ -45,14 +45,13 @@ def test_nenhuma_linha_da_tabela_passa_da_bobina(largura):
 
 
 @pytest.mark.parametrize("largura", [44, 47])
-def test_a_tabela_larga_tem_as_cinco_colunas_numa_linha(largura):
+def test_a_tabela_larga_tem_as_quatro_colunas_numa_linha(largura):
     linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
 
     cabecalho = linhas[1]
-    for rotulo in ("CÓDIGO", "DESCRIÇÃO", "PREÇO", "QTD", "TOTAL"):
-        assert rotulo in cabecalho
+    assert cabecalho.split() == ["DESCRIÇÃO", "PREÇO", "QTD", "TOTAL"]
     # O TOTAL de cada item termina exatamente na última coluna, como o rótulo.
-    coca = next(linha for linha in linhas if linha.startswith("7 "))
+    coca = next(linha for linha in linhas if linha.startswith("Coca-Cola Lata"))
     assert len(coca) == largura == len(cabecalho)
     assert coca.split()[-3:] == ["7,00", "12", "84,00"]
 
@@ -63,7 +62,7 @@ def test_as_colunas_numericas_ficam_alinhadas_entre_os_itens(largura):
     linhas = [
         linha
         for linha in _textos(recibo.tabela_de_itens(ITENS, largura))
-        if linha[:1].isdigit()
+        if linha.split()[-1:] and linha.split()[-1][:1].isdigit()
     ]
     fins = {tuple(_fins_dos_numeros(linha)) for linha in linhas}
     assert len(fins) == 1, linhas
@@ -87,10 +86,10 @@ def test_valor_grande_alarga_a_coluna_em_vez_de_ser_cortado():
 def test_descricao_comprida_quebra_dentro_da_coluna():
     linhas = _textos(recibo.tabela_de_itens(ITENS, 44))
 
-    inicio = next(i for i, linha in enumerate(linhas) if linha.startswith("12 "))
+    inicio = next(i for i, linha in enumerate(linhas) if linha.startswith("X-Burger "))
     continuacao = linhas[inicio + 1]
-    recuo = len(continuacao) - len(continuacao.lstrip())
-    assert recuo == len("CÓDIGO ")
+    # Sem coluna de código, a continuação começa na margem, embaixo da descrição.
+    assert continuacao == continuacao.lstrip() and not continuacao[-1:].isdigit()
     assert "Bacon" in " ".join(linhas[inicio : inicio + 3])
 
 
@@ -99,17 +98,19 @@ def test_na_bobina_estreita_a_tabela_empilha_com_numeros_alinhados():
     letras numa linha só, então cada item vira duas linhas."""
     linhas = _textos(recibo.tabela_de_itens(ITENS, 32))
 
-    assert linhas[1].startswith("CÓD DESCRIÇÃO")
+    assert linhas[1] == "DESCRIÇÃO"
     assert linhas[2].split() == ["PREÇO", "QTD", "TOTAL"] and len(linhas[2]) == 32
     numeros = [linha for linha in linhas if linha.split()[-1:] and linha.split()[-1][0].isdigit() and linha.startswith(" ")]
     assert ["7,00", "12", "84,00"] in [linha.split() for linha in numeros]
     assert all(len(linha) == 32 for linha in numeros)
 
 
-def test_a_observacao_fica_pendurada_no_item():
-    linhas = _textos(recibo.tabela_de_itens(ITENS, 40))
+@pytest.mark.parametrize("largura", LARGURAS)
+def test_a_conta_do_cliente_nao_mostra_observacao(largura):
+    """"sem cebola" é recado da cozinha: já saiu no cupom de produção."""
+    linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
 
-    assert "  Obs: sem cebola" in linhas
+    assert not any("Obs" in linha or "cebola" in linha for linha in linhas)
 
 
 def test_a_tabela_fica_entre_tracejados():
@@ -118,12 +119,80 @@ def test_a_tabela_fica_entre_tracejados():
     assert linhas[0] == "-" * 40 and linhas[2] == "-" * 40 and linhas[-1] == "-" * 40
 
 
-def test_o_codigo_e_o_rotulo_curto_quando_o_longo_aperta_a_descricao():
-    """Em 40 colunas, "CÓDIGO" roubaria da descrição; "CÓD" devolve 3 letras."""
-    linhas = _textos(recibo.tabela_de_itens(ITENS[1:2], 40))
+@pytest.mark.parametrize("largura", LARGURAS)
+def test_o_cupom_do_cliente_nao_tem_coluna_de_codigo(largura):
+    """O id do produto não diz nada ao cliente: a descrição abre a linha."""
+    linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
 
-    assert linhas[1].startswith("CÓDIGO ") or linhas[1].startswith("CÓD ")
-    assert len(linhas[1]) == 40
+    assert not any("CÓD" in linha for linha in linhas)
+    assert linhas[1].startswith("DESCRIÇÃO")
+    assert not any(linha.startswith(("12 ", "7 ", "113 ", "000")) for linha in linhas)
+
+
+# ----------------------------------------------------------------------
+# Agrupamento dos itens repetidos
+# ----------------------------------------------------------------------
+
+
+def test_o_mesmo_produto_em_rodadas_diferentes_vira_uma_linha():
+    """A foto da Mesa 1: 1 + 2 Artesanal De Picles lançados em duas vezes."""
+    itens = [
+        ItemDoRecibo(155, "Artesanal De Picles", Decimal("23.00"), 1),
+        ItemDoRecibo(295, "Combo", Decimal("62.00"), 1),
+        ItemDoRecibo(155, "Artesanal De Picles", Decimal("23.00"), 2),
+    ]
+
+    agrupados = recibo.agrupar_itens(itens)
+
+    assert [(i.codigo, i.quantidade, i.total) for i in agrupados] == [
+        (155, 3, Decimal("69.00")),
+        (295, 1, Decimal("62.00")),
+    ]
+
+
+@pytest.mark.parametrize("largura", LARGURAS)
+def test_a_tabela_imprime_o_produto_repetido_uma_vez_so(largura):
+    itens = [
+        ItemDoRecibo(155, "Artesanal De Picles", Decimal("23.00"), 1),
+        ItemDoRecibo(155, "Artesanal De Picles", Decimal("23.00"), 2),
+    ]
+
+    linhas = _textos(recibo.tabela_de_itens(itens, largura))
+
+    assert sum("Picles" in linha for linha in linhas) == 1
+    assert any(linha.rstrip().endswith("69,00") for linha in linhas)
+
+
+def test_observacao_diferente_se_junta_na_conta():
+    """A observação não sai na conta: separada, viraria linhas idênticas no papel."""
+    itens = [
+        ItemDoRecibo(12, "X-Burger", Decimal("20.00"), 1, "sem cebola"),
+        ItemDoRecibo(12, "X-Burger", Decimal("20.00"), 1, "com cebola"),
+        ItemDoRecibo(12, "X-Burger", Decimal("20.00"), 1),
+    ]
+
+    agrupados = recibo.agrupar_itens(itens)
+
+    assert [(i.quantidade, i.observacao) for i in agrupados] == [(3, None)]
+
+
+def test_preco_diferente_nao_se_junta():
+    """O cardápio mudou de preço entre as rodadas: duas linhas, cada uma fechando."""
+    itens = [
+        ItemDoRecibo(12, "X-Burger", Decimal("20.00"), 1),
+        ItemDoRecibo(12, "X-Burger", Decimal("22.00"), 1),
+    ]
+
+    assert len(recibo.agrupar_itens(itens)) == 2
+
+
+def test_produtos_diferentes_com_o_mesmo_nome_nao_se_juntam():
+    itens = [
+        ItemDoRecibo(1, "Suco", Decimal("8.00"), 1),
+        ItemDoRecibo(2, "Suco", Decimal("8.00"), 1),
+    ]
+
+    assert len(recibo.agrupar_itens(itens)) == 2
 
 
 # ----------------------------------------------------------------------
@@ -282,13 +351,13 @@ def test_o_relatorio_de_80_colunas_tem_toda_linha_com_80_caracteres():
 def test_as_colunas_fixas_do_relatorio_de_80():
     linhas = _textos(recibo.tabela_de_itens(ITENS, 80))
     cabecalho = linhas[1]
-    assert cabecalho.startswith("CÓDIGO   DESCRIÇÃO") and cabecalho.endswith("QTD         TOTAL")
+    assert cabecalho.startswith("DESCRIÇÃO") and cabecalho.endswith("QTD         TOTAL")
     longa = linhas[3]
-    assert longa[8:50] == " X-Burger Duplo Especial com Bacon e Chedd"
+    assert longa[:50] == "X-Burger Duplo Especial com Bacon e Cheddar".ljust(50)
     assert longa[50:60] == "     32,90"
     assert longa[60:66] == "   002"
     assert longa[66:] == "         65,80"
-    assert "00000113" in linhas[-2] and linhas[-2][60:66] == "   001"
+    assert linhas[-2].startswith("Batata") and linhas[-2][60:66] == "   001"
 
 
 def test_helpers_de_80_colunas():

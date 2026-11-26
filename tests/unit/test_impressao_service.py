@@ -842,11 +842,11 @@ def test_recibo_mostra_itens_total_forma_e_troco(uow, impressao, driver, gerente
     # `quantidade_itens` conta linhas da comanda, não unidades vendidas: é o
     # número que a tela mostra como "1 item enviado".
     assert resultado.quantidade_itens == 1
-    # A tabela em colunas (§9.30): código, descrição, preço, quantidade, total.
-    # A tabela em colunas (§9.30). As larguras saem dos DADOS: com valores
-    # curtos, as cinco colunas cabem lado a lado até na bobina de 32.
-    assert "CÓD DESCRIÇÃO    PREÇO QTD TOTAL" in texto
-    assert f"{lanche.id:<3} X-Burger     20,00   2 40,00" in texto.splitlines()
+    # A tabela em colunas (§9.30), sem a coluna de código: descrição, preço,
+    # quantidade e total. As larguras saem dos DADOS: com valores curtos, as
+    # quatro colunas cabem lado a lado até na bobina de 32.
+    assert "DESCRIÇÃO        PREÇO QTD TOTAL" in texto
+    assert "X-Burger         20,00   2 40,00" in texto.splitlines()
     assert "Dinheiro" in texto
     assert "Troco" in texto
     assert "NÃO É DOCUMENTO FISCAL" in texto
