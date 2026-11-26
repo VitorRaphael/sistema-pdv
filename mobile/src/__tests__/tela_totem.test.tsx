@@ -12,6 +12,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Dimensions } from 'react-native';
 
 import { Cardapio, PedidoTotemAceito, PreviaTotem, Saude, VitrineTotem } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
@@ -182,7 +183,14 @@ async function confirmarComNome(nome = 'Vitor') {
   await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
 }
 
+function telaDe(width: number, height: number) {
+  const tela = { width, height, scale: 2, fontScale: 1 };
+  Dimensions.set({ window: tela, screen: tela });
+}
+
 beforeEach(() => {
+  // Padrão: o tablet deitado da loja. A tela estreita tem testes próprios.
+  telaDe(1280, 800);
   jest.clearAllMocks();
   // `mockReset`, e não só `clear`: um `...Once` que sobrou de um teste não
   // pode responder no seguinte.
@@ -604,6 +612,28 @@ describe('FluxoDoTotem', () => {
     await fireEvent.press(screen.getByLabelText('Salvar alterações'));
 
     expect(screen.getByText('Obs: Molho a parte')).toBeTruthy();
+  });
+
+  it('tela estreita (aparelho em pé): sacola vira barra embaixo e abre por cima', async () => {
+    telaDe(546, 868);
+    await montar();
+    await irParaCardapio();
+
+    expect(screen.queryByText('Seu pedido')).toBeNull();
+    expect(screen.getByText('🛒 Ver pedido (0)')).toBeTruthy();
+
+    await xTudoComBacon();
+    expect(screen.getByText('🛒 Ver pedido (1)')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Ver meu pedido'));
+    expect(await screen.findByText('Seu pedido')).toBeTruthy();
+    expect(screen.getByText(/\+ Bacon/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Voltar ao cardápio'));
+    expect(screen.queryByText('Seu pedido')).toBeNull();
+
+    // Finalizar pela barra segue o mesmo caminho
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    expect(await screen.findByText('Que tal uma bebida?')).toBeTruthy();
   });
 
   it('Núcleo sem vitrine: categorias viram seções, tudo entra direto, fotos pelo caminho antigo', async () => {

@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { ProdutoDaVitrine } from '../../contrato';
 import { ItemDoCarrinho, contarItens } from '../../totem/carrinho';
@@ -25,6 +25,9 @@ type Props = {
   aoLimpar: () => void;
   aoFinalizar: () => void;
   aoInteragir: () => void;
+  /** Em tela estreita a sacola abre por cima e ganha um "✕". */
+  aoFechar?: () => void;
+  estilo?: StyleProp<ViewStyle>;
 };
 
 export function SacolaLateral({
@@ -38,12 +41,14 @@ export function SacolaLateral({
   aoLimpar,
   aoFinalizar,
   aoInteragir,
+  aoFechar,
+  estilo,
 }: Props) {
   const unidades = contarItens(carrinho);
   const vazia = carrinho.length === 0;
 
   return (
-    <View style={estilos.coluna}>
+    <View style={[estilos.coluna, estilo]}>
       <View style={estilos.topo}>
         <View style={estilos.tituloBloco}>
           <Text style={estilos.titulo}>Seu pedido</Text>
@@ -60,6 +65,19 @@ export function SacolaLateral({
             style={estilos.botaoLimpar}
           >
             <Text style={estilos.textoLimpar}>Limpar</Text>
+          </Pressable>
+        ) : null}
+        {aoFechar ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Voltar ao cardápio"
+            onPress={() => {
+              aoInteragir();
+              aoFechar();
+            }}
+            style={estilos.botaoFechar}
+          >
+            <Text style={estilos.textoFechar}>✕</Text>
           </Pressable>
         ) : null}
       </View>
@@ -191,6 +209,17 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
   },
   textoLimpar: { color: temaTotem.perigo, fontSize: 15, fontWeight: '900' },
+  botaoFechar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: temaTotem.superficieSuave,
+    borderWidth: 1,
+    borderColor: temaTotem.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoFechar: { color: temaTotem.texto, fontSize: 22, fontWeight: '900' },
   erro: {
     backgroundColor: temaTotem.perigoSuave,
     borderRadius: 12,

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { AdicionalDoItem, ProdutoDaVitrine } from '../../contrato';
 import { LIMITE_ADICIONAIS_POR_ITEM, LIMITE_QUANTIDADE_ADICIONAL } from '../../totem/carrinho';
 import { formatarReais } from '../../totem/formato';
+import { LARGURA_PARA_FOLHA_LADO_A_LADO } from '../../totem/leiaute';
 import { temaTotem } from '../../totem/tema';
 import { nomeDoAdicional } from '../../totem/vitrine';
 import { FonteDaFoto, FotoDoProduto } from './FotoDoProduto';
@@ -48,6 +49,8 @@ export function FolhaDoProduto({
   );
   const [observacao, setObservacao] = useState(inicial?.observacao ?? '');
   const [editandoObs, setEditandoObs] = useState(false);
+  // Em tela estreita (aparelho em pé) a foto vai em cima e as opções embaixo.
+  const empilhada = useWindowDimensions().width < LARGURA_PARA_FOLHA_LADO_A_LADO;
 
   const escolhido = produtos.get(escolhidoId) ?? produto;
   const combos = produto.combos.filter((c) => produtos.has(c.produto_id));
@@ -98,15 +101,28 @@ export function FolhaDoProduto({
           />
         ) : (
           <View style={estilos.folha}>
-            <View style={estilos.corpo}>
-              <View style={estilos.colunaFoto}>
-                <FotoDoProduto produto={escolhido} fonteDaFoto={fonteDaFoto} estilo={estilos.foto} tamanhoDaLetra={96} />
+            <ScrollView
+              style={estilos.rolagemDoCorpo}
+              contentContainerStyle={empilhada ? estilos.corpoEmpilhado : estilos.corpo}
+              scrollEnabled={empilhada}
+            >
+              <View style={[estilos.colunaFoto, empilhada && estilos.colunaFotoEmpilhada]}>
+                <FotoDoProduto
+                  produto={escolhido}
+                  fonteDaFoto={fonteDaFoto}
+                  estilo={[estilos.foto, empilhada && estilos.fotoEmpilhada]}
+                  tamanhoDaLetra={96}
+                />
                 <Text style={estilos.nome}>{escolhido.nome}</Text>
                 {escolhido.descricao ? <Text style={estilos.descricao}>{escolhido.descricao}</Text> : null}
                 <Text style={estilos.preco}>{formatarReais(escolhido.preco)}</Text>
               </View>
 
-              <ScrollView style={estilos.colunaOpcoes} contentContainerStyle={estilos.conteudoOpcoes}>
+              <ScrollView
+                style={empilhada ? undefined : estilos.colunaOpcoes}
+                contentContainerStyle={estilos.conteudoOpcoes}
+                scrollEnabled={!empilhada}
+              >
                 {combos.length > 0 ? (
                   <View style={estilos.bloco}>
                     <Text style={estilos.tituloBloco}>Quer virar combo?</Text>
@@ -201,7 +217,7 @@ export function FolhaDoProduto({
                   <Text style={estilos.acaoObs}>{observacao ? 'Editar' : '+ Obs'}</Text>
                 </Pressable>
               </ScrollView>
-            </View>
+            </ScrollView>
 
             <View style={estilos.rodape}>
               <Pressable
@@ -255,7 +271,11 @@ const estilos = StyleSheet.create({
     borderColor: temaTotem.borda,
     overflow: 'hidden',
   },
-  corpo: { flexDirection: 'row', flexShrink: 1 },
+  rolagemDoCorpo: { flexShrink: 1 },
+  corpo: { flexDirection: 'row' },
+  corpoEmpilhado: { flexDirection: 'column' },
+  colunaFotoEmpilhada: { width: '100%', borderRightWidth: 0, borderBottomWidth: 1, borderBottomColor: temaTotem.borda },
+  fotoEmpilhada: { width: '60%', alignSelf: 'center' },
   colunaFoto: {
     width: 380,
     padding: 24,

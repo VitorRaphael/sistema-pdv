@@ -1,18 +1,21 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { AdicionalDoItem, ProdutoDaVitrine, VitrineTotem } from '../../contrato';
-import { ItemDoCarrinho } from '../../totem/carrinho';
+import { ItemDoCarrinho, contarItens } from '../../totem/carrinho';
 import { formatarReais } from '../../totem/formato';
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
+import { ESPACO_ENTRE_CARTOES, colunasDaGrade, larguraDoCartao, leiauteDoCardapio } from '../../totem/leiaute';
 import { temEscolhas } from '../../totem/vitrine';
 import { FolhaDoProduto } from './FolhaDoProduto';
 import { FonteDaFoto, FotoDoProduto } from './FotoDoProduto';
 import { SacolaLateral } from './SacolaLateral';
 
 /**
- * O cardápio do totem em três colunas (tablet deitado): as seções da vitrine
- * à esquerda, a grade no meio e a sacola sempre à vista à direita.
+ * O cardápio do totem: as seções da vitrine à esquerda, a grade no meio e a
+ * sacola sempre à vista à direita (tablet deitado). Em tela estreita (aparelho
+ * em pé) a sacola vira uma barra fixa embaixo que abre por cima, e a grade
+ * ganha as colunas que couberem (`totem/leiaute.ts`).
  *
  * Um toque no cartão: se o item tem adicional ou combo, abre a folha; se não,
  * já entra na sacola. É o caminho mais curto até o pedido (pesquisa e plano
@@ -59,6 +62,13 @@ export function TotemCardapio({
   const [secaoId, setSecaoId] = useState<string | null>(vitrine.secoes[0]?.id ?? null);
   const [filtroId, setFiltroId] = useState<number | null>(null);
   const [folha, setFolha] = useState<Folha | null>(null);
+  const [sacolaAberta, setSacolaAberta] = useState(false);
+  const [larguraDaGrade, setLarguraDaGrade] = useState(0);
+  const { width } = useWindowDimensions();
+  const { sacolaFixa, larguraDoTrilho } = leiauteDoCardapio(width);
+  const colunas = colunasDaGrade(larguraDaGrade);
+  const larguraCartao = larguraDaGrade > 0 ? larguraDoCartao(larguraDaGrade, colunas) : undefined;
+  const unidades = contarItens(carrinho);
 
   const secao = vitrine.secoes.find((s) => s.id === secaoId) ?? vitrine.secoes[0] ?? null;
   const filtro = secao?.filtros.find((f) => f.id === filtroId) ?? null;
@@ -97,7 +107,7 @@ export function TotemCardapio({
 
   return (
     <View style={estilos.tela} onTouchStart={aoInteragir}>
-      <View style={estilos.trilho}>
+      <View style={[estilos.trilho, { width: larguraDoTrilho }]}>
         <Pressable
           accessibilityLabel="Área administrativa"
           delayLongPress={5000}
@@ -124,7 +134,10 @@ export function TotemCardapio({
                 }}
                 style={[estilos.botaoSecao, ativa && estilos.botaoSecaoAtivo]}
               >
-                <Text style={[estilos.textoSecao, ativa && estilos.textoSecaoAtivo]} numberOfLines={2}>
+                <Text
+                  style={[estilos.textoSecao, larguraDoTrilho < 200 && estilos.textoSecaoEstreito, ativa && estilos.textoSecaoAtivo]}
+                  numberOfLines={2}
+                >
                   {s.id === 'mais-pedidos' ? `⭐ ${s.nome}` : s.nome}
                 </Text>
               </Pressable>
@@ -164,11 +177,12 @@ export function TotemCardapio({
         ) : null}
 
         <FlatList
-          key={`${secao?.id}-${filtro?.id ?? 'todos'}`}
+          key={`${secao?.id}-${filtro?.id ?? 'todos'}-${colunas}`}
           data={visiveis}
           keyExtractor={(p) => String(p.id)}
-          numColumns={3}
-          columnWrapperStyle={estilos.linhaGrade}
+          numColumns={colunas}
+          onLayout={(e) => setLarguraDaGrade(Math.floor(e.nativeEvent.layout.width))}
+          columnWrapperStyle={colunas > 1 ? estilos.linhaGrade : undefined}
           contentContainerStyle={estilos.grade}
           renderItem={({ item }) => {
             const naSacola = quantidadePorProduto.get(item.id) ?? 0;
@@ -178,7 +192,11 @@ export function TotemCardapio({
                 accessibilityRole="button"
                 accessibilityLabel={`Adicionar ${item.nome}`}
                 onPress={() => tocarProduto(item)}
-                style={({ pressed }) => [estilos.cartao, pressed && estilos.cartaoPressionado]}
+                style={({ pressed }) => [
+                  estilos.cartao,
+                  larguraCartao !== undefined ? { width: larguraCartao } : estilos.cartaoSemMedida,
+                  pressed && estilos.cartaoPressionado,
+                ]}
               >
                 <FotoDoProduto produto={item} fonteDaFoto={fonteDaFoto} estilo={estilos.foto} />
                 {naSacola > 0 ? (
@@ -201,7 +219,9 @@ export function TotemCardapio({
                     </Text>
                   ) : null}
                   <View style={estilos.rodapeCartao}>
-                    <Text style={estilos.preco}>{formatarReais(item.preco)}</Text>
+                    <Text style={estilos.preco} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                      {formatarReais(item.preco)}
+                    </Text>
                     <View style={estilos.mais}>
                       <Text style={estilos.textoMais}>{escolhas ? '›' : '+'}</Text>
                     </View>
@@ -211,20 +231,88 @@ export function TotemCardapio({
             );
           }}
         />
+
+        {!sacolaFixa ? (
+          <View style={estilos.barraDoPedido}>
+            {erro ? (
+              <Text style={estilos.erroDaBarra} numberOfLines={2}>
+                {erro}
+              </Text>
+            ) : null}
+            <View style={estilos.linhaDaBarra}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ver meu pedido"
+                onPress={() => {
+                  aoInteragir();
+                  setSacolaAberta(true);
+                }}
+                style={estilos.botaoVerPedido}
+              >
+                <Text style={estilos.textoVerPedido}>{`🛒 Ver pedido (${unidades})`}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Finalizar pedido"
+                disabled={carrinho.length === 0 || carregandoPrevia}
+                onPress={() => {
+                  aoInteragir();
+                  aoFinalizar();
+                }}
+                style={[estilos.botaoFinalizarBarra, (carrinho.length === 0 || carregandoPrevia) && estilos.desligado]}
+              >
+                <Text style={estilos.textoFinalizarBarra}>
+                  {carregandoPrevia ? 'Calculando...' : 'Finalizar →'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
       </View>
 
-      <SacolaLateral
-        carrinho={carrinho}
-        produtos={produtos}
-        rotuloConsumo={rotuloConsumo}
-        erro={erro}
-        carregando={carregandoPrevia}
-        aoAlterarQuantidade={aoAlterarQuantidade}
-        aoEditar={editarLinha}
-        aoLimpar={aoLimpar}
-        aoFinalizar={aoFinalizar}
-        aoInteragir={aoInteragir}
-      />
+      {sacolaFixa ? (
+        <SacolaLateral
+          carrinho={carrinho}
+          produtos={produtos}
+          rotuloConsumo={rotuloConsumo}
+          erro={erro}
+          carregando={carregandoPrevia}
+          aoAlterarQuantidade={aoAlterarQuantidade}
+          aoEditar={editarLinha}
+          aoLimpar={aoLimpar}
+          aoFinalizar={aoFinalizar}
+          aoInteragir={aoInteragir}
+        />
+      ) : null}
+
+      {!sacolaFixa && sacolaAberta && !folha ? (
+        <Modal visible transparent animationType="slide" onRequestClose={() => setSacolaAberta(false)}>
+          <View style={estilos.fundoSacola} onTouchStart={aoInteragir}>
+            <Pressable
+              accessibilityLabel="Fechar sacola"
+              style={estilos.areaFecharSacola}
+              onPress={() => setSacolaAberta(false)}
+            />
+            <SacolaLateral
+              estilo={estilos.sacolaSobreposta}
+              carrinho={carrinho}
+              produtos={produtos}
+              rotuloConsumo={rotuloConsumo}
+              erro={erro}
+              carregando={carregandoPrevia}
+              aoAlterarQuantidade={aoAlterarQuantidade}
+              aoEditar={editarLinha}
+              aoLimpar={aoLimpar}
+              aoFinalizar={() => {
+                setSacolaAberta(false);
+                aoFinalizar();
+              }}
+              aoInteragir={aoInteragir}
+              aoFechar={() => setSacolaAberta(false)}
+            />
+          </View>
+        </Modal>
+      ) : null}
 
       {folha ? (
         <FolhaDoProduto
@@ -252,7 +340,6 @@ export function TotemCardapio({
 const estilos = StyleSheet.create({
   tela: { flex: 1, flexDirection: 'row', backgroundColor: temaTotem.fundo },
   trilho: {
-    width: 200,
     backgroundColor: temaTotem.superficie,
     borderRightWidth: 1,
     borderRightColor: temaTotem.borda,
@@ -284,6 +371,7 @@ const estilos = StyleSheet.create({
   botaoSecaoAtivo: { backgroundColor: temaTotem.laranja, borderColor: temaTotem.laranja },
   textoSecao: { color: temaTotem.texto, fontSize: 19, fontWeight: '800' },
   textoSecaoAtivo: { color: '#FFFFFF', fontWeight: '900' },
+  textoSecaoEstreito: { fontSize: 16 },
   centro: { flex: 1, paddingTop: 16, paddingHorizontal: 16 },
   tituloSecao: { color: temaTotem.texto, fontSize: 32, fontWeight: '900', marginBottom: 8 },
   faixaFiltros: { flexGrow: 0, marginBottom: 12 },
@@ -301,10 +389,10 @@ const estilos = StyleSheet.create({
   chipAtivo: { backgroundColor: temaTotem.roxo, borderColor: temaTotem.roxo },
   textoChip: { color: temaTotem.roxoEscuro, fontSize: 17, fontWeight: '800' },
   textoChipAtivo: { color: '#FFFFFF' },
-  grade: { paddingBottom: 24, gap: 14 },
-  linhaGrade: { gap: 14 },
+  grade: { paddingBottom: 24, gap: ESPACO_ENTRE_CARTOES },
+  linhaGrade: { gap: ESPACO_ENTRE_CARTOES },
+  cartaoSemMedida: { flex: 1 },
   cartao: {
-    flex: 1 / 3,
     backgroundColor: temaTotem.superficie,
     borderRadius: 20,
     borderWidth: 1,
@@ -339,15 +427,50 @@ const estilos = StyleSheet.create({
   textoCartao: { padding: 12, gap: 4 },
   nome: { color: temaTotem.texto, fontSize: 19, fontWeight: '900', minHeight: 46 },
   descricao: { color: temaTotem.textoFraco, fontSize: 14 },
-  rodapeCartao: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
-  preco: { color: temaTotem.laranjaEscuro, fontSize: 23, fontWeight: '900' },
+  rodapeCartao: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 },
+  preco: { flex: 1, color: temaTotem.laranjaEscuro, fontSize: 22, fontWeight: '900' },
   mais: {
-    width: 52,
-    height: 52,
+    width: 48,
+    height: 48,
     borderRadius: 16,
     backgroundColor: temaTotem.laranja,
     alignItems: 'center',
     justifyContent: 'center',
   },
   textoMais: { color: '#FFFFFF', fontSize: 30, fontWeight: '900', marginTop: -2 },
+  barraDoPedido: {
+    marginHorizontal: -16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+    backgroundColor: temaTotem.superficie,
+    borderTopWidth: 1,
+    borderTopColor: temaTotem.borda,
+  },
+  erroDaBarra: { color: temaTotem.perigo, fontSize: 15, fontWeight: '800' },
+  linhaDaBarra: { flexDirection: 'row', gap: 12 },
+  botaoVerPedido: {
+    flex: 1,
+    minHeight: 68,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: temaTotem.roxo,
+    backgroundColor: temaTotem.roxoSuave,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoVerPedido: { color: temaTotem.roxoEscuro, fontSize: 19, fontWeight: '900' },
+  botaoFinalizarBarra: {
+    flex: 1,
+    minHeight: 68,
+    borderRadius: 18,
+    backgroundColor: temaTotem.laranja,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoFinalizarBarra: { color: '#FFFFFF', fontSize: 20, fontWeight: '900' },
+  desligado: { backgroundColor: temaTotem.bordaTecla },
+  fundoSacola: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(21, 24, 33, 0.5)' },
+  areaFecharSacola: { flex: 1 },
+  sacolaSobreposta: { width: '88%', maxWidth: 440 },
 });

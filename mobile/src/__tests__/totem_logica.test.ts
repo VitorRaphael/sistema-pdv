@@ -9,6 +9,7 @@ import {
 } from '../totem/carrinho';
 import { VitrineTotem } from '../contrato';
 import { deveSugerir, nomeDoAdicional, vitrineDoCardapio } from '../totem/vitrine';
+import { colunasDaGrade, larguraDoCartao, leiauteDoCardapio } from '../totem/leiaute';
 import { criarEnvioDoTotem } from '../totem/envio';
 import { criarRelogioDeInatividade } from '../totem/inatividade';
 import { criarPedido, previa, sair, saude } from '../totem/api';
@@ -152,6 +153,24 @@ describe('totem/vitrine', () => {
     ]);
     expect(convertida.produtos[0]).toMatchObject({ adicionais: [], combos: [], foto: null });
     expect(convertida.sugestoes).toBeNull();
+  });
+});
+
+describe('totem/leiaute', () => {
+  it('sacola fixa só em tela larga; trilho estreito em tela pequena', () => {
+    expect(leiauteDoCardapio(1280)).toEqual({ sacolaFixa: true, larguraDoTrilho: 200 });
+    expect(leiauteDoCardapio(546)).toEqual({ sacolaFixa: false, larguraDoTrilho: 136 });
+  });
+
+  it('colunas pelo espaço que sobra, de 1 a 4, sem cartão menor que o mínimo', () => {
+    // Tablet deitado: 1280 - 200 de trilho - 330 de sacola - 32 de margem
+    expect(colunasDaGrade(718)).toBe(3);
+    // Aparelho em pé da foto do Vitor: 546 - 136 - 32
+    expect(colunasDaGrade(378)).toBe(2);
+    expect(colunasDaGrade(120)).toBe(1);
+    expect(colunasDaGrade(3000)).toBe(4);
+    expect(larguraDoCartao(378, 2)).toBe(182);
+    expect(larguraDoCartao(718, 3)).toBe(230);
   });
 });
 
