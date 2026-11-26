@@ -292,3 +292,43 @@ def test_resolver_caminho_thumbnail_recusa_caminho_que_sai_da_pasta(
     monkeypatch.setattr(imagem_service, "pasta_thumbnails", lambda: thumbs)
 
     assert imagem_service.resolver_caminho_thumbnail(caminho_proibido) is None
+
+
+def test_foto_nova_grava_tambem_a_versao_grande_do_totem(monkeypatch, tmp_path, imagem_grande_colorida):
+    """2026-11-26: a foto cadastrada ganha uma versão de 480 px, com o MESMO
+    nome da miniatura, numa pasta irmã — é a que o totem mostra."""
+    miniaturas, vitrine = tmp_path / "thumbnails", tmp_path / "vitrine"
+    miniaturas.mkdir()
+    vitrine.mkdir()
+    monkeypatch.setattr(imagem_service, "pasta_thumbnails", lambda: miniaturas)
+    monkeypatch.setattr(imagem_service, "pasta_vitrine", lambda: vitrine)
+
+    nome = imagem_service.processar_imagem_produto(imagem_grande_colorida)
+
+    grande = QImage(str(vitrine / nome))
+    assert (grande.width(), grande.height()) == (480, 480)
+    assert (vitrine / nome).stat().st_size <= imagem_service.TAMANHO_VITRINE_MAXIMO_BYTES
+    assert imagem_service.resolver_foto_da_vitrine(nome) == (vitrine / nome, f"{nome[:-4]}-g")
+
+    imagem_service.remover_thumbnail(nome)
+    assert not (miniaturas / nome).exists()
+    assert not (vitrine / nome).exists()
+
+
+def test_foto_pequena_nao_ganha_versao_grande(monkeypatch, tmp_path):
+    """Abaixo de 240 px de lado, a "versão grande" seria só a miniatura esticada."""
+    miniaturas, vitrine = tmp_path / "thumbnails", tmp_path / "vitrine"
+    miniaturas.mkdir()
+    vitrine.mkdir()
+    monkeypatch.setattr(imagem_service, "pasta_thumbnails", lambda: miniaturas)
+    monkeypatch.setattr(imagem_service, "pasta_vitrine", lambda: vitrine)
+    pequena = QImage(200, 200, QImage.Format.Format_RGB32)
+    pequena.fill(QColor("orange"))
+    caminho = tmp_path / "pequena.png"
+    assert pequena.save(str(caminho), "PNG")
+
+    nome = imagem_service.processar_imagem_produto(str(caminho))
+
+    assert (miniaturas / nome).is_file()
+    assert not (vitrine / nome).exists()
+    assert imagem_service.resolver_foto_da_vitrine(nome) == (miniaturas / nome, nome[:-4])

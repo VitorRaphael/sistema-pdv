@@ -1549,3 +1549,22 @@ def test_imagem_path_limpo_recusa_caminhos_com_separador_ou_travessia(
             categoria.id,
             imagem_path=caminho_proibido,
         )
+
+
+def test_imagem_path_com_nome_simples_e_aceito_ao_criar_e_ao_trocar_a_foto(cardapio, categoria, produto):
+    """Regressão de 2026-11-26: trocar a foto no Cardápio dava "oscilação
+    pontual" (`NameError: Path`). O teste acima só exercitava nomes recusados,
+    que saem antes de chegar no `Path`; o nome válido, o caso de todo dia,
+    nunca tinha passado por aqui."""
+    novo = cardapio.criar_produto("Com foto", Decimal("10.00"), categoria.id, imagem_path=" a1b2c3.jpg ")
+    assert novo.imagem_path == "a1b2c3.jpg"
+
+    trocado = cardapio.atualizar_produto(
+        produto.id,
+        produto.nome,
+        produto.preco,
+        produto.custo,
+        categoria.id,
+        imagem_path="d4e5f6.jpg",
+    )
+    assert trocado.imagem_path == "d4e5f6.jpg"
