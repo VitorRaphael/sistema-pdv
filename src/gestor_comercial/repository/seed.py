@@ -136,7 +136,7 @@ CARDAPIO = {
         "Guaraná Lata": "8",
         "Guaraná Zero Lata": "7",
         "H2O": "9",
-        "Schweeps Lata": "6",
+        "Schweppes Lata": "6",
         "Sprite Lata": "8",
         "Suco Laranja 300ml": "9",
         "Suco Laranja 1L": "25",
