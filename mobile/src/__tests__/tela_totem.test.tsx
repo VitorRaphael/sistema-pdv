@@ -1,21 +1,19 @@
 /**
- * Testes das telas do totem (FluxoDoTotem montado).
+ * Testes das telas do totem (FluxoDoTotem montado), no fluxo de 2026-11-26:
  *
- * Cobre a máquina de estados inteira vista pelo cliente:
- * - FECHADO quando saude.caixa_aberto === false;
- * - NOME -> CONSUMO (local/viagem) -> CARDÁPIO (categorias laterais, subcategorias no topo, sacola flutuante);
- * - REVISÃO exibindo exatamente os valores formatados de /totem/previa (R$ 38,00);
- * - CONFIRMADO com número ("T-017") e "Pague no caixa" (e aviso âmbar sem impressão);
- * - erro de rede ao confirmar reenvia com a MESMA chave UUID;
- * - falha + voltar + editar carrinho gera chave UUID NOVA;
- * - 409 "Não há caixa aberto" transita imediatamente para FECHADO;
- * - quiosque ativa ao montar e desativa ao desmontar;
- * - saída só ocorre após 204 de POST /totem/sair e volta à tela anterior após 20 s de inatividade.
+ *   início (local/levar) → cardápio → [sugestão] → revisão → nome → confirmado
+ *
+ * Cobre: seções da vitrine e filtros; toque que adiciona direto ou abre a
+ * folha; adicionais e "virar combo" indo no pedido; editar a linha pela
+ * sacola; tela de sugestão só sem bebida; revisão com os valores da prévia;
+ * nome no fim; mesma chave no reenvio e chave nova após editar; 409 sem caixa;
+ * quiosque; saída; aviso "Ainda está aí?"; observação pelo teclado próprio; e
+ * o Núcleo antigo, sem `/totem/vitrine`.
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { Cardapio, PedidoTotemAceito, PreviaTotem, Saude } from '../contrato';
+import { Cardapio, PedidoTotemAceito, PreviaTotem, Saude, VitrineTotem } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
 import { FluxoDoTotem } from '../telas/totem/FluxoDoTotem';
 
@@ -29,6 +27,7 @@ jest.mock('expo-crypto', () => {
 const mockNucleo = {
   saude: jest.fn(),
   cardapio: jest.fn(),
+  vitrineTotem: jest.fn(),
   fotosDoCardapio: jest.fn(),
   previaTotem: jest.fn(),
   criarPedidoTotem: jest.fn(),
@@ -39,6 +38,7 @@ jest.mock('../nucleo', () => ({
   ...jest.requireActual('../nucleo'),
   saude: (...a: unknown[]) => mockNucleo.saude(...a),
   cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
+  vitrineTotem: (...a: unknown[]) => mockNucleo.vitrineTotem(...a),
   fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
   previaTotem: (...a: unknown[]) => mockNucleo.previaTotem(...a),
   criarPedidoTotem: (...a: unknown[]) => mockNucleo.criarPedidoTotem(...a),
@@ -64,39 +64,47 @@ const SAUDE_ABERTA: Saude = {
   caixa_aberto: true,
 };
 
-const CARDAPIO: Cardapio = {
+const produto = (extra: Partial<VitrineTotem['produtos'][number]> & { id: number; nome: string; preco: string }) => ({
+  descricao: null,
+  is_combo: false,
+  foto: null,
+  adicionais: [],
+  combos: [],
+  ...extra,
+});
+
+const VITRINE: VitrineTotem = {
   versao_contrato: 1,
-  categorias: [
+  secoes: [
     {
-      id: 1,
+      id: '1',
       nome: 'Lanches',
-      subcategorias: [
-        { id: 101, nome: 'Tradicionais' },
-        { id: 102, nome: 'Artesanais' },
+      filtros: [
+        { id: 7, nome: 'Podrão', produto_ids: [10] },
+        { id: 9, nome: 'Artesanais', produto_ids: [12] },
       ],
+      produto_ids: [10, 12],
     },
-    { id: 2, nome: 'Bebidas', subcategorias: [] },
+    { id: '2', nome: 'Bebidas', filtros: [{ id: 1, nome: 'Refrigerantes', produto_ids: [20] }], produto_ids: [20] },
+    { id: '3', nome: 'Combos', filtros: [{ id: 23, nome: 'Combos e Promoções', produto_ids: [30] }], produto_ids: [30] },
   ],
   produtos: [
-    {
+    produto({
       id: 10,
-      nome: 'X-Salada',
-      preco: '19.00',
-      descricao: null,
-      categoria_id: 1,
-      subcategoria_id: 101,
-      is_combo: false,
-    },
-    {
-      id: 11,
-      nome: 'Suco Natural',
-      preco: '9.00',
-      descricao: null,
-      categoria_id: 1,
-      subcategoria_id: 102,
-      is_combo: false,
-    },
+      nome: 'X-Tudo',
+      preco: '16.00',
+      descricao: 'Pão, Hamburguer, Ovo e Bacon',
+      foto: 'abc123',
+      adicionais: [90, 91],
+      combos: [{ produto_id: 30, economia: '4.00' }],
+    }),
+    produto({ id: 12, nome: 'Artesanal Bacon', preco: '23.00' }),
+    produto({ id: 20, nome: 'Coca Cola Lata', preco: '8.00' }),
+    produto({ id: 30, nome: 'X-Tudo + Fritas + Coca', preco: '30.00', is_combo: true, adicionais: [90, 91] }),
+    produto({ id: 90, nome: 'Adicional - Bacon', preco: '2.50' }),
+    produto({ id: 91, nome: 'Adicional - Ovo Extra', preco: '3.50' }),
   ],
+  sugestoes: { secao_id: '2', produto_ids: [20] },
 };
 
 const PREVIA: PreviaTotem = {
@@ -104,21 +112,22 @@ const PREVIA: PreviaTotem = {
   linhas: [
     {
       produto_id: 10,
-      nome: 'X-Salada',
-      quantidade: 2,
-      unitario: '19.00',
-      subtotal: '38.00',
+      nome: 'X-Tudo',
+      quantidade: 1,
+      unitario: '16.00',
+      subtotal: '16.00',
       observacao: null,
+      adicionais: [{ produto_id: 90, nome: 'Adicional - Bacon', quantidade: 1, unitario: '2.50', subtotal: '2.50' }],
     },
   ],
-  total: '38.00',
+  total: '18.50',
 };
 
 const ACEITO = (extra: Partial<PedidoTotemAceito> = {}): PedidoTotemAceito => ({
   versao_contrato: 1,
   comanda_id: 99,
   numero: 'T-017',
-  total: '38.00',
+  total: '18.50',
   impressao: { sucesso: true, enfileirado: false, mensagem: null },
   ...extra,
 });
@@ -145,25 +154,41 @@ async function digitarNoTecladoDoTotem(texto: string) {
   }
 }
 
-async function irParaCardapio(nome = 'Vitor', tipo: 'Consumir no local' | 'Para levar' = 'Consumir no local') {
-  const campoNome = await screen.findByLabelText('Digite seu nome');
-  await fireEvent.press(campoNome);
-  await digitarNoTecladoDoTotem(nome);
-  await fireEvent.press(screen.getByLabelText('Continuar'));
+async function irParaCardapio(tipo: 'Consumir no local' | 'Para levar' = 'Consumir no local') {
   await fireEvent.press(await screen.findByLabelText(tipo));
-  await screen.findByLabelText('Adicionar X-Salada');
+  await screen.findByLabelText('Adicionar X-Tudo');
 }
 
-async function abrirSacolaERevisar(qtdEsperada: number) {
-  const rotulo = `Abrir sacola (${qtdEsperada} ${qtdEsperada === 1 ? 'item' : 'itens'})`;
-  await fireEvent.press(screen.getByLabelText(rotulo));
-  await fireEvent.press(await screen.findByLabelText('Conferir meu pedido'));
+/** Põe um X-Tudo com 1 Bacon na sacola, pela folha. */
+async function xTudoComBacon() {
+  await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+  await fireEvent.press(await screen.findByLabelText('Adicionar Bacon'));
+  await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
+}
+
+/** Do cardápio (com bebida já na sacola, ou pulando a sugestão) até a tela do nome. */
+async function finalizarAteONome({ pularSugestao = true } = {}) {
+  await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+  if (pularSugestao) {
+    await fireEvent.press(await screen.findByLabelText('Continuar sem adicionar'));
+  }
+  await fireEvent.press(await screen.findByLabelText('Continuar para o nome'));
+  await screen.findByLabelText('Digite seu nome');
+}
+
+async function confirmarComNome(nome = 'Vitor') {
+  await fireEvent.press(screen.getByLabelText('Digite seu nome'));
+  await digitarNoTecladoDoTotem(nome);
+  await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // `mockReset`, e não só `clear`: um `...Once` que sobrou de um teste não
+  // pode responder no seguinte.
+  Object.values(mockNucleo).forEach((m) => m.mockReset());
   mockNucleo.saude.mockResolvedValue(SAUDE_ABERTA);
-  mockNucleo.cardapio.mockResolvedValue(CARDAPIO);
+  mockNucleo.vitrineTotem.mockResolvedValue(VITRINE);
   mockNucleo.fotosDoCardapio.mockResolvedValue({ versao_contrato: 1, fotos: {} });
   mockNucleo.previaTotem.mockResolvedValue(PREVIA);
   mockNucleo.criarPedidoTotem.mockResolvedValue(ACEITO());
@@ -176,43 +201,138 @@ describe('FluxoDoTotem', () => {
     await montar();
 
     expect(await screen.findByText('Totem fechado no momento')).toBeTruthy();
-    expect(mockNucleo.cardapio).not.toHaveBeenCalled();
+    expect(mockNucleo.vitrineTotem).not.toHaveBeenCalled();
   });
 
-  it('percorre NOME -> CONSUMO -> CARDÁPIO (com subcategorias e sacola) -> REVISÃO (R$ 38,00) -> CONFIRMADO', async () => {
+  it('começa por local/levar, com a logo, e vai direto ao cardápio', async () => {
     await montar();
-    await irParaCardapio('Vitor', 'Para levar');
+    expect(await screen.findByText('Onde você prefere comer?')).toBeTruthy();
+    expect(screen.getByLabelText('Logo Scooby Lanches')).toBeTruthy();
+    expect(screen.queryByLabelText('Digite seu nome')).toBeNull();
 
-    // Filtra por subcategoria "Tradicionais" no topo
-    await fireEvent.press(screen.getByLabelText('Subcategoria Tradicionais'));
-    expect(screen.getByLabelText('Adicionar X-Salada')).toBeTruthy();
-    expect(screen.queryByLabelText('Adicionar Suco Natural')).toBeNull();
+    await irParaCardapio('Para levar');
+    expect(screen.getByText('🛍️ Para levar')).toBeTruthy();
+  });
 
-    const addXSalada = screen.getByLabelText('Adicionar X-Salada');
-    await fireEvent.press(addXSalada);
-    await fireEvent.press(addXSalada);
+  it('percorre o pedido inteiro: adicional pela folha, sugestão, revisão, nome e confirmado', async () => {
+    await montar();
+    await irParaCardapio('Para levar');
 
-    await abrirSacolaERevisar(2);
+    // Filtro dentro da seção
+    await fireEvent.press(screen.getByLabelText('Filtro Artesanais'));
+    expect(screen.queryByLabelText('Adicionar X-Tudo')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Filtro Todos'));
 
+    // Adicionais não aparecem como produto na grade
+    expect(screen.queryByLabelText('Adicionar Adicional - Bacon')).toBeNull();
+
+    // O lanche com escolhas abre a folha; nada vem marcado
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+    expect(await screen.findByText('Turbine seu pedido')).toBeTruthy();
+    expect(screen.getByText('+ R$ 2,50')).toBeTruthy();
+    expect(screen.getByText('Adicionar só o lanche ✓')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Adicionar Bacon'));
+    expect(screen.getByText('Adicionar ao pedido ✓')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
+
+    // Sacola lateral: o adicional aparece embaixo do lanche, sem total
+    expect(screen.getByText(/\+ Bacon/)).toBeTruthy();
+    expect(screen.queryByText(/TOTAL/)).toBeNull();
+
+    // Sem bebida: aparece a sugestão; continuar sem adicionar
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    expect(await screen.findByText('Que tal uma bebida?')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Continuar sem adicionar'));
+
+    // Revisão com os valores da prévia e o adicional
     expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
-    expect(screen.getByText('Depois de confirmar, leve seu número ao caixa para pagar.')).toBeTruthy();
-    expect(screen.getByText('Vitor · Para levar')).toBeTruthy();
-    expect(screen.getByText('2x X-Salada')).toBeTruthy();
-    expect(screen.getByText('Unitário: R$ 19,00')).toBeTruthy();
-    expect(screen.getAllByText('R$ 38,00')).toHaveLength(2);
+    expect(screen.getByText('+ 1x Bacon')).toBeTruthy();
+    expect(screen.getByText('R$ 18,50')).toBeTruthy();
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
+      { produto_id: 10, quantidade: 1, observacao: null, adicionais: [{ produto_id: 90, quantidade: 1 }] },
+    ]);
 
-    await fireEvent.press(screen.getByLabelText('Confirmar e pagar no caixa'));
+    // Nome no fim, e o botão já envia
+    await fireEvent.press(screen.getByLabelText('Continuar para o nome'));
+    await confirmarComNome('Vitor');
 
     expect(await screen.findByText('T-017')).toBeTruthy();
     expect(screen.getByText('Pague no caixa')).toBeTruthy();
-    expect(screen.getByText('Total: R$ 38,00')).toBeTruthy();
     expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledWith(
       CONEXAO,
       expect.objectContaining({
         nome_cliente: 'Vitor',
         tipo_consumo: 'VIAGEM',
+        itens: [{ produto_id: 10, quantidade: 1, observacao: null, adicionais: [{ produto_id: 90, quantidade: 1 }] }],
       }),
     );
+  });
+
+  it('item sem escolhas entra direto; com bebida na sacola não há sugestão', async () => {
+    await montar();
+    await irParaCardapio();
+
+    await fireEvent.press(screen.getByLabelText('Seção Bebidas'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar Coca Cola Lata'));
+    expect(screen.queryByText('Turbine seu pedido')).toBeNull();
+    expect(screen.getByText('Finalizar pedido (1) →')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
+    expect(screen.queryByText('Que tal uma bebida?')).toBeNull();
+  });
+
+  it('a sugestão põe a bebida no pedido com um toque', async () => {
+    await montar();
+    await irParaCardapio();
+    await xTudoComBacon();
+
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar Coca Cola Lata'));
+    await fireEvent.press(screen.getByLabelText('Continuar'));
+
+    await screen.findByText('Confira seu pedido');
+    expect(mockNucleo.previaTotem).toHaveBeenLastCalledWith(CONEXAO, [
+      expect.objectContaining({ produto_id: 10 }),
+      { produto_id: 20, quantidade: 1, observacao: null },
+    ]);
+  });
+
+  it('"virar combo" troca o lanche pelo combo e mostra a economia do Núcleo', async () => {
+    await montar();
+    await irParaCardapio();
+
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+    expect(await screen.findByText(/economize R\$ 4,00/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Virar combo X-Tudo + Fritas + Coca'));
+    await fireEvent.press(screen.getByLabelText('Adicionar Ovo Extra'));
+    await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
+
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Continuar sem adicionar'));
+    await screen.findByText('Confira seu pedido');
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
+      { produto_id: 30, quantidade: 1, observacao: null, adicionais: [{ produto_id: 91, quantidade: 1 }] },
+    ]);
+  });
+
+  it('tocar na linha da sacola reabre a folha e salva a mudança na mesma linha', async () => {
+    await montar();
+    await irParaCardapio();
+    await xTudoComBacon();
+    await fireEvent.press(screen.getByLabelText('Aumentar X-Tudo'));
+
+    await fireEvent.press(screen.getByLabelText('Editar X-Tudo'));
+    await fireEvent.press(await screen.findByLabelText('Tirar Bacon'));
+    await fireEvent.press(screen.getByLabelText('Adicionar Ovo Extra'));
+    await fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Continuar sem adicionar'));
+    await screen.findByText('Confira seu pedido');
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
+      { produto_id: 10, quantidade: 2, observacao: null, adicionais: [{ produto_id: 91, quantidade: 1 }] },
+    ]);
   });
 
   it('mostra aviso âmbar em CONFIRMADO quando a via do cliente não imprimiu', async () => {
@@ -222,13 +342,11 @@ describe('FluxoDoTotem', () => {
 
     await montar();
     await irParaCardapio();
-
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
+    await xTudoComBacon();
+    await finalizarAteONome();
+    await confirmarComNome();
 
     expect(await screen.findByText('T-017')).toBeTruthy();
-    expect(screen.getByText('Pague no caixa')).toBeTruthy();
     expect(screen.getByText(/via impressa não saiu/i)).toBeTruthy();
   });
 
@@ -239,17 +357,15 @@ describe('FluxoDoTotem', () => {
 
     await montar();
     await irParaCardapio();
-
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
+    await xTudoComBacon();
+    await finalizarAteONome();
+    await confirmarComNome();
 
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
-
-    await fireEvent.press(screen.getByLabelText('Confirmar e pagar no caixa'));
+    expect(screen.getByText('Tentar novamente')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
-    expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledTimes(2);
     const chave1 = mockNucleo.criarPedidoTotem.mock.calls[0][1].chave;
     const chave2 = mockNucleo.criarPedidoTotem.mock.calls[1][1].chave;
     expect(chave1).toBeTruthy();
@@ -263,38 +379,33 @@ describe('FluxoDoTotem', () => {
 
     await montar();
     await irParaCardapio();
-
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
-
+    await xTudoComBacon();
+    await finalizarAteONome();
+    await confirmarComNome();
     expect(await screen.findByText('Sem conexão com o caixa.')).toBeTruthy();
 
-    await fireEvent.press(screen.getByLabelText('Voltar ao cardápio'));
-    await fireEvent.press(await screen.findByLabelText('Adicionar Suco Natural'));
-    await abrirSacolaERevisar(2);
-    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
+    await fireEvent.press(screen.getByLabelText('Fechar teclado'));
+    await fireEvent.press(screen.getByLabelText('Voltar ao pedido'));
+    await fireEvent.press(await screen.findByLabelText('Voltar ao cardápio'));
+    await fireEvent.press(await screen.findByLabelText('Aumentar X-Tudo'));
+    await finalizarAteONome();
+    await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
 
     expect(await screen.findByText('T-017')).toBeTruthy();
-    expect(mockNucleo.criarPedidoTotem).toHaveBeenCalledTimes(2);
     const chave1 = mockNucleo.criarPedidoTotem.mock.calls[0][1].chave;
     const chave2 = mockNucleo.criarPedidoTotem.mock.calls[1][1].chave;
-    expect(chave1).toBeTruthy();
     expect(chave2).toBeTruthy();
     expect(chave2).not.toBe(chave1);
   });
 
   it('transita para FECHADO ao receber 409 "Não há caixa aberto" ao confirmar', async () => {
-    mockNucleo.criarPedidoTotem.mockRejectedValueOnce(
-      new FalhaDoNucleo('REGRA', 'Não há caixa aberto.'),
-    );
+    mockNucleo.criarPedidoTotem.mockRejectedValueOnce(new FalhaDoNucleo('REGRA', 'Não há caixa aberto.'));
 
     await montar();
     await irParaCardapio();
-
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await abrirSacolaERevisar(1);
-    await fireEvent.press(await screen.findByLabelText('Confirmar e pagar no caixa'));
+    await xTudoComBacon();
+    await finalizarAteONome();
+    await confirmarComNome();
 
     await waitFor(() => {
       expect(screen.getByText('Totem fechado no momento')).toBeTruthy();
@@ -302,24 +413,37 @@ describe('FluxoDoTotem', () => {
   });
 
   it('transita para FECHADO ao receber 409 "Não há caixa aberto" na prévia', async () => {
-    mockNucleo.previaTotem.mockRejectedValueOnce(
-      new FalhaDoNucleo('REGRA', 'Não há caixa aberto.'),
-    );
+    mockNucleo.previaTotem.mockRejectedValueOnce(new FalhaDoNucleo('REGRA', 'Não há caixa aberto.'));
 
     await montar();
     await irParaCardapio();
-
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await abrirSacolaERevisar(1);
+    await fireEvent.press(screen.getByLabelText('Seção Bebidas'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar Coca Cola Lata'));
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
 
     await waitFor(() => {
       expect(screen.getByText('Totem fechado no momento')).toBeTruthy();
     });
   });
 
+  it('erro de regra na prévia (adicional recusado) fica na sacola, sem perder o pedido', async () => {
+    mockNucleo.previaTotem.mockRejectedValueOnce(
+      new FalhaDoNucleo('REGRA', 'Adicional - Bacon não pode ser adicionado a X-Tudo.'),
+    );
+
+    await montar();
+    await irParaCardapio();
+    await xTudoComBacon();
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Continuar sem adicionar'));
+
+    expect(await screen.findByText('Adicional - Bacon não pode ser adicionado a X-Tudo.')).toBeTruthy();
+    expect(screen.getByLabelText('Editar X-Tudo')).toBeTruthy();
+  });
+
   it('ativa o modo quiosque ao montar e desativa ao desmontar', async () => {
     const { unmount } = await montar();
-    await screen.findByLabelText('Digite seu nome');
+    await screen.findByText('Onde você prefere comer?');
 
     expect(mockQuiosque.ativarQuiosque).toHaveBeenCalledTimes(1);
     expect(mockQuiosque.desativarQuiosque).not.toHaveBeenCalled();
@@ -335,7 +459,7 @@ describe('FluxoDoTotem', () => {
       .mockResolvedValueOnce(undefined);
 
     const { aoSair, aoFalhar } = await montar();
-    await screen.findByLabelText('Digite seu nome');
+    await screen.findByText('Onde você prefere comer?');
 
     await fireEvent(screen.getByLabelText('Área administrativa'), 'longPress');
     expect(await screen.findByText('Sair do modo totem')).toBeTruthy();
@@ -367,7 +491,7 @@ describe('FluxoDoTotem', () => {
     jest.useFakeTimers();
     try {
       await montar();
-      await screen.findByLabelText('Digite seu nome');
+      await screen.findByText('Onde você prefere comer?');
 
       await fireEvent(screen.getByLabelText('Área administrativa'), 'longPress');
       expect(await screen.findByText('Sair do modo totem')).toBeTruthy();
@@ -376,149 +500,134 @@ describe('FluxoDoTotem', () => {
         jest.advanceTimersByTime(20_000);
       });
 
-      expect(await screen.findByLabelText('Digite seu nome')).toBeTruthy();
+      expect(await screen.findByText('Onde você prefere comer?')).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('limpa o campo nome após 90 s sem toque na tela nome e reinicia o relógio ao digitar', async () => {
+  it('avisa "Ainda está aí?" aos 75 s; um toque continua e, sem toque, recomeça aos 90 s', async () => {
     jest.useFakeTimers();
     try {
       await montar();
-      const campoNome = await screen.findByLabelText('Digite seu nome');
-
-      await fireEvent.press(campoNome);
-      await digitarNoTecladoDoTotem('Joao');
-      expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Joao');
-
-      // Digitar outra letra antes de 90 s reinicia o relógio
-      await act(async () => {
-        jest.advanceTimersByTime(50_000);
-      });
-      await digitarNoTecladoDoTotem(' Pedro');
+      await irParaCardapio();
+      await fireEvent.press(screen.getByLabelText('Seção Bebidas'));
+      await fireEvent.press(await screen.findByLabelText('Adicionar Coca Cola Lata'));
 
       await act(async () => {
-        jest.advanceTimersByTime(50_000);
+        jest.advanceTimersByTime(75_000);
       });
-      expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Joao Pedro');
+      expect(screen.getByText('Ainda está aí?')).toBeTruthy();
 
-      // 90 s completos sem toque desde a última interação -> volta ao início e esvazia o campo
+      // Continuar: o aviso some e o pedido fica
+      await fireEvent.press(screen.getByLabelText('Continuar meu pedido'));
+      expect(screen.queryByText('Ainda está aí?')).toBeNull();
+      expect(screen.getByText('Finalizar pedido (1) →')).toBeTruthy();
+
+      // Sem toque nenhum: aviso e, 15 s depois, volta ao início com a sacola vazia
       await act(async () => {
-        jest.advanceTimersByTime(40_000);
+        jest.advanceTimersByTime(75_000);
       });
-      expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('');
-      expect(screen.queryByLabelText('Teclado do totem')).toBeNull();
+      expect(screen.getByText('Ainda está aí?')).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(15_000);
+      });
+      expect(screen.getByText('Onde você prefere comer?')).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText('Consumir no local'));
+      expect(screen.getByText('Sacola vazia')).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('abre teclado próprio do totem sem acentos ao tocar no campo nome e permite apagar e limpar', async () => {
+  it('o nome é digitado no teclado próprio, com apagar e limpar', async () => {
     await montar();
-    const campoNome = await screen.findByLabelText('Digite seu nome');
+    await irParaCardapio();
+    await xTudoComBacon();
+    await finalizarAteONome();
 
     expect(screen.queryByLabelText('Teclado do totem')).toBeNull();
-
-    await fireEvent.press(campoNome);
+    await fireEvent.press(screen.getByLabelText('Digite seu nome'));
     expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
 
     await digitarNoTecladoDoTotem('Maria');
     expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Maria');
-
     await fireEvent.press(screen.getByLabelText('Apagar letra'));
     expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('Mari');
-
     await fireEvent.press(screen.getByLabelText('Limpar nome'));
     expect(screen.getByLabelText('Digite seu nome').props.accessibilityValue?.text).toBe('');
   });
 
-  it('mostra o botão fixo "Finalizar pedido" com 1 item e oculta com a sacola vazia', async () => {
+  it('observação na folha pelo teclado próprio (letras, números e atalhos) vai ao Núcleo', async () => {
     await montar();
     await irParaCardapio();
 
-    // Sacola vazia: ícone da sacola continua, botão fixo não aparece
-    expect(screen.getByLabelText('Abrir sacola (0 itens)')).toBeTruthy();
-    expect(screen.queryByText(/Finalizar pedido/)).toBeNull();
-
-    // Com 1 item: botão fixo aparece
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    expect(screen.getByText('Finalizar pedido (1 item)')).toBeTruthy();
-
-    // Com 2 itens: contador acompanha sem calcular preço
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    expect(screen.getByText('Finalizar pedido (2 itens)')).toBeTruthy();
-
-    // Ao limpar a sacola: botão fixo some de novo
-    await fireEvent.press(screen.getByLabelText('Abrir sacola (2 itens)'));
-    await fireEvent.press(await screen.findByLabelText('Limpar sacola'));
-    await fireEvent.press(screen.getByLabelText('Fechar sacola'));
-    expect(screen.queryByText(/Finalizar pedido/)).toBeNull();
-
-    // Tocar no botão fixo leva direto à conferência do pedido
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Finalizar pedido (1 item)'));
-    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
-    expect(screen.getByText('Confirmar e pagar no caixa')).toBeTruthy();
-    expect(screen.getByText('Depois de confirmar, leve seu número ao caixa para pagar.')).toBeTruthy();
-  });
-
-  it('exibe a logo oficial da Scooby Lanches na tela inicial (fechado e com teclado aberto)', async () => {
-    await montar();
-    const campoNome = await screen.findByLabelText('Digite seu nome');
-    expect(screen.getByLabelText('Logo Scooby Lanches')).toBeTruthy();
-
-    await fireEvent.press(campoNome);
-    expect(screen.getByLabelText('Logo Scooby Lanches')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+    await fireEvent.press(await screen.findByLabelText('Observação de X-Tudo'));
     expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
-  });
 
-  it('permite digitar observação do item 100% pelo teclado virtual próprio (letras, números e atalhos) e envia ao Núcleo', async () => {
-    await montar();
-    await irParaCardapio('Ana', 'Consumir no local');
-
-    await fireEvent.press(screen.getByLabelText('Adicionar X-Salada'));
-    await fireEvent.press(screen.getByLabelText('Abrir sacola (1 item)'));
-
-    const campoObs = await screen.findByLabelText('Observação de X-Salada');
-    await fireEvent.press(campoObs);
-
-    // Abre o teclado virtual próprio (sem TextInput nativo)
-    expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
     await digitarNoTecladoDoTotem('Sem cebola');
     await fireEvent.press(screen.getByLabelText('Tecla ,'));
     await fireEvent.press(screen.getByLabelText('Espaço'));
-
-    // Alterna para números (123) e volta para letras (ABC)
     await fireEvent.press(screen.getByLabelText('Alternar para números'));
     await fireEvent.press(screen.getByLabelText('Tecla 2'));
     await fireEvent.press(screen.getByLabelText('Alternar para letras'));
     await digitarNoTecladoDoTotem(' molhos');
+    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe('Sem cebola, 2 molhos');
 
-    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe(
-      'Sem cebola, 2 molhos',
-    );
-
-    // Testa apagar e limpar observação, e depois usar atalho rápido
-    await fireEvent.press(screen.getByLabelText('Apagar letra'));
-    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe(
-      'Sem cebola, 2 molho',
-    );
     await fireEvent.press(screen.getByLabelText('Limpar observação'));
-    expect(screen.getByLabelText('Campo de observação').props.accessibilityValue?.text).toBe('');
-
     await fireEvent.press(screen.getByLabelText('Atalho Sem cebola'));
     await fireEvent.press(screen.getByLabelText('Concluir observação'));
 
-    // De volta à sacola, a observação aparece no item e vai para /totem/previa
-    expect(screen.getByLabelText('Observação de X-Salada').props.accessibilityValue?.text).toBe(
-      'Sem cebola',
-    );
-    await fireEvent.press(screen.getByLabelText('Conferir meu pedido'));
+    expect(screen.getByLabelText('Observação de X-Tudo').props.accessibilityValue?.text).toBe('Sem cebola');
+    await fireEvent.press(screen.getByLabelText('Adicionar ao pedido'));
+    expect(screen.getByText('Obs: Sem cebola')).toBeTruthy();
 
-    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    await fireEvent.press(await screen.findByLabelText('Continuar sem adicionar'));
+    await screen.findByText('Confira seu pedido');
     expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [
       { produto_id: 10, quantidade: 1, observacao: 'Sem cebola' },
     ]);
+  });
+
+  it('a bebida também ganha observação, tocando na linha da sacola', async () => {
+    await montar();
+    await irParaCardapio();
+    await fireEvent.press(screen.getByLabelText('Seção Bebidas'));
+    await fireEvent.press(await screen.findByLabelText('Adicionar Coca Cola Lata'));
+
+    await fireEvent.press(screen.getByLabelText('Editar Coca Cola Lata'));
+    await fireEvent.press(await screen.findByLabelText('Observação de Coca Cola Lata'));
+    await fireEvent.press(screen.getByLabelText('Atalho Molho a parte'));
+    await fireEvent.press(screen.getByLabelText('Concluir observação'));
+    await fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    expect(screen.getByText('Obs: Molho a parte')).toBeTruthy();
+  });
+
+  it('Núcleo sem vitrine: categorias viram seções, tudo entra direto, fotos pelo caminho antigo', async () => {
+    const cardapio: Cardapio = {
+      versao_contrato: 1,
+      categorias: [{ id: 1, nome: 'Lanches', subcategorias: [] }],
+      produtos: [
+        { id: 10, nome: 'X-Tudo', preco: '16.00', descricao: null, categoria_id: 1, subcategoria_id: null, is_combo: false },
+      ],
+    };
+    mockNucleo.vitrineTotem.mockResolvedValue(null);
+    mockNucleo.cardapio.mockResolvedValue(cardapio);
+
+    await montar();
+    await irParaCardapio();
+    expect(mockNucleo.fotosDoCardapio).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByLabelText('Adicionar X-Tudo'));
+    expect(screen.queryByText('Turbine seu pedido')).toBeNull();
+    expect(screen.getByLabelText('Editar X-Tudo')).toBeTruthy();
+
+    // Sem sugestão configurada: vai direto à revisão
+    await fireEvent.press(screen.getByLabelText('Finalizar pedido'));
+    expect(await screen.findByText('Confira seu pedido')).toBeTruthy();
+    expect(mockNucleo.previaTotem).toHaveBeenCalledWith(CONEXAO, [{ produto_id: 10, quantidade: 1, observacao: null }]);
   });
 });

@@ -5,7 +5,10 @@ import {
   definirObservacao,
   limparCarrinho,
   paraItensDoPedido,
+  substituirLinha,
 } from '../totem/carrinho';
+import { VitrineTotem } from '../contrato';
+import { deveSugerir, nomeDoAdicional, vitrineDoCardapio } from '../totem/vitrine';
 import { criarEnvioDoTotem } from '../totem/envio';
 import { criarRelogioDeInatividade } from '../totem/inatividade';
 import { criarPedido, previa, sair, saude } from '../totem/api';
@@ -24,8 +27,8 @@ describe('totem/carrinho', () => {
     carrinho = adicionarItem(carrinho, 20);
 
     expect(carrinho).toEqual([
-      { produto_id: 10, quantidade: 2, observacao: '' },
-      { produto_id: 20, quantidade: 1, observacao: '' },
+      { produto_id: 10, quantidade: 2, observacao: '', adicionais: [] },
+      { produto_id: 20, quantidade: 1, observacao: '', adicionais: [] },
     ]);
     expect(contarItens(carrinho)).toBe(3);
 
@@ -43,7 +46,7 @@ describe('totem/carrinho', () => {
 
     // Garantia explícita: nenhum objeto do carrinho carrega valor monetário
     for (const item of carrinho) {
-      expect(Object.keys(item).sort()).toEqual(['observacao', 'produto_id', 'quantidade']);
+      expect(Object.keys(item).sort()).toEqual(['adicionais', 'observacao', 'produto_id', 'quantidade']);
     }
     expect(limparCarrinho()).toEqual([]);
   });
@@ -57,6 +60,98 @@ describe('totem/carrinho', () => {
 
     carrinho = definirObservacao(carrinho, 0, 'a'.repeat(120));
     expect(carrinho[0].observacao).toHaveLength(80);
+  });
+});
+
+describe('totem/carrinho com adicionais', () => {
+  it('junta só linhas iguais: mesmo produto e mesmos adicionais', () => {
+    let carrinho = adicionarItem([], 10, [{ produto_id: 90, quantidade: 1 }]);
+    carrinho = adicionarItem(carrinho, 10, [{ produto_id: 90, quantidade: 1 }]);
+    carrinho = adicionarItem(carrinho, 10);
+    carrinho = adicionarItem(carrinho, 10, [{ produto_id: 91, quantidade: 1 }]);
+    expect(carrinho.map((l) => [l.produto_id, l.quantidade, l.adicionais.length])).toEqual([
+      [10, 2, 1],
+      [10, 1, 0],
+      [10, 1, 1],
+    ]);
+  });
+
+  it('com observação vira linha própria', () => {
+    let carrinho = adicionarItem([], 10);
+    carrinho = adicionarItem(carrinho, 10, [], 'sem cebola');
+    expect(carrinho).toHaveLength(2);
+    expect(carrinho[1].observacao).toBe('sem cebola');
+  });
+
+  it('limpa os adicionais para o contrato: sem zero, sem repetir, até 5 e no máximo 6', () => {
+    const muitos = Array.from({ length: 8 }, (_, i) => ({ produto_id: 100 + i, quantidade: 9 }));
+    const [linha] = adicionarItem([], 1, [
+      { produto_id: 50, quantidade: 0 },
+      { produto_id: 100, quantidade: 2 },
+      ...muitos,
+    ]);
+    expect(linha.adicionais).toHaveLength(6);
+    expect(linha.adicionais[0]).toEqual({ produto_id: 100, quantidade: 2 });
+    expect(linha.adicionais.every((a) => a.quantidade <= 5)).toBe(true);
+  });
+
+  it('manda adicionais só quando há; item puro sai como antes', () => {
+    let carrinho = adicionarItem([], 10, [{ produto_id: 90, quantidade: 2 }]);
+    carrinho = adicionarItem(carrinho, 20);
+    expect(paraItensDoPedido(carrinho)).toEqual([
+      { produto_id: 10, quantidade: 1, observacao: null, adicionais: [{ produto_id: 90, quantidade: 2 }] },
+      { produto_id: 20, quantidade: 1, observacao: null },
+    ]);
+  });
+
+  it('a folha reaberta troca produto e adicionais e mantém a quantidade', () => {
+    let carrinho = adicionarItem([], 10);
+    carrinho = alterarQuantidade(carrinho, 0, 2);
+    carrinho = substituirLinha(carrinho, 0, 30, [{ produto_id: 90, quantidade: 1 }], 'sem gelo');
+    expect(carrinho).toEqual([
+      { produto_id: 30, quantidade: 3, observacao: 'sem gelo', adicionais: [{ produto_id: 90, quantidade: 1 }] },
+    ]);
+  });
+});
+
+describe('totem/vitrine', () => {
+  const vitrine: VitrineTotem = {
+    versao_contrato: 1,
+    secoes: [
+      { id: '1', nome: 'Lanches', filtros: [], produto_ids: [10] },
+      { id: '2', nome: 'Bebidas', filtros: [], produto_ids: [20, 21] },
+    ],
+    produtos: [],
+    sugestoes: { secao_id: '2', produto_ids: [20] },
+  };
+
+  it('sugere só quando a sacola não tem nada da seção', () => {
+    expect(deveSugerir(vitrine, adicionarItem([], 10))).toBe(true);
+    expect(deveSugerir(vitrine, adicionarItem(adicionarItem([], 10), 21))).toBe(false);
+    expect(deveSugerir(vitrine, [])).toBe(false);
+    expect(deveSugerir({ ...vitrine, sugestoes: null }, adicionarItem([], 10))).toBe(false);
+  });
+
+  it('tira o prefixo do adicional', () => {
+    expect(nomeDoAdicional('Adicional - Bacon')).toBe('Bacon');
+    expect(nomeDoAdicional('Adiconal Cheddar')).toBe('Cheddar');
+    expect(nomeDoAdicional('Adicional')).toBe('Adicional');
+    expect(nomeDoAdicional('Coca KS')).toBe('Coca KS');
+  });
+
+  it('Núcleo sem vitrine: categorias viram seções, sem adicional nem combo', () => {
+    const convertida = vitrineDoCardapio({
+      versao_contrato: 1,
+      categorias: [{ id: 1, nome: 'Lanches', subcategorias: [{ id: 7, nome: 'Podrão' }] }],
+      produtos: [
+        { id: 10, nome: 'X-Tudo', preco: '16.00', descricao: null, categoria_id: 1, subcategoria_id: 7, is_combo: false },
+      ],
+    });
+    expect(convertida.secoes).toEqual([
+      { id: 'categoria-1', nome: 'Lanches', filtros: [{ id: 7, nome: 'Podrão', produto_ids: [10] }], produto_ids: [10] },
+    ]);
+    expect(convertida.produtos[0]).toMatchObject({ adicionais: [], combos: [], foto: null });
+    expect(convertida.sugestoes).toBeNull();
   });
 });
 

@@ -86,6 +86,9 @@ jest.mock('../nucleo', () => ({
   saude: (...a: unknown[]) => mockNucleo.saude(...a),
   mesas: (...a: unknown[]) => mockNucleo.mesas(...a),
   cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
+  // Núcleo sem vitrine (404): o totem cai no cardápio por categorias.
+  vitrineTotem: () => Promise.resolve(null),
+  fonteDaFotoTotem: () => null,
   fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
   funcionariosDoConsumo: (...a: unknown[]) => mockNucleo.funcionariosDoConsumo(...a),
 }));
@@ -164,7 +167,7 @@ describe('depois de parear', () => {
     await render(<App />);
     await parearAMao('Totem');
 
-    expect(await screen.findByText('Qual é o seu nome?')).toBeTruthy();
+    expect(await screen.findByText('Onde você prefere comer?')).toBeTruthy();
     expect(mockNucleo.funcionariosDoConsumo).not.toHaveBeenCalled();
     expect(screen.queryByText('Quem está atendendo?')).toBeNull();
   });

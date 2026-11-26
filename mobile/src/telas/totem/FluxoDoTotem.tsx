@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Cardapio, PedidoTotemAceito, PreviaTotem } from '../../contrato';
-import { Conexao, FalhaDoNucleo } from '../../nucleo';
+import {
+  AdicionalDoItem,
+  PedidoTotemAceito,
+  PreviaTotem,
+  ProdutoDaVitrine,
+  VitrineTotem,
+} from '../../contrato';
+import { Conexao, FalhaDoNucleo, fonteDaFotoTotem } from '../../nucleo';
 import {
   cardapio as buscarCardapio,
   criarPedido,
@@ -10,25 +16,29 @@ import {
   previa as buscarPrevia,
   sair as validarSaida,
   saude as consultarSaude,
+  vitrineTotem,
 } from '../../totem/api';
 import {
   ItemDoCarrinho,
   adicionarItem,
   alterarQuantidade,
-  definirObservacao,
   limparCarrinho,
   paraItensDoPedido,
+  substituirLinha,
 } from '../../totem/carrinho';
 import { criarEnvioDoTotem } from '../../totem/envio';
 import {
-  INATIVIDADE_CARDAPIO_MS,
+  INATIVIDADE_AVISO_MS,
   INATIVIDADE_CONFIRMADO_MS,
+  INATIVIDADE_CONTAGEM_MS,
   INATIVIDADE_SAIDA_MS,
   POLL_SAUDE_FECHADO_MS,
   criarRelogioDeInatividade,
 } from '../../totem/inatividade';
 import { ativarQuiosque, desativarQuiosque } from '../../totem/quiosque';
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
+import { deveSugerir, indexarProdutos, vitrineDoCardapio } from '../../totem/vitrine';
+import { FonteDaFoto } from './FotoDoProduto';
 import { TotemCardapio } from './TotemCardapio';
 import { TotemConfirmado } from './TotemConfirmado';
 import { TotemConsumo } from './TotemConsumo';
@@ -36,6 +46,16 @@ import { TotemFechado } from './TotemFechado';
 import { TotemNome } from './TotemNome';
 import { TotemRevisao } from './TotemRevisao';
 import { TotemSaida } from './TotemSaida';
+import { TotemSugestao } from './TotemSugestao';
+
+/**
+ * O fluxo do totem (2026-11-26, `docs/app-totem/vitrine-do-totem.md`):
+ *
+ *   início (local/levar) → cardápio → [sugestão] → revisão → nome → confirmado
+ *
+ * O nome foi para o fim: o cliente começa pelo cardápio, que é o que veio
+ * fazer, e só digita quando o pedido já está montado.
+ */
 
 type Props = {
   conexao: Conexao;
@@ -47,28 +67,29 @@ type Props = {
 type EstadoBase =
   | { nome: 'carregando' }
   | { nome: 'fechado' }
-  | { nome: 'nome' }
-  | { nome: 'consumo' }
+  | { nome: 'inicio' }
   | { nome: 'cardapio' }
+  | { nome: 'sugestao' }
   | { nome: 'revisao'; previa: PreviaTotem }
+  | { nome: 'nome'; previa: PreviaTotem }
   | { nome: 'enviando'; previa: PreviaTotem }
   | { nome: 'confirmado'; aceito: PedidoTotemAceito };
 
 type Estado = EstadoBase | { nome: 'saida'; anterior: EstadoBase };
 
+/** Onde o relógio de 90 s (com o aviso) vale. */
+const COM_RELOGIO = new Set(['cardapio', 'sugestao', 'revisao', 'nome']);
+
 function ehSemCaixaAberto(falha: unknown): boolean {
-  return (
-    falha instanceof FalhaDoNucleo &&
-    falha.codigo === 'REGRA' &&
-    /caixa aberto/i.test(falha.message)
-  );
+  return falha instanceof FalhaDoNucleo && falha.codigo === 'REGRA' && /caixa aberto/i.test(falha.message);
 }
 
 export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) {
   const [loja, setLoja] = useState(lojaInicial);
   const [estado, setEstado] = useState<Estado>({ nome: 'carregando' });
-  const [menu, setMenu] = useState<Cardapio | null>(null);
-  const [fotos, setFotos] = useState<Record<string, string>>({});
+  const [vitrine, setVitrine] = useState<VitrineTotem | null>(null);
+  /** Só com Núcleo antigo (sem `/totem/vitrine`): as miniaturas em base64. */
+  const [fotosAntigas, setFotosAntigas] = useState<Record<string, string> | null>(null);
   const [nomeCliente, setNomeCliente] = useState('');
   const [tipoConsumo, setTipoConsumo] = useState<TipoConsumoTotem>('LOCAL');
   const [carrinho, setCarrinho] = useState<ItemDoCarrinho[]>([]);
@@ -76,34 +97,65 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
   const [carregandoPrevia, setCarregandoPrevia] = useState(false);
   const [verificandoSaida, setVerificandoSaida] = useState(false);
   const [erroSaida, setErroSaida] = useState<string | null>(null);
+  const [aviso, setAviso] = useState(false);
   const [sessao, setSessao] = useState(0);
 
   const envioRef = useRef(criarEnvioDoTotem());
   const fotosCarregadasRef = useRef(false);
+  const avisoRef = useRef(false);
+
+  const produtos = useMemo(
+    () => (vitrine ? indexarProdutos(vitrine) : new Map<number, ProdutoDaVitrine>()),
+    [vitrine],
+  );
+
+  const fonteDaFoto: FonteDaFoto = useCallback(
+    (produto) => {
+      if (fotosAntigas) {
+        const base64 = fotosAntigas[String(produto.id)];
+        return base64 ? { uri: `data:image/jpeg;base64,${base64}` } : null;
+      }
+      return produto.foto ? fonteDaFotoTotem(conexao, produto.id, produto.foto) : null;
+    },
+    [conexao, fotosAntigas],
+  );
+
+  const mostrarAviso = useCallback((valor: boolean) => {
+    avisoRef.current = valor;
+    setAviso(valor);
+  }, []);
 
   const voltarAoInicio = useCallback(() => {
     setNomeCliente('');
     setTipoConsumo('LOCAL');
     setCarrinho(limparCarrinho());
     setErro(null);
+    mostrarAviso(false);
     envioRef.current.novoPedido();
     setSessao((n) => n + 1);
-    setEstado({ nome: 'nome' });
-  }, []);
+    setEstado({ nome: 'inicio' });
+  }, [mostrarAviso]);
 
   const carregarCardapio = useCallback(async () => {
     try {
-      const resposta = await buscarCardapio(conexao);
-      setMenu(resposta);
-      if (!fotosCarregadasRef.current) {
-        fotosCarregadasRef.current = true;
-        fotosDoCardapio(conexao)
-          .then((res) => setFotos(res.fotos))
-          .catch(() => {
-            // Fotos são enfeite: falha não impede o totem de vender.
-          });
+      const resposta = await vitrineTotem(conexao);
+      if (resposta) {
+        setFotosAntigas(null);
+        setVitrine(resposta);
+      } else {
+        // Núcleo anterior à vitrine: categorias de `/cardapio`, sem adicional
+        // nem combo, e as fotos pelo caminho antigo.
+        setVitrine(vitrineDoCardapio(await buscarCardapio(conexao)));
+        if (!fotosCarregadasRef.current) {
+          fotosCarregadasRef.current = true;
+          fotosDoCardapio(conexao)
+            .then((res) => setFotosAntigas(res.fotos))
+            .catch(() => {
+              // Fotos são enfeite: falha não impede o totem de vender.
+            });
+        }
       }
-      setEstado({ nome: 'nome' });
+      setEstado({ nome: 'inicio' });
     } catch (falha) {
       if (falha instanceof FalhaDoNucleo && (falha.codigo === 'TOKEN' || falha.codigo === 'APP_VELHO')) {
         aoFalhar(falha);
@@ -166,17 +218,13 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
     return () => clearInterval(timer);
   }, [estado.nome, conexao.url, carregarCardapio]);
 
-  // Relógio de inatividade: 90 s em nome/consumo/cardápio/revisão, 20 s em confirmado e saída.
+  // Relógio de inatividade: 75 s calados + 15 s de aviso no pedido; 20 s na
+  // confirmação e na saída.
   const relogioRef = useRef<ReturnType<typeof criarRelogioDeInatividade> | null>(null);
   useEffect(() => {
     relogioRef.current?.parar();
-    if (
-      estado.nome === 'nome' ||
-      estado.nome === 'consumo' ||
-      estado.nome === 'cardapio' ||
-      estado.nome === 'revisao'
-    ) {
-      const relogio = criarRelogioDeInatividade(INATIVIDADE_CARDAPIO_MS, voltarAoInicio);
+    if (COM_RELOGIO.has(estado.nome)) {
+      const relogio = criarRelogioDeInatividade(INATIVIDADE_AVISO_MS, () => mostrarAviso(true));
       relogioRef.current = relogio;
       relogio.reiniciar();
       return () => relogio.parar();
@@ -197,12 +245,28 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       relogio.reiniciar();
       return () => relogio.parar();
     }
+    relogioRef.current = null;
     return undefined;
-  }, [estado, voltarAoInicio]);
+  }, [estado, voltarAoInicio, mostrarAviso]);
+
+  // O aviso: sem toque em 15 s, o pedido é descartado e o totem recomeça.
+  useEffect(() => {
+    if (!aviso) return;
+    const relogio = criarRelogioDeInatividade(INATIVIDADE_CONTAGEM_MS, voltarAoInicio);
+    relogio.reiniciar();
+    return () => relogio.parar();
+  }, [aviso, voltarAoInicio]);
 
   const registrarInteracao = useCallback(() => {
     relogioRef.current?.reiniciar();
-  }, []);
+    if (avisoRef.current) mostrarAviso(false);
+  }, [mostrarAviso]);
+
+  function mexeuNoCarrinho(mudar: (atual: ItemDoCarrinho[]) => ItemDoCarrinho[]) {
+    setErro(null);
+    envioRef.current.novoPedido();
+    setCarrinho(mudar);
+  }
 
   async function revisarPedido() {
     if (carrinho.length === 0 || carregandoPrevia) return;
@@ -223,18 +287,28 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
         return;
       }
       setErro(falha instanceof FalhaDoNucleo ? falha.message : 'Não foi possível calcular o pedido.');
+      setEstado({ nome: 'cardapio' });
     } finally {
       setCarregandoPrevia(false);
     }
   }
 
-  async function confirmarPedido(previaAtual: PreviaTotem) {
+  function finalizar() {
+    if (vitrine && deveSugerir(vitrine, carrinho)) {
+      setEstado({ nome: 'sugestao' });
+      return;
+    }
+    void revisarPedido();
+  }
+
+  async function confirmarPedido(previaAtual: PreviaTotem, nome: string) {
     setErro(null);
+    setNomeCliente(nome);
     setEstado({ nome: 'enviando', previa: previaAtual });
     const chave = envioRef.current.chaveDaTentativa();
     try {
       const aceito = await criarPedido(conexao, chave, paraItensDoPedido(carrinho), {
-        nome_cliente: nomeCliente || undefined,
+        nome_cliente: nome || undefined,
         tipo_consumo: tipoConsumo,
       });
       envioRef.current.novoPedido();
@@ -253,11 +327,9 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
       }
       // Erro de rede ou regra: mantém a MESMA chave em envioRef para reenvio seguro.
       setErro(
-        falha instanceof FalhaDoNucleo
-          ? falha.message
-          : 'Não foi possível enviar o pedido. Tente novamente.',
+        falha instanceof FalhaDoNucleo ? falha.message : 'Não foi possível enviar o pedido. Tente novamente.',
       );
-      setEstado({ nome: 'revisao', previa: previaAtual });
+      setEstado({ nome: 'nome', previa: previaAtual });
     }
   }
 
@@ -280,141 +352,200 @@ export function FluxoDoTotem({ conexao, lojaInicial, aoFalhar, aoSair }: Props) 
 
   function abrirSaida(anterior: EstadoBase) {
     setErroSaida(null);
+    mostrarAviso(false);
     setEstado({ nome: 'saida', anterior });
   }
 
-  if (estado.nome === 'carregando') {
-    return (
-      <View style={estilos.centro}>
-        <ActivityIndicator color={temaTotem.laranja} size="large" />
-        <Text style={estilos.carregando}>Abrindo totem...</Text>
-      </View>
-    );
-  }
+  const tela = (() => {
+    if (estado.nome === 'carregando') {
+      return (
+        <View style={estilos.centro}>
+          <ActivityIndicator color={temaTotem.laranja} size="large" />
+          <Text style={estilos.carregando}>Abrindo totem...</Text>
+        </View>
+      );
+    }
 
-  if (estado.nome === 'fechado') {
-    return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida(estado)} />;
-  }
+    if (estado.nome === 'fechado') {
+      return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida(estado)} />;
+    }
 
-  if (estado.nome === 'saida') {
-    return (
-      <TotemSaida
-        erro={erroSaida}
-        verificando={verificandoSaida}
-        aoConfirmar={(senha) => void confirmarSaida(senha)}
-        aoCancelar={() => {
-          setErroSaida(null);
-          setEstado(estado.anterior);
-        }}
-        aoInteragir={registrarInteracao}
-      />
-    );
-  }
+    if (estado.nome === 'saida') {
+      return (
+        <TotemSaida
+          erro={erroSaida}
+          verificando={verificandoSaida}
+          aoConfirmar={(senha) => void confirmarSaida(senha)}
+          aoCancelar={() => {
+            setErroSaida(null);
+            setEstado(estado.anterior);
+          }}
+          aoInteragir={registrarInteracao}
+        />
+      );
+    }
 
-  if (estado.nome === 'nome') {
+    if (!vitrine) {
+      return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida({ nome: 'fechado' })} />;
+    }
+
+    if (estado.nome === 'inicio') {
+      return (
+        <TotemConsumo
+          key={sessao}
+          loja={loja}
+          aoEscolher={(tipo) => {
+            setTipoConsumo(tipo);
+            setEstado({ nome: 'cardapio' });
+          }}
+          aoInteragir={registrarInteracao}
+          aoPedirSaida={() => abrirSaida(estado)}
+        />
+      );
+    }
+
+    if (estado.nome === 'confirmado') {
+      return (
+        <TotemConfirmado
+          nomeCliente={nomeCliente}
+          tipoConsumo={tipoConsumo}
+          aceito={estado.aceito}
+          aoNovoPedido={voltarAoInicio}
+          aoPedirSaida={() => abrirSaida(estado)}
+        />
+      );
+    }
+
+    if (estado.nome === 'sugestao') {
+      const sugeridos = (vitrine.sugestoes?.produto_ids ?? [])
+        .map((id) => produtos.get(id))
+        .filter((p): p is ProdutoDaVitrine => p !== undefined);
+      const secao = vitrine.secoes.find((s) => s.id === vitrine.sugestoes?.secao_id);
+      return (
+        <TotemSugestao
+          titulo={
+            secao?.nome.toLowerCase().startsWith('bebida') ? 'Que tal uma bebida?' : 'Que tal acompanhar?'
+          }
+          sugeridos={sugeridos}
+          carrinho={carrinho}
+          fonteDaFoto={fonteDaFoto}
+          carregando={carregandoPrevia}
+          aoAdicionar={(id) => mexeuNoCarrinho((atual) => adicionarItem(atual, id))}
+          aoContinuar={() => void revisarPedido()}
+          aoInteragir={registrarInteracao}
+          aoPedirSaida={() => abrirSaida(estado)}
+        />
+      );
+    }
+
+    if (estado.nome === 'revisao') {
+      return (
+        <TotemRevisao
+          nomeCliente=""
+          tipoConsumo={tipoConsumo}
+          previa={estado.previa}
+          enviando={false}
+          erro={null}
+          textoConfirmar="Continuar →"
+          labelConfirmar="Continuar para o nome"
+          aoVoltar={() => {
+            setErro(null);
+            setEstado({ nome: 'cardapio' });
+          }}
+          aoConfirmar={() => setEstado({ nome: 'nome', previa: estado.previa })}
+          aoInteragir={registrarInteracao}
+          aoPedirSaida={() => abrirSaida(estado)}
+        />
+      );
+    }
+
+    if (estado.nome === 'nome' || estado.nome === 'enviando') {
+      const previaAtual = estado.previa;
+      return (
+        <TotemNome
+          key={`nome-${sessao}`}
+          loja={loja}
+          nomeInicial={nomeCliente}
+          textoBotao="Confirmar pedido ✓"
+          labelBotao="Confirmar pedido"
+          enviando={estado.nome === 'enviando'}
+          erro={erro}
+          aoVoltar={() => {
+            setErro(null);
+            setEstado({ nome: 'revisao', previa: previaAtual });
+          }}
+          aoAvancar={(nome) => void confirmarPedido(previaAtual, nome)}
+          aoInteragir={registrarInteracao}
+          aoPedirSaida={() => abrirSaida(estado)}
+        />
+      );
+    }
+
     return (
-      <TotemNome
-        key={sessao}
+      <TotemCardapio
         loja={loja}
-        nomeInicial={nomeCliente}
-        aoAvancar={(nome) => {
-          setNomeCliente(nome);
-          setEstado({ nome: 'consumo' });
-        }}
-        aoInteragir={registrarInteracao}
-        aoPedirSaida={() => abrirSaida(estado)}
-      />
-    );
-  }
-
-  if (estado.nome === 'consumo') {
-    return (
-      <TotemConsumo
-        loja={loja}
-        nomeCliente={nomeCliente}
-        aoEscolher={(tipo) => {
-          setTipoConsumo(tipo);
-          setEstado({ nome: 'cardapio' });
-        }}
-        aoVoltar={() => setEstado({ nome: 'nome' })}
-        aoInteragir={registrarInteracao}
-        aoPedirSaida={() => abrirSaida(estado)}
-      />
-    );
-  }
-
-  if (estado.nome === 'confirmado') {
-    return (
-      <TotemConfirmado
-        nomeCliente={nomeCliente}
         tipoConsumo={tipoConsumo}
-        aceito={estado.aceito}
-        aoNovoPedido={voltarAoInicio}
-        aoPedirSaida={() => abrirSaida(estado)}
-      />
-    );
-  }
-
-  if (estado.nome === 'revisao' || estado.nome === 'enviando') {
-    return (
-      <TotemRevisao
-        nomeCliente={nomeCliente}
-        tipoConsumo={tipoConsumo}
-        previa={estado.previa}
-        enviando={estado.nome === 'enviando'}
+        vitrine={vitrine}
+        produtos={produtos}
+        fonteDaFoto={fonteDaFoto}
+        carrinho={carrinho}
         erro={erro}
-        aoVoltar={() => {
-          setErro(null);
-          setEstado({ nome: 'cardapio' });
-        }}
-        aoConfirmar={() => void confirmarPedido(estado.previa)}
+        carregandoPrevia={carregandoPrevia}
+        aoAdicionar={(id: number, adicionais: AdicionalDoItem[], observacao: string) =>
+          mexeuNoCarrinho((atual) => adicionarItem(atual, id, adicionais, observacao))
+        }
+        aoSubstituir={(indice, id, adicionais, observacao) =>
+          mexeuNoCarrinho((atual) => substituirLinha(atual, indice, id, adicionais, observacao))
+        }
+        aoAlterarQuantidade={(indice, delta) =>
+          mexeuNoCarrinho((atual) => alterarQuantidade(atual, indice, delta))
+        }
+        aoLimpar={() => mexeuNoCarrinho(() => limparCarrinho())}
+        aoFinalizar={finalizar}
         aoInteragir={registrarInteracao}
-        aoPedirSaida={() => abrirSaida(estado)}
+        aoPedirSaida={() => abrirSaida({ nome: 'cardapio' })}
       />
     );
-  }
-
-  if (!menu) {
-    return <TotemFechado loja={loja} aoPedirSaida={() => abrirSaida({ nome: 'fechado' })} />;
-  }
+  })();
 
   return (
-    <TotemCardapio
-      loja={loja}
-      nomeCliente={nomeCliente}
-      tipoConsumo={tipoConsumo}
-      cardapio={menu}
-      fotos={fotos}
-      carrinho={carrinho}
-      erro={erro}
-      carregandoPrevia={carregandoPrevia}
-      aoAdicionar={(id) => {
-        setErro(null);
-        envioRef.current.novoPedido();
-        setCarrinho((atual) => adicionarItem(atual, id));
-      }}
-      aoAlterarQuantidade={(indice, delta) => {
-        setErro(null);
-        envioRef.current.novoPedido();
-        setCarrinho((atual) => alterarQuantidade(atual, indice, delta));
-      }}
-      aoMudarObservacao={(indice, texto) => {
-        envioRef.current.novoPedido();
-        setCarrinho((atual) => definirObservacao(atual, indice, texto));
-      }}
-      aoLimpar={() => {
-        setErro(null);
-        envioRef.current.novoPedido();
-        setCarrinho(limparCarrinho());
-      }}
-      aoRevisar={() => void revisarPedido()}
-      aoInteragir={registrarInteracao}
-      aoPedirSaida={() => abrirSaida({ nome: 'cardapio' })}
-    />
+    <View style={estilos.raiz}>
+      {tela}
+      {aviso ? <AvisoDeInatividade aoContinuar={registrarInteracao} /> : null}
+    </View>
+  );
+}
+
+function AvisoDeInatividade({ aoContinuar }: { aoContinuar: () => void }) {
+  const [restam, setRestam] = useState(Math.round(INATIVIDADE_CONTAGEM_MS / 1000));
+  useEffect(() => {
+    const timer = setInterval(() => setRestam((n) => Math.max(n - 1, 0)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  // `Modal`, e não uma View por cima: a folha do produto também é Modal, e o
+  // aviso precisa aparecer na frente dela.
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={aoContinuar}>
+      <View style={estilos.fundoAviso} onTouchStart={aoContinuar}>
+        <View style={estilos.cartaoAviso}>
+          <Text style={estilos.tituloAviso}>Ainda está aí?</Text>
+          <Text style={estilos.textoAviso}>{`O pedido vai recomeçar em ${restam} s.`}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Continuar meu pedido"
+            onPress={aoContinuar}
+            style={estilos.botaoAviso}
+          >
+            <Text style={estilos.textoBotaoAviso}>Continuar meu pedido</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
 const estilos = StyleSheet.create({
+  raiz: { flex: 1 },
   centro: {
     flex: 1,
     backgroundColor: temaTotem.fundo,
@@ -422,5 +553,38 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
     gap: 16,
   },
-  carregando: { color: temaTotem.textoSecundario, fontSize: 20, fontWeight: '700' },
+  carregando: {
+    color: temaTotem.textoSecundario,
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  fundoAviso: {
+    flex: 1,
+    backgroundColor: 'rgba(21, 24, 33, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cartaoAviso: {
+    width: 560,
+    backgroundColor: temaTotem.superficie,
+    borderRadius: 28,
+    padding: 32,
+    alignItems: 'center',
+    gap: 16,
+  },
+  tituloAviso: { color: temaTotem.texto, fontSize: 36, fontWeight: '900' },
+  textoAviso: {
+    color: temaTotem.textoSecundario,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  botaoAviso: {
+    alignSelf: 'stretch',
+    minHeight: 80,
+    borderRadius: 22,
+    backgroundColor: temaTotem.laranja,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBotaoAviso: { color: '#FFFFFF', fontSize: 24, fontWeight: '900' },
 });

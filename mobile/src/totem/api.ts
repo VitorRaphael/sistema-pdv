@@ -11,9 +11,10 @@ import {
   previaTotem,
   sairTotem,
   saude as saudeDoNucleo,
+  vitrineTotem,
 } from '../nucleo';
 
-export { cardapio, fotosDoCardapio };
+export { cardapio, fotosDoCardapio, vitrineTotem };
 
 export function saude(url: string): Promise<Saude> {
   return saudeDoNucleo(url);

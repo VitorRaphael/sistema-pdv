@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { PreviaTotem } from '../../contrato';
 import { formatarReais } from '../../totem/formato';
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
+import { nomeDoAdicional } from '../../totem/vitrine';
 
 type Props = {
   nomeCliente: string;
@@ -14,6 +15,9 @@ type Props = {
   aoConfirmar: () => void;
   aoInteragir: () => void;
   aoPedirSaida: () => void;
+  /** O nome é pedido DEPOIS da revisão: aqui o botão só avança. */
+  textoConfirmar?: string;
+  labelConfirmar?: string;
 };
 
 export function TotemRevisao({
@@ -26,6 +30,8 @@ export function TotemRevisao({
   aoConfirmar,
   aoInteragir,
   aoPedirSaida,
+  textoConfirmar = 'Confirmar e pagar no caixa',
+  labelConfirmar = 'Confirmar e pagar no caixa',
 }: Props) {
   const rotuloConsumo = tipoConsumo === 'LOCAL' ? 'Consumir no local' : 'Para levar';
 
@@ -42,7 +48,7 @@ export function TotemRevisao({
         <Text style={estilos.titulo}>Confira seu pedido</Text>
         <View style={estilos.seloCliente}>
           <Text style={estilos.textoSelo}>
-            {nomeCliente} · {rotuloConsumo}
+            {nomeCliente ? `${nomeCliente} · ${rotuloConsumo}` : rotuloConsumo}
           </Text>
         </View>
       </View>
@@ -53,6 +59,12 @@ export function TotemRevisao({
             <View style={estilos.info}>
               <Text style={estilos.nome}>{`${linha.quantidade}x ${linha.nome}`}</Text>
               <Text style={estilos.unitario}>{`Unitário: ${formatarReais(linha.unitario)}`}</Text>
+              {(linha.adicionais ?? []).map((extra) => (
+                <View key={extra.produto_id} style={estilos.linhaAdicional}>
+                  <Text style={estilos.adicional}>{`+ ${extra.quantidade}x ${nomeDoAdicional(extra.nome)}`}</Text>
+                  <Text style={estilos.subtotalAdicional}>{formatarReais(extra.subtotal)}</Text>
+                </View>
+              ))}
               {linha.observacao ? (
                 <Text style={estilos.obs}>{`Obs: ${linha.observacao}`}</Text>
               ) : null}
@@ -69,7 +81,7 @@ export function TotemRevisao({
         </View>
 
         <Text style={estilos.avisoCaixa}>
-          Depois de confirmar, leve seu número ao caixa para pagar.
+          O pagamento é no caixa: depois de confirmar, é só levar o número do pedido.
         </Text>
 
         {erro ? (
@@ -94,7 +106,7 @@ export function TotemRevisao({
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Confirmar e pagar no caixa"
+            accessibilityLabel={labelConfirmar}
             disabled={enviando}
             onPress={() => {
               aoInteragir();
@@ -106,7 +118,7 @@ export function TotemRevisao({
               <ActivityIndicator color="#FFFFFF" size="large" />
             ) : (
               <Text style={estilos.textoConfirmar}>
-                {erro ? 'Tentar novamente' : 'Confirmar e pagar no caixa'}
+                {erro ? 'Tentar novamente' : textoConfirmar}
               </Text>
             )}
           </Pressable>
@@ -146,6 +158,9 @@ const estilos = StyleSheet.create({
   nome: { color: temaTotem.texto, fontSize: 22, fontWeight: '800' },
   unitario: { color: temaTotem.textoSecundario, fontSize: 16 },
   obs: { color: temaTotem.roxo, fontSize: 16, fontWeight: '700' },
+  linhaAdicional: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingLeft: 12 },
+  adicional: { color: temaTotem.laranjaTexto, fontSize: 17, fontWeight: '800' },
+  subtotalAdicional: { color: temaTotem.textoSecundario, fontSize: 16, fontWeight: '800' },
   subtotal: { color: temaTotem.laranjaTexto, fontSize: 22, fontWeight: '900' },
   rodape: {
     maxWidth: 820,

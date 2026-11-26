@@ -77,6 +77,9 @@ jest.mock('../nucleo', () => ({
   saude: (...a: unknown[]) => mockNucleo.saude(...a),
   mesas: (...a: unknown[]) => mockNucleo.mesas(...a),
   cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
+  // Núcleo sem vitrine (404): o totem cai no cardápio por categorias.
+  vitrineTotem: () => Promise.resolve(null),
+  fonteDaFotoTotem: () => null,
   fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
   funcionariosDoConsumo: (...a: unknown[]) => mockNucleo.funcionariosDoConsumo(...a),
 }));
@@ -131,7 +134,7 @@ describe('PareamentoTela — Digitar à mão com seletor Atendente | Totem', () 
     });
     // Só a conferência do token no pareamento (B2.1): o salão vem depois da escolha (B2.2).
     expect(mockNucleo.mesas).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Qual é o seu nome?')).toBeNull();
+    expect(screen.queryByText('Onde você prefere comer?')).toBeNull();
   });
 
   it('parear à mão como Totem grava papel totem e abre o fluxo do totem', async () => {
@@ -143,7 +146,7 @@ describe('PareamentoTela — Digitar à mão com seletor Atendente | Totem', () 
     await fireEvent.press(screen.getByText('Totem'));
     await fireEvent.press(screen.getByLabelText('Continuar'));
 
-    expect(await screen.findByText('Qual é o seu nome?')).toBeTruthy();
+    expect(await screen.findByText('Onde você prefere comer?')).toBeTruthy();
     expect(mockPapel.guardarPapel).toHaveBeenCalledWith('totem');
     expect(mockPareamento.guardar).toHaveBeenCalledWith({
       conexao: { url: 'http://192.168.0.12:8000', token: 'tok-totem' },

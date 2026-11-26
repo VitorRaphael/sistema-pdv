@@ -92,6 +92,9 @@ jest.mock('../nucleo', () => ({
   saude: (...a: unknown[]) => mockNucleo.saude(...a),
   mesas: (...a: unknown[]) => mockNucleo.mesas(...a),
   cardapio: (...a: unknown[]) => mockNucleo.cardapio(...a),
+  // Núcleo sem vitrine (404): o totem cai no cardápio por categorias.
+  vitrineTotem: () => Promise.resolve(null),
+  fonteDaFotoTotem: () => null,
   fotosDoCardapio: (...a: unknown[]) => mockNucleo.fotosDoCardapio(...a),
   funcionariosDoConsumo: (...a: unknown[]) => mockNucleo.funcionariosDoConsumo(...a),
 }));
@@ -244,7 +247,7 @@ describe('link de pareamento com o app aberto (evento url)', () => {
 
     await linkComOAppAberto(LINK_TOTEM);
 
-    expect(await screen.findByText('Qual é o seu nome?')).toBeTruthy();
+    expect(await screen.findByText('Onde você prefere comer?')).toBeTruthy();
     expect(mockPapel.guardarPapel).toHaveBeenCalledWith('totem');
     expect(mockPareamento.guardar).toHaveBeenCalledWith({
       conexao: { url: URL_DO_PDV, token: 'tok-totem' },
@@ -323,7 +326,7 @@ describe('link de pareamento com o app aberto (evento url)', () => {
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
     await tocarNoAlerta('Trocar');
 
-    expect(await screen.findByText('Qual é o seu nome?')).toBeTruthy();
+    expect(await screen.findByText('Onde você prefere comer?')).toBeTruthy();
     expect(mockPapel.guardarPapel).toHaveBeenCalledWith('totem');
     expect(mockPareamento.guardar).toHaveBeenCalledWith({
       conexao: { url: URL_DO_PDV, token: 'tok-totem' },

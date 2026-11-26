@@ -75,10 +75,18 @@ export type Mesas = {
   mesas: MesaDoSalao[];
 };
 
+export type AdicionalDoItem = {
+  produto_id: number;
+  /** Por unidade do item: 2x X-Tudo com 1 Bacon = 2 Bacons cobrados. */
+  quantidade: number;
+};
+
 export type ItemDoPedido = {
   produto_id: number;
   quantidade: number;
   observacao?: string | null;
+  /** Só o totem manda (contrato do totem §Vitrine e adicionais). */
+  adicionais?: AdicionalDoItem[];
 };
 
 /** Limites de `ItemDoPedido` no Núcleo (acima deles, 422): o app não deixa passar. */
@@ -258,6 +266,15 @@ export type ErroDoNucleo = {
  */
 export const ATENDENTE_INDISPONIVEL = 'AtendenteIndisponivelError';
 
+export type LinhaDoAdicionalDaPrevia = {
+  produto_id: number;
+  nome: string;
+  /** Já é o total (por unidade × quantidade do item). */
+  quantidade: number;
+  unitario: string;
+  subtotal: string;
+};
+
 export type LinhaDaPreviaTotem = {
   produto_id: number;
   nome: string;
@@ -267,6 +284,44 @@ export type LinhaDaPreviaTotem = {
   /** Dinheiro em texto vindo do Núcleo. */
   subtotal: string;
   observacao: string | null;
+  /** Ausente num Núcleo anterior à vitrine. */
+  adicionais?: LinhaDoAdicionalDaPrevia[];
+};
+
+/** `GET /api/v1/totem/vitrine` — contrato do totem §Vitrine e adicionais. */
+export type FiltroDaVitrine = { id: number; nome: string; produto_ids: number[] };
+
+export type SecaoDaVitrine = {
+  /** Texto: "mais-pedidos" e "outros" não têm linha no banco. */
+  id: string;
+  nome: string;
+  filtros: FiltroDaVitrine[];
+  produto_ids: number[];
+};
+
+export type ComboOferecido = {
+  produto_id: number;
+  /** Dinheiro em texto, calculado no Núcleo; `null` = sem economia. */
+  economia: string | null;
+};
+
+export type ProdutoDaVitrine = {
+  id: number;
+  nome: string;
+  preco: string;
+  descricao: string | null;
+  is_combo: boolean;
+  /** Versão da foto (vai na URL da foto); `null` = sem foto. */
+  foto: string | null;
+  adicionais: number[];
+  combos: ComboOferecido[];
+};
+
+export type VitrineTotem = {
+  versao_contrato: number;
+  secoes: SecaoDaVitrine[];
+  produtos: ProdutoDaVitrine[];
+  sugestoes: { secao_id: string; produto_ids: number[] } | null;
 };
 
 export type PreviaTotem = {

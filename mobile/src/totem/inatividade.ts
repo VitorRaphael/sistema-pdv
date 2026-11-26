@@ -4,6 +4,12 @@
  */
 
 export const INATIVIDADE_CARDAPIO_MS = 90_000;
+/**
+ * Desde 2026-11-26 os 90 s se dividem em 75 s calados + 15 s de "Ainda está
+ * aí?": quem só parou para pensar não perde o pedido montado sem aviso.
+ */
+export const INATIVIDADE_AVISO_MS = 75_000;
+export const INATIVIDADE_CONTAGEM_MS = INATIVIDADE_CARDAPIO_MS - INATIVIDADE_AVISO_MS;
 export const INATIVIDADE_CONFIRMADO_MS = 20_000;
 export const INATIVIDADE_SAIDA_MS = 20_000;
 export const POLL_SAUDE_FECHADO_MS = 15_000;

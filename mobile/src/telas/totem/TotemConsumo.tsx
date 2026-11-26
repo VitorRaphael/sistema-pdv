@@ -1,12 +1,18 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TipoConsumoTotem, temaTotem } from '../../totem/tema';
 
+const LOGO_SCOOBY = require('../../../assets/scooby-logo.png');
+
+/**
+ * A primeira tela do totem desde 2026-11-26: "Comer aqui" ou "Para levar" com
+ * um toque, e o cliente já está no cardápio. O nome ficou para o fim.
+ */
 type Props = {
   loja: string;
-  nomeCliente: string;
+  nomeCliente?: string;
   aoEscolher: (tipo: TipoConsumoTotem) => void;
-  aoVoltar: () => void;
+  aoVoltar?: () => void;
   aoInteragir: () => void;
   aoPedirSaida: () => void;
 };
@@ -29,10 +35,16 @@ export function TotemConsumo({
       />
 
       <View style={estilos.topo}>
+        <Image
+          source={LOGO_SCOOBY}
+          resizeMode="contain"
+          accessibilityLabel="Logo Scooby Lanches"
+          style={estilos.logo}
+        />
         <View style={estilos.seloMarca}>
           <Text style={estilos.marca}>{loja}</Text>
         </View>
-        <Text style={estilos.saudacao}>Olá, {nomeCliente}!</Text>
+        <Text style={estilos.saudacao}>{nomeCliente ? `Olá, ${nomeCliente}!` : 'Bem-vindo! Toque para começar'}</Text>
         <Text style={estilos.titulo}>Onde você prefere comer?</Text>
       </View>
 
@@ -78,22 +90,25 @@ export function TotemConsumo({
         </Pressable>
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Voltar para o nome"
-        onPress={() => {
-          aoInteragir();
-          aoVoltar();
-        }}
-        style={estilos.botaoVoltar}
-      >
-        <Text style={estilos.textoVoltar}>← Trocar nome</Text>
-      </Pressable>
+      {aoVoltar ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Voltar"
+          onPress={() => {
+            aoInteragir();
+            aoVoltar();
+          }}
+          style={estilos.botaoVoltar}
+        >
+          <Text style={estilos.textoVoltar}>← Voltar</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const estilos = StyleSheet.create({
+  logo: { width: 150, height: 150, marginBottom: 4 },
   tela: {
     flex: 1,
     backgroundColor: temaTotem.fundo,

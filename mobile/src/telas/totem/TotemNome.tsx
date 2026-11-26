@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { temaTotem } from '../../totem/tema';
 import { TecladoNomeTotem } from './TecladoNomeTotem';
@@ -13,6 +13,12 @@ type Props = {
   aoAvancar: (nome: string) => void;
   aoInteragir: () => void;
   aoPedirSaida: () => void;
+  /** Desde 2026-11-26 o nome é o ÚLTIMO passo: o botão já envia o pedido. */
+  textoBotao?: string;
+  labelBotao?: string;
+  aoVoltar?: () => void;
+  enviando?: boolean;
+  erro?: string | null;
 };
 
 function acrescentarCaractere(atual: string, caractere: string): string {
@@ -26,14 +32,25 @@ function acrescentarCaractere(atual: string, caractere: string): string {
   return `${atual}${letra}`;
 }
 
-export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSaida }: Props) {
+export function TotemNome({
+  loja,
+  nomeInicial,
+  aoAvancar,
+  aoInteragir,
+  aoPedirSaida,
+  textoBotao = 'Continuar →',
+  labelBotao = 'Continuar',
+  aoVoltar,
+  enviando = false,
+  erro = null,
+}: Props) {
   const [nome, setNome] = useState(nomeInicial);
   const [tecladoAberto, setTecladoAberto] = useState(false);
   const nomeLimpo = nome.trim();
 
   function continuar() {
     aoInteragir();
-    if (!nomeLimpo) return;
+    if (!nomeLimpo || enviando) return;
     aoAvancar(nomeLimpo);
   }
 
@@ -85,7 +102,7 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
           <Text style={estilos.titulo}>Qual é o seu nome?</Text>
 
           <Text style={estilos.subtitulo}>
-            Vamos usar seu nome para chamar o seu pedido com carinho.
+            Vamos chamar você por ele quando o pedido ficar pronto.
           </Text>
 
           <View style={estilos.linhaEntrada}>
@@ -110,14 +127,35 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Continuar"
-              disabled={!nomeLimpo}
+              accessibilityLabel={labelBotao}
+              disabled={!nomeLimpo || enviando}
               onPress={continuar}
-              style={[estilos.botao, !nomeLimpo && estilos.botaoDesligado]}
+              style={[estilos.botao, (!nomeLimpo || enviando) && estilos.botaoDesligado]}
             >
-              <Text style={estilos.textoBotao}>Continuar →</Text>
+              {enviando ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={estilos.textoBotao}>{erro ? 'Tentar novamente' : textoBotao}</Text>
+              )}
             </Pressable>
           </View>
+
+          {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+
+          {aoVoltar && !tecladoAberto ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Voltar ao pedido"
+              disabled={enviando}
+              onPress={() => {
+                aoInteragir();
+                aoVoltar();
+              }}
+              style={estilos.botaoVoltar}
+            >
+              <Text style={estilos.textoVoltar}>← Voltar ao pedido</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -141,6 +179,18 @@ export function TotemNome({ loja, nomeInicial, aoAvancar, aoInteragir, aoPedirSa
 }
 
 const estilos = StyleSheet.create({
+  erro: { color: temaTotem.perigo, fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  botaoVoltar: {
+    alignSelf: 'center',
+    minHeight: 56,
+    paddingHorizontal: 24,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: temaTotem.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoVoltar: { color: temaTotem.textoSecundario, fontSize: 18, fontWeight: '800' },
   tela: {
     flex: 1,
     backgroundColor: temaTotem.fundo,

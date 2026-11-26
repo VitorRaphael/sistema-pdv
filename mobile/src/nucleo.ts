@@ -40,6 +40,7 @@ import {
   PreviaTotem,
   Saude,
   VERSAO_CONTRATO,
+  VitrineTotem,
 } from './contrato';
 
 /** Curto de propósito: o Núcleo está na mesma sala, na mesma Wi-Fi. */
@@ -311,6 +312,31 @@ export async function registrarPagamento(
  */
 export async function comandasDoTotem(conexao: Conexao): Promise<ComandasDoTotem> {
   return chamar<ComandasDoTotem>(`${conexao.url}/api/v1/totem/comandas`, { token: conexao.token });
+}
+
+/**
+ * A vitrine do totem. `null` = Núcleo anterior à vitrine (404): o totem volta
+ * ao cardápio por categorias, sem oferecer adicional nem combo.
+ */
+export async function vitrineTotem(conexao: Conexao): Promise<VitrineTotem | null> {
+  try {
+    return await chamar<VitrineTotem>(`${conexao.url}/api/v1/totem/vitrine`, { token: conexao.token });
+  } catch (falha) {
+    if (falha instanceof FalhaDoNucleo && falha.codigo === 'SUMIU') return null;
+    throw falha;
+  }
+}
+
+/**
+ * A foto de um produto para o `<Image>`, com o token no cabeçalho. A versão vai
+ * na URL: foto nova no PDV = URL nova, e o cache de imagens do Android baixa
+ * de novo; a mesma versão sai do cache, sem tráfego na Wi-Fi da loja.
+ */
+export function fonteDaFotoTotem(conexao: Conexao, produtoId: number, versao: string) {
+  return {
+    uri: `${conexao.url}/api/v1/totem/fotos/${produtoId}?v=${encodeURIComponent(versao)}`,
+    headers: { [HEADER_DO_TOKEN]: conexao.token },
+  };
 }
 
 export async function previaTotem(
