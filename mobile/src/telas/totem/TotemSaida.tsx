@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { temaTotem } from '../../totem/tema';
 
@@ -36,7 +36,14 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
   }
 
   return (
-    <View style={estilos.tela} onTouchStart={aoInteragir}>
+    // Rola quando a tela é baixa: o cartão com o teclado tem uns 600 dp, e a
+    // saída do totem nunca pode ficar fora do alcance do dedo.
+    <ScrollView
+      style={estilos.tela}
+      contentContainerStyle={estilos.conteudo}
+      onTouchStart={aoInteragir}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={estilos.cartao}>
         <View style={estilos.seloAdmin}>
           <Text style={estilos.textoSeloAdmin}>Área administrativa</Text>
@@ -170,7 +177,7 @@ export function TotemSaida({ erro, verificando, aoConfirmar, aoCancelar, aoInter
           </Pressable>
         </View>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -178,6 +185,9 @@ const estilos = StyleSheet.create({
   tela: {
     flex: 1,
     backgroundColor: temaTotem.fundo,
+  },
+  conteudo: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
