@@ -42,6 +42,7 @@ from gestor_comercial.services.exceptions import (
 from gestor_comercial.services.funcionario_service import FuncionarioService
 from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.pagamento_service import PagamentoService
+from gestor_comercial.ui import atalhos
 from gestor_comercial.ui.ponte_do_servidor import PonteDoServidor
 from gestor_comercial.ui.rotulo_identidade import IdentidadeDoTurno
 from gestor_comercial.ui.widgets.molde_com_sombra import FOLGA_PX, MoldeComSombra
@@ -220,6 +221,11 @@ class MainWindow(QMainWindow):
         coluna_direita.addWidget(self._paginas)
 
         layout_shell.addLayout(coluna_direita)
+
+        # Esc = "Voltar" em qualquer tela do shell (`_voltar_pelo_teclado`).
+        # O pai é o shell: na tela de login (outra página da pilha raiz) ele
+        # está escondido, e o Esc não faz nada lá.
+        atalhos.ligar(shell, atalhos.VOLTAR, self._voltar_pelo_teclado)
         return shell
 
     def _montar_sidebar(self) -> QWidget:
@@ -288,8 +294,10 @@ class MainWindow(QMainWindow):
                 # Caixa exige PIN de gerente a cada acesso (ver _abrir_caixa),
                 # então não passa pelo _navegar genérico como Mesas.
                 botao.clicked.connect(self._abrir_caixa)
+                atalhos.atalho_no_botao(botao, atalhos.CAIXA, "Abre o Caixa (pede o PIN de gerente).")
             else:
                 botao.clicked.connect(lambda _checked=False, r=rotulo: self._navegar(r))
+                atalhos.atalho_no_botao(botao, atalhos.MESAS, "Volta para a grade de mesas.")
             layout.addWidget(botao)
             self._botoes_nav[rotulo] = botao
 
@@ -303,6 +311,9 @@ class MainWindow(QMainWindow):
         botao_loja = QPushButton("Central de Loja")
         botao_loja.setProperty("variante", "nav")
         botao_loja.clicked.connect(lambda _checked=False: self._abrir_area_loja("Loja"))
+        atalhos.atalho_no_botao(
+            botao_loja, atalhos.CENTRAL_DE_LOJA, "Abre a Central de Loja (pede o PIN de supervisor)."
+        )
         layout.addWidget(botao_loja)
         self._botoes_nav["Loja"] = botao_loja
         layout.addSpacing(8)
@@ -360,6 +371,7 @@ class MainWindow(QMainWindow):
         # de novo só pra voltar um nível, dentro da mesma área já
         # desbloqueada, não faz sentido nenhum pro usuário.
         botao.clicked.connect(lambda: self._navegar_agora("Loja"))
+        botao.setToolTip(atalhos.dica("Volta para a Central de Loja.", atalhos.VOLTAR))
         layout.addWidget(botao)
         layout.addStretch()
         self._barra_voltar_loja.setVisible(False)
@@ -377,6 +389,27 @@ class MainWindow(QMainWindow):
             self._mesa_detalhe_view.tentar_sair(lambda: self._navegar_agora(rotulo))
             return
         self._navegar_agora(rotulo)
+
+    def _voltar_pelo_teclado(self) -> None:
+        """Esc: um passo para trás, de onde quer que se esteja.
+
+        * Mesas — limpa a busca de mesa pelo teclado (ali não há para onde
+          voltar);
+        * comanda — o mesmo "← Mesas" do botão, com o aviso de itens pendentes;
+        * módulo da Central de Loja (Cardápio, Impressoras…) — volta para a
+          Central, sem pedir o PIN de novo (o mesmo "← Central de Loja");
+        * Central de Loja e Caixa — volta para Mesas (e as duas trancam, como
+          em qualquer saída delas).
+        """
+        pagina = self._paginas.currentWidget()
+        if pagina is self._mesas_view:
+            self._mesas_view.limpar_busca()
+        elif pagina is self._mesa_detalhe_view:
+            self._mesa_detalhe_view.voltar_pelo_teclado()
+        elif pagina is self._loja_hub_view or pagina is self._caixa_view:
+            self._navegar("Mesas")
+        else:
+            self._navegar_agora("Loja")
 
     def _abrir_area_loja(self, rotulo: str) -> None:
         """Ponto de entrada comum para o botão "Central de Loja" da sidebar

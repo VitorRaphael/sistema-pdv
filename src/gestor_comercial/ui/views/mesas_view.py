@@ -13,13 +13,22 @@ O painel da direita ("Em aberto no salão" e "Comandas ativas") saiu. As comanda
 sem mesa — pedidos do totem e comandas de balcão — continuam a um toque, pelos
 botões do cabeçalho, que abrem `ComandasSemMesaDialog`. A mesa deixou de ter o
 estado "fechando": ou está livre, ou está ocupada.
+
+## Busca pelo teclado (2026-11-26)
+
+Digitar o número de uma mesa e apertar Enter abre a mesa, sem mouse. Enquanto
+se digita, a pílula "Mesa 17" aparece no cabeçalho e o cartão da mesa ganha a
+borda laranja; Backspace apaga um dígito, Esc limpa (`limpar_busca`, chamado
+pelo Esc da janela), e a busca some sozinha depois de alguns segundos parada.
+A busca olha TODAS as mesas, não só as do filtro: o 17 abre a 17 mesmo com
+"LIVRES" marcado e a 17 ocupada. As teclas estão em `ui/atalhos.py`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QDialog,
@@ -44,6 +53,7 @@ from gestor_comercial.services.exceptions import (
     RecursoNaoEncontradoError,
     RegraDeNegocioError,
 )
+from gestor_comercial.ui import atalhos
 from gestor_comercial.ui.formatacao import formatar_reais
 from gestor_comercial.ui.widgets.cartao_clicavel import CartaoClicavel
 from gestor_comercial.ui.widgets.comandas_sem_mesa_dialog import ComandasSemMesaDialog, LinhaSemMesa
@@ -58,6 +68,12 @@ COLUNAS_DA_GRADE = 10
 _FILTROS = ("todas", "livres", "ocupadas")
 _ROTULOS_FILTRO = {"todas": "TODAS", "livres": "LIVRES", "ocupadas": "OCUPADAS"}
 _ROTULOS_TAG = {"livre": "LIVRE", "ocupada": "OCUPADA"}
+
+# A busca de mesa pelo teclado: até três dígitos (o salão tem 60 mesas, e
+# três dígitos deixam folga), e some depois deste tempo sem tecla nenhuma —
+# um número esquecido pela metade não pode abrir a mesa errada horas depois.
+DIGITOS_DA_BUSCA = 3
+BUSCA_EXPIRA_MS = 5000
 
 
 @dataclass
@@ -110,6 +126,7 @@ class _CartaoMesa(CartaoClicavel):
         layout.addWidget(tag)
 
         layout.addStretch()
+        self.setToolTip(f"Mesa {resumo.mesa.numero} · digite {resumo.mesa.numero} e Enter para abrir")
 
 
 class MesasView(QWidget):
@@ -125,8 +142,20 @@ class MesasView(QWidget):
         self._resumos: list[_ResumoMesa] = []
         self._filtro_atual = "todas"
         self._identidade = ""
+        # Busca pelo teclado: os dígitos digitados e os cartões por número,
+        # para acender a borda do cartão buscado sem varrer o layout.
+        self._busca = ""
+        self._cartoes_por_numero: dict[int, _CartaoMesa] = {}
+        # O número do cartão com a borda acesa: a cada tecla só ele e o novo
+        # são repintados, e não os 60 (repolir custa no Celeron).
+        self._numero_aceso: int | None = None
+        self._expirar_busca = QTimer(self)
+        self._expirar_busca.setSingleShot(True)
+        self._expirar_busca.setInterval(BUSCA_EXPIRA_MS)
+        self._expirar_busca.timeout.connect(self.limpar_busca)
 
         self._montar_layout()
+        self._ligar_teclado()
         self.carregar_mesas()
 
     # ------------------------------------------------------------------
@@ -185,7 +214,16 @@ class MesasView(QWidget):
         self._botao_pedido_balcao.setProperty("variante", "primario")
         self._botao_pedido_balcao.setCursor(Qt.CursorShape.PointingHandCursor)
         self._botao_pedido_balcao.clicked.connect(self._abrir_balcao)
+        atalhos.atalho_no_botao(
+            self._botao_pedido_balcao, atalhos.PEDIDO_BALCAO, "Abre um pedido de balcão, sem mesa."
+        )
         topo.addWidget(self._botao_pedido_balcao, 0, 2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+
+        # A pílula da busca pelo teclado, no canto esquerdo (espelho do botão).
+        self._label_busca = QLabel("")
+        self._label_busca.setObjectName("mesasBusca")
+        self._label_busca.setVisible(False)
+        topo.addWidget(self._label_busca, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         coluna.addLayout(topo)
 
         coluna.addLayout(self._montar_filtros())
@@ -215,8 +253,8 @@ class MesasView(QWidget):
         self._botao_totem.setObjectName("btn-totem-aguardando")
         self._botao_totem.setProperty("variante", "filtro-pill")
         self._botao_totem.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._botao_totem.setToolTip("Pedidos do totem aguardando pagamento")
         self._botao_totem.clicked.connect(self._abrir_totem)
+        atalhos.atalho_no_botao(self._botao_totem, atalhos.TOTEM, "Pedidos do totem aguardando pagamento")
         linha.addWidget(self._botao_totem)
 
         # Só aparece quando há comanda de balcão em andamento: sem ela o botão
@@ -325,17 +363,102 @@ class MesasView(QWidget):
 
     def _reorganizar_grade(self) -> None:
         limpar_layout(self._grade)
+        self._cartoes_por_numero = {}
+        self._numero_aceso = None
         for linha in range(self._grade.rowCount()):
             self._grade.setRowStretch(linha, 0)
         for indice, resumo in enumerate(self._resumos_filtrados()):
             cartao = _CartaoMesa(resumo)
             cartao.clicado.connect(lambda m=resumo.mesa: self._abrir_mesa(m))
+            self._cartoes_por_numero[resumo.mesa.numero] = cartao
             linha, coluna = divmod(indice, COLUNAS_DA_GRADE)
             self._grade.addWidget(cartao, linha, coluna)
+        self._mostrar_busca()
         for coluna in range(COLUNAS_DA_GRADE):
             self._grade.setColumnStretch(coluna, 1)
         for linha in range(-(-len(self._resumos_filtrados()) // COLUNAS_DA_GRADE)):
             self._grade.setRowStretch(linha, 1)
+
+    # ------------------------------------------------------------------
+    # Busca pelo teclado
+    # ------------------------------------------------------------------
+
+    def _ligar_teclado(self) -> None:
+        """Dígitos, Backspace e Enter. Pais = esta tela: só valem com ela visível."""
+        for digito in atalhos.DIGITOS:
+            atalhos.ligar(self, atalhos.Atalho(digito, digito), lambda d=digito: self.digitar_busca(d))
+        atalhos.ligar(self, atalhos.APAGAR, self.apagar_busca)
+        for confirmar in atalhos.CONFIRMAR:
+            atalhos.ligar(self, confirmar, self.confirmar_busca)
+
+    @property
+    def busca(self) -> str:
+        return self._busca
+
+    def digitar_busca(self, digito: str) -> None:
+        if not digito.isdigit() or len(self._busca) >= DIGITOS_DA_BUSCA:
+            return
+        # Zero à esquerda não é mesa: "0" sozinho não começa busca nenhuma.
+        if not self._busca and digito == "0":
+            return
+        self._busca += digito
+        self._mostrar_erro("")
+        self._expirar_busca.start()
+        self._mostrar_busca()
+
+    def apagar_busca(self) -> None:
+        if not self._busca:
+            return
+        self._busca = self._busca[:-1]
+        self._expirar_busca.start()
+        self._mostrar_busca()
+
+    def limpar_busca(self) -> bool:
+        """Limpa a busca. Devolve se havia algo para limpar (o Esc da janela
+        só volta de tela quando a busca já estava vazia)."""
+        self._expirar_busca.stop()
+        if not self._busca:
+            return False
+        self._busca = ""
+        self._mostrar_busca()
+        return True
+
+    def confirmar_busca(self) -> None:
+        """Enter: abre a mesa digitada, ou avisa que ela não existe."""
+        if not self._busca:
+            return
+        numero = int(self._busca)
+        self.limpar_busca()
+        resumo = self._resumo_da_mesa(numero)
+        if resumo is None:
+            self._mostrar_erro(f"Não existe a mesa {numero}.")
+            return
+        self._abrir_mesa(resumo.mesa)
+
+    def _resumo_da_mesa(self, numero: int) -> _ResumoMesa | None:
+        return next((r for r in self._resumos if r.mesa.numero == numero), None)
+
+    def _mostrar_busca(self) -> None:
+        """A pílula do cabeçalho e a borda do cartão buscado, a partir de `_busca`."""
+        numero = int(self._busca) if self._busca else None
+        if numero != self._numero_aceso:
+            for anterior_ou_novo, valor in ((self._numero_aceso, "false"), (numero, "true")):
+                cartao = self._cartoes_por_numero.get(anterior_ou_novo) if anterior_ou_novo else None
+                if cartao is not None:
+                    aplicar_propriedade(cartao, "buscada", valor)
+            self._numero_aceso = numero
+        if numero is None:
+            self._label_busca.setVisible(False)
+            return
+        achou = self._resumo_da_mesa(numero) is not None
+        texto = (
+            f"Mesa {numero} · Enter abre · Esc limpa"
+            if achou
+            else f"Mesa {numero} não existe · Esc limpa"
+        )
+        self._label_busca.setText(texto)
+        aplicar_propriedade(self._label_busca, "achou", "true" if achou else "false")
+        self._label_busca.setVisible(True)
 
     # ------------------------------------------------------------------
     # Ações

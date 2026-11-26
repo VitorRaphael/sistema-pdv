@@ -69,6 +69,7 @@ from gestor_comercial.services.exceptions import (
 )
 from gestor_comercial.services.impressao_service import ImpressaoService
 from gestor_comercial.services.pagamento_service import PagamentoService
+from gestor_comercial.ui import atalhos
 from gestor_comercial.ui.formatacao import formatar_reais
 from gestor_comercial.ui.views.cancelamento_dialog import CancelamentoDialog
 from gestor_comercial.ui.widgets.adicionar_item_dialog import AdicionarItemDialog
@@ -160,8 +161,26 @@ class MesaDetalheView(QWidget):
         # não o atributo: o lado C++ pertence à tela e morre com ela (§3.13).
         self._atalho_enviar_ctrl_enter = QShortcut(QKeySequence("Ctrl+Return"), self)
         self._atalho_enviar_ctrl_enter.activated.connect(self._imprimir_producao)
-        self._atalho_enviar_f5 = QShortcut(QKeySequence("F5"), self)
+        self._atalho_enviar_f5 = QShortcut(
+            QKeySequence(atalhos.ENVIAR_PARA_COZINHA.sequencia), self
+        )
         self._atalho_enviar_f5.activated.connect(self._imprimir_producao)
+
+        # As teclas dos outros botões principais (`ui/atalhos.py`). O Esc
+        # ("← Mesas") é da janela: ele volta de qualquer tela, não só desta.
+        atalhos.atalho_no_botao(
+            self._botao_add_item, atalhos.ADICIONAR_ITEM, "Busca no cardápio e lança na comanda."
+        )
+        atalhos.atalho_no_botao(
+            self._acoes.botao_gerar_conta,
+            atalhos.GERAR_CONTA,
+            "Imprime a pré-conta. Pode imprimir de novo quantas vezes precisar.",
+        )
+        atalhos.atalho_no_botao(
+            self._acoes.botao_fechar_mesa,
+            atalhos.FECHAR_MESA,
+            "Abre o recebimento. A mesa só fecha quando a conta estiver quitada.",
+        )
 
     def _montar_cabecalho(self) -> QWidget:
         faixa = QFrame()
@@ -177,7 +196,7 @@ class MesaDetalheView(QWidget):
         esquerda.addWidget(self._titulo)
         self._botao_voltar = QPushButton("← Mesas")
         self._botao_voltar.setProperty("variante", "pilula-voltar")
-        self._botao_voltar.setToolTip("Voltar para a grade de mesas.")
+        self._botao_voltar.setToolTip(atalhos.dica("Voltar para a grade de mesas.", atalhos.VOLTAR))
         self._botao_voltar.setCursor(Qt.CursorShape.PointingHandCursor)
         # A pílula tem raio de 18px e, na altura natural (~31px), o Qt IGNORA
         # raio maior que meia altura e desenha o botão quadrado (a armadilha do
@@ -214,7 +233,6 @@ class MesaDetalheView(QWidget):
         self._botao_add_item = QPushButton("Adicionar item")
         self._botao_add_item.setObjectName("mesaDetBotaoAdicionar")
         self._botao_add_item.setFixedHeight(ALTURA_BOTAO_CABECALHO_PX)
-        self._botao_add_item.setToolTip("Busca no cardápio e lança na comanda.")
         self._botao_add_item.setCursor(Qt.CursorShape.PointingHandCursor)
         self._botao_add_item.clicked.connect(self._abrir_modal_adicionar_item)
         cabecalho.addWidget(self._botao_add_item, 0, Qt.AlignmentFlag.AlignTop)
@@ -237,7 +255,10 @@ class MesaDetalheView(QWidget):
         )
         self._botao_enviar.setObjectName("mesaDetBotaoEnviar")
         self._botao_enviar.setToolTip(
-            "Manda para a produção todos os itens pendentes desta comanda. (Ctrl+Enter ou F5)"
+            atalhos.dica(
+                "Manda para a produção todos os itens pendentes (ou Ctrl+Enter).",
+                atalhos.ENVIAR_PARA_COZINHA,
+            )
         )
         self._botao_enviar.setCursor(Qt.CursorShape.PointingHandCursor)
         self._botao_enviar.clicked.connect(self._imprimir_producao)
@@ -552,6 +573,10 @@ class MesaDetalheView(QWidget):
 
     def _voltar_clicado(self) -> None:
         self.tentar_sair(self.voltar.emit)
+
+    def voltar_pelo_teclado(self) -> None:
+        """O Esc da janela: o mesmo caminho do "← Mesas", com o mesmo aviso."""
+        self._voltar_clicado()
 
     def possui_itens_pendentes(self) -> bool:
         return (

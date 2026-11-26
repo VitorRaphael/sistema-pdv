@@ -317,6 +317,36 @@ def construir_qss_app(t: dict[str, str]) -> str:
     QFrame[variante="mesa"][ocupada="true"] QLabel#mesaCartaoNumero {{
       color: {t['mesa_ocupada_texto']};
     }}
+    /* A mesa que o operador está digitando no teclado (busca "nº + Enter",
+       2026-11-26): borda grossa no laranja da marca, livre ou ocupada. Vem
+       depois das regras de livre/ocupada porque a ordem é o desempate. */
+    QFrame[variante="mesa"][buscada="true"] {{
+      border: 4px solid {t['acento']};
+    }}
+    /* A pílula da busca no cabeçalho: "Mesa 17 · Enter abre · Esc limpa". */
+    QLabel#mesasBusca {{
+      color: {t['acento_texto']};
+      background: {t['acento']};
+      border-radius: 14px;
+      padding: 5px 14px;
+      font-size: 14px;
+      font-weight: 800;
+    }}
+    QLabel#mesasBusca[achou="false"] {{
+      background: {t['perigo']};
+      color: #FFFFFF;
+    }}
+
+    /* A legenda dos botões ao passar o mouse (a tecla do atalho, `atalhos.py`). */
+    QToolTip {{
+      color: {t['texto']};
+      background: {t['superficie']};
+      border: 1px solid {t['borda']};
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }}
 
     /* ---------- Tela de Mesas: cabeçalho, filtros, container do grid ---------- */
 
