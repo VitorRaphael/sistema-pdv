@@ -20,8 +20,8 @@ Entre o §9.23 e o §9.26 houve uma quarta, "Taxa de serviço": o interruptor qu
 dizia se a loja cobrava os 10% nas mesas. A taxa foi removida do sistema, e a
 tela voltou às três seções acima.
 
-Desde o §9.30 há uma quarta de novo, "Dados da Loja": nome, telefone e
-cidade/UF que o recibo imprime no cabeçalho (`LojaConfigService.salvar_dados_da_loja`).
+Desde o §9.30 há uma quarta de novo, "Dados da Loja": nome e cidade/UF que o
+recibo imprime no cabeçalho (o telefone saiu em 2026-11-26) (`LojaConfigService.salvar_dados_da_loja`).
 """
 
 from __future__ import annotations
@@ -63,7 +63,6 @@ from gestor_comercial.services.loja_config_service import (
     CAMPO_SENHA_OPERACIONAL,
     LIMITE_CIDADE,
     LIMITE_NOME_LOJA,
-    LIMITE_TELEFONE,
     MASCARA,
     ROTULO_POR_CAMPO,
     LojaConfigService,
@@ -279,7 +278,6 @@ class ConfiguracoesView(QWidget):
 
         dados = self._loja_config.dados_da_loja()
         self._campo_nome_loja = self._campo_da_loja(dados.nome, LIMITE_NOME_LOJA, "Ex.: Solvix Lanches")
-        self._campo_telefone = self._campo_da_loja(dados.telefone, LIMITE_TELEFONE, "(11) 98765-4321")
         self._campo_cidade = self._campo_da_loja(dados.cidade, LIMITE_CIDADE, "Cidade")
         self._campo_uf = self._campo_da_loja(dados.uf, 2, "UF")
         self._campo_uf.setFixedWidth(64)
@@ -289,11 +287,9 @@ class ConfiguracoesView(QWidget):
         grade.setVerticalSpacing(6)
         grade.addWidget(QLabel("Nome da loja"), 0, 0, 1, 3)
         grade.addWidget(self._campo_nome_loja, 1, 0, 1, 3)
-        grade.addWidget(QLabel("Telefone"), 2, 0)
-        grade.addWidget(QLabel("Cidade"), 2, 1)
+        grade.addWidget(QLabel("Cidade"), 2, 0, 1, 2)
         grade.addWidget(QLabel("UF"), 2, 2)
-        grade.addWidget(self._campo_telefone, 3, 0)
-        grade.addWidget(self._campo_cidade, 3, 1)
+        grade.addWidget(self._campo_cidade, 3, 0, 1, 2)
         grade.addWidget(self._campo_uf, 3, 2)
         grade.setColumnStretch(0, 2)
         grade.setColumnStretch(1, 3)
@@ -325,7 +321,6 @@ class ConfiguracoesView(QWidget):
         try:
             dados = self._loja_config.salvar_dados_da_loja(
                 self._campo_nome_loja.text(),
-                self._campo_telefone.text(),
                 self._campo_cidade.text(),
                 self._campo_uf.text(),
             )
@@ -336,7 +331,6 @@ class ConfiguracoesView(QWidget):
         # Os campos voltam como foram GRAVADOS (espaços aparados, UF maiúscula):
         # a tela não pode mostrar uma coisa e o recibo imprimir outra.
         self._campo_nome_loja.setText(dados.nome or "")
-        self._campo_telefone.setText(dados.telefone or "")
         self._campo_cidade.setText(dados.cidade or "")
         self._campo_uf.setText(dados.uf or "")
         self._aviso_loja.setText("Dados salvos.")

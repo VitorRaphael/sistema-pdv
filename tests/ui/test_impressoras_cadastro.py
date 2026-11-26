@@ -183,7 +183,8 @@ def test_editar_para_uma_porta_com_grava_serial(qapp, tela):
 def test_abrir_e_salvar_sem_mexer_nao_muda_o_cadastro(qapp, tela):
     """A não-regressão pelo caminho inteiro: tela → cartão → service → banco.
     Com a combinação que a dedução de antes não devolveria (42 colunas numa
-    bobina de 58mm) e a escala 4x, do §9.22 e do §9.30."""
+    bobina de 58mm), do §9.22. A escala da fonte, sem seletor desde 2026-11-26,
+    é sempre o 2x de fábrica."""
     view, cardapio = tela
     cardapio.criar_impressora(
         "Balcão",
@@ -192,7 +193,6 @@ def test_abrir_e_salvar_sem_mexer_nao_muda_o_cadastro(qapp, tela):
         baudrate=19200,
         colunas=42,
         bobina_mm=58,
-        escala_fonte=4,
     )
     view.atualizar()
     view._tabela.selectRow(0)
@@ -291,8 +291,8 @@ def _retrato(impressora: Impressora) -> dict[str, object]:
 
 
 def test_o_formato_escolhido_no_cartao_e_o_que_fica_gravado_e_o_que_reabre(qapp, tela):
-    """§9.22/§9.30 pelo caminho real: cadastrar "58mm + 48 col. + fonte 3x",
-    ver o banco, e reabrir a edição com os mesmos três botões acesos."""
+    """§9.22 pelo caminho real: cadastrar "58mm + 48 col.", ver o banco (com a
+    escala no 2x de fábrica) e reabrir a edição com os mesmos botões acesos."""
     view, cardapio = tela
     view.atualizar()
 
@@ -300,19 +300,17 @@ def test_o_formato_escolhido_no_cartao_e_o_que_fica_gravado_e_o_que_reabre(qapp,
         cartao._campo_nome.setText("Caixa 01")
         _clicar(cartao._botoes_bobina[Bobina.MM58])
         _clicar(cartao._botoes_colunas[48])
-        _clicar(cartao._botoes_escala[3])
         _clicar(cartao._botao_confirmar)
 
     assert _encenar(view, view._criar, cadastrar) == []
     gravada = next(i for i in cardapio.listar_impressoras() if i.nome == "Caixa 01")
-    assert (gravada.colunas, gravada.bobina_mm, gravada.escala_fonte) == (48, 58, 3)
+    assert (gravada.colunas, gravada.bobina_mm, gravada.escala_fonte) == (48, 58, 2)
 
     visto: dict[str, object] = {}
 
     def conferir(cartao: ImpressoraDialog) -> None:
         visto["bobina"] = cartao._bobina
         visto["colunas"] = [c for c, b in cartao._botoes_colunas.items() if b.property("selecionada")]
-        visto["escala"] = [e for e, b in cartao._botoes_escala.items() if b.property("selecionada")]
         visto["resumo"] = cartao._resumo.texto_completo()
         _clicar(cartao._botao_cancelar)
 
@@ -321,6 +319,5 @@ def test_o_formato_escolhido_no_cartao_e_o_que_fica_gravado_e_o_que_reabre(qapp,
     assert visto == {
         "bobina": Bobina.MM58,
         "colunas": [48],
-        "escala": [3],
-        "resumo": "Caixa 01 · Arquivo · 58mm · 48 col. · fonte 3x",
+        "resumo": "Caixa 01 · Arquivo · 58mm · 48 col.",
     }

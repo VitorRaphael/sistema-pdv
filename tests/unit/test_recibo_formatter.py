@@ -200,13 +200,13 @@ def test_produtos_diferentes_com_o_mesmo_nome_nao_se_juntam():
 # ----------------------------------------------------------------------
 
 
-def test_o_cabecalho_tem_loja_contato_comanda_e_data():
-    loja = DadosDaLoja("Solvix Lanches", "(11) 98765-4321", "Campinas", "sp")
+def test_o_cabecalho_tem_loja_cidade_comanda_e_data():
+    loja = DadosDaLoja("Solvix Lanches", "Campinas", "sp")
     documento = recibo.cabecalho(loja, "RECIBO", 57, AGORA, 40, 2)
     textos = _textos(documento)
 
     assert documento[0].ampliado and documento[0].negrito and textos[0] == "SOLVIX LANCHES"
-    assert "Tel: (11) 98765-4321" in textos
+    assert not any("Tel" in texto for texto in textos), "o telefone da loja saiu (2026-11-26)"
     assert "Campinas/SP" in textos
     assert "RECIBO" in textos
     comanda = next(texto for texto in textos if texto.startswith("COMANDA Nº 57"))
@@ -337,7 +337,7 @@ def test_o_total_do_item_segue_o_arredondamento_do_sistema():
 
 
 def test_o_relatorio_de_80_colunas_tem_toda_linha_com_80_caracteres():
-    loja = DadosDaLoja("Scooby Lanches - Desk", "(21) 9704-01136", None, "RJ")
+    loja = DadosDaLoja("Scooby Lanches - Desk", None, "RJ")
     documento = (
         recibo.cabecalho(loja, "RECIBO", 37457, AGORA, 80, 1, "RELATÓRIO DE CONSUMO")
         + recibo.tabela_de_itens(ITENS, 80)
@@ -376,7 +376,7 @@ def test_helpers_de_80_colunas():
 
 @pytest.mark.parametrize("largura", [48, 64, 80])
 def test_o_relatorio_tem_toda_linha_com_a_largura_da_bobina(largura):
-    loja = DadosDaLoja("Scooby Lanches - Desk", "(21) 9704-01136", "RJ")
+    loja = DadosDaLoja("Scooby Lanches - Desk", "RJ")
     documento = (
         recibo.cabecalho(loja, "RECIBO", 37457, AGORA, largura, 2, subtitulo="RELATÓRIO DE CONSUMO")
         + recibo.tabela_de_itens(ITENS, largura)
@@ -397,7 +397,7 @@ def test_o_relatorio_tem_toda_linha_com_a_largura_da_bobina(largura):
 
 @pytest.mark.parametrize("escala", [2, 3, 4])
 def test_abaixo_de_80_o_tamanho_da_fonte_amplia_o_nome_e_o_total(escala):
-    loja = DadosDaLoja("Scooby", None, None)
+    loja = DadosDaLoja("Scooby", None)
     cab = recibo.cabecalho(loja, "RECIBO", 1, AGORA, 48, escala, subtitulo="X")
     total = recibo.total_em_destaque("TOTAL", Decimal("23"), 48, escala, preenchimento=".")
 
@@ -417,3 +417,24 @@ def test_no_relatorio_estreito_o_nome_comprido_quebra_em_vez_de_ser_cortado(larg
     linhas = _textos(recibo.tabela_de_itens(ITENS, largura))
 
     assert "Bacon" in " ".join(linhas) and "Cheddar" in " ".join(linhas)
+
+
+# ----------------------------------------------------------------------
+# Itens na fonte cheia (2026-11-26)
+# ----------------------------------------------------------------------
+
+
+def test_na_nota_condensada_os_itens_saem_na_fonte_cheia_e_os_tracejados_nao():
+    """64 colunas condensadas, itens em 48 na fonte cheia: mesma largura de papel."""
+    blocos = recibo.tabela_de_itens(ITENS, 64, 48)
+
+    tracejados = [b for b in blocos if set(b.texto) == {"-"}]
+    itens = [b for b in blocos if set(b.texto) != {"-"}]
+    assert tracejados and all(b.texto == "-" * 64 and not b.fonte_cheia for b in tracejados)
+    assert itens and all(b.fonte_cheia and len(b.texto) <= 48 for b in itens)
+    assert itens[0].texto.startswith("DESCRIÇÃO")
+
+
+def test_sem_largura_de_itens_a_tabela_fica_como_era():
+    assert not any(b.fonte_cheia for b in recibo.tabela_de_itens(ITENS, 64))
+    assert not any(b.fonte_cheia for b in recibo.tabela_de_itens(ITENS, 48, 48))

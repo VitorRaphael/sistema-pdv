@@ -78,7 +78,7 @@ def test_cancelamentos_fecha_uma_vez_so_e_como_rejeitado(qapp, caixas_service, t
 
 def test_subtitulo_mostra_a_cidade_da_loja_e_nao_um_nome_fixo(tela, auth):
     """A1-09: "· unidade Centro" era fixo."""
-    auth.loja_config.salvar_dados_da_loja(None, None, "Sorocaba", None)
+    auth.loja_config.salvar_dados_da_loja(None, "Sorocaba", None)
 
     tela._selecionar_aba(0)
 

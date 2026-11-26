@@ -5,8 +5,8 @@ Antes, recibo e pré-conta montavam cada um o próprio cabeçalho, a lista
 são o MESMO cupom com um miolo diferente (a pré-conta mostra o subtotal;
 o recibo, os pagamentos), e este módulo é a parte comum:
 
-* **cabeçalho** — nome da loja em destaque, telefone, cidade/UF, número da
-  comanda e data/hora;
+* **cabeçalho** — nome da loja em destaque, cidade/UF, número da comanda e
+  data/hora (o telefone da loja saiu de toda notinha em 2026-11-26);
 * **tabela de itens** — `DESCRIÇÃO | PREÇO | QTD | TOTAL` entre tracejados,
   com as colunas numéricas encostadas na direita. O mesmo produto lançado em
   rodadas diferentes sai numa linha só (`agrupar_itens`). Não há coluna de
@@ -42,7 +42,7 @@ continuam alinhadas, só empilhadas.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from fractions import Fraction
@@ -81,7 +81,6 @@ class DadosDaLoja:
     """O que a loja cadastrou em Configurações. Campo vazio não imprime linha."""
 
     nome: str | None = None
-    telefone: str | None = None
     cidade: str | None = None
     uf: str | None = None
 
@@ -92,7 +91,6 @@ class DadosDaLoja:
             return cls()
         return cls(
             getattr(config, "nome_loja", None),
-            getattr(config, "telefone", None),
             getattr(config, "cidade", None),
             getattr(config, "uf", None),
         )
@@ -249,9 +247,6 @@ def cabecalho(
     destaque = nome.upper() if nome else titulo
     for linha in cupom.quebrar(destaque, largura_ampliada(largura, escala)):
         documento.append(BlocoTexto(linha, negrito=True, centralizado=True, ampliado=True))
-    if loja.telefone and loja.telefone.strip():
-        for linha in cupom.quebrar(f"Tel: {loja.telefone.strip()}", largura):
-            documento.append(BlocoTexto(linha, centralizado=True))
     if loja.cidade_uf():
         for linha in cupom.quebrar(loja.cidade_uf(), largura):
             documento.append(BlocoTexto(linha, centralizado=True))
@@ -295,13 +290,30 @@ def _numeros(preco: str, qtd: str, total: str, c: _Colunas) -> str:
     return f"{preco.rjust(c.preco)} {qtd.rjust(c.qtd)} {total.rjust(c.total)}"
 
 
-def tabela_de_itens(itens: Sequence[ItemDoRecibo], largura: int) -> Documento:
+def tabela_de_itens(
+    itens: Sequence[ItemDoRecibo], largura: int, largura_itens: int | None = None
+) -> Documento:
     """Cabeçalho de colunas e uma (ou duas) linhas por item, entre tracejados.
 
     Os itens repetidos são agrupados aqui (`agrupar_itens`), para que nenhum
     cupom do cliente — pré-conta ou recibo — saia com o mesmo produto em duas
     linhas.
+
+    `largura_itens` (2026-11-26) é a largura da FONTE CHEIA da impressora
+    (`colunas_da_fonte_cheia`), menor que `largura` quando o cupom está na
+    condensada: 48 contra 64 na bobina de 80mm. Com ela, o cabeçalho das
+    colunas e os itens saem na fonte cheia (`BlocoTexto.fonte_cheia`), maiores,
+    ocupando a mesma largura de papel; os tracejados seguem na condensada, de
+    ponta a ponta. É o pedido do Vitor: itens e valores grandes, e o resto da
+    nota pequeno para ela não crescer.
     """
+    if largura_itens is not None and 0 < largura_itens < largura:
+        return [
+            BlocoTexto("-" * largura)
+            if bloco.texto and set(bloco.texto) == {"-"}
+            else replace(bloco, fonte_cheia=True)
+            for bloco in tabela_de_itens(itens, largura_itens)
+        ]
     itens = agrupar_itens(itens)
     if largura >= LARGURA_MINIMA_RELATORIO:
         return _tabela_80(itens, largura)
@@ -451,16 +463,9 @@ def _cabecalho_80(
     L: int = LARGURA_RELATORIO,
     escala: int = 1,
 ) -> Documento:
-    """Loja, telefone e UF centralizados; data à esquerda e pedido à direita."""
+    """Loja e cidade/UF centralizados; data à esquerda e pedido à direita."""
     nome = " ".join((loja.nome or "").split())
-    contato = " - ".join(
-        parte
-        for parte in (
-            f"Tel: {loja.telefone.strip()}" if loja.telefone and loja.telefone.strip() else "",
-            loja.cidade_uf(),
-        )
-        if parte
-    )
+    contato = loja.cidade_uf()
     documento: Documento = [BlocoTexto("=" * L)]
     if L < LARGURA_RELATORIO:
         # Abaixo de 80 colunas o "Tamanho da fonte" cadastrado vale: o nome da

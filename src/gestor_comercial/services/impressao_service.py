@@ -56,6 +56,7 @@ from gestor_comercial.hardware.impressora_escpos import (
     ParametrosImpressora,
     documento_de_json,
     documento_para_json,
+    colunas_da_fonte_cheia,
     colunas_efetivas,
     escala_de,
     usa_fonte_condensada,
@@ -176,6 +177,18 @@ def _tamanhos_do_cupom(impressora: Impressora) -> tuple[int, "Fraction", int, in
     corpo = max(destaque - 1, 1)
     largura = cupom.largura_util(max(colunas_efetivas(impressora) // corpo, 1))
     return largura, Fraction(destaque, corpo), corpo, destaque
+
+
+def _largura_dos_itens(impressora: Impressora, corpo: int) -> int | None:
+    """A largura da tabela de itens do cupom do cliente, na fonte cheia.
+
+    Só com o corpo em 1x: um corpo já ampliado (escala antiga de 3x/4x,
+    gravada antes de o seletor sair) mandaria o mesmo tamanho para todas as
+    linhas, e a fonte cheia por cima disso estouraria a bobina.
+    """
+    if corpo != 1:
+        return None
+    return cupom.largura_util(colunas_da_fonte_cheia(impressora))
 
 
 def _aplicar_tamanho(documento: Documento, corpo: int, destaque: int) -> Documento:
@@ -997,7 +1010,11 @@ class ImpressaoService:
             escala,
             subtitulo=TITULO_RELATORIO_DE_CONSUMO,
         )
-        documento.extend(recibo.tabela_de_itens(self._itens_do_recibo(itens), largura))
+        documento.extend(
+            recibo.tabela_de_itens(
+                self._itens_do_recibo(itens), largura, _largura_dos_itens(impressora, corpo)
+            )
+        )
         documento.extend(
             recibo.total_em_destaque("TOTAL", total, largura, escala, preenchimento=".")
         )
@@ -1085,7 +1102,11 @@ class ImpressaoService:
             escala,
             subtitulo=TITULO_RELATORIO_DE_CONSUMO,
         )
-        documento.extend(recibo.tabela_de_itens(self._itens_do_recibo(itens), largura))
+        documento.extend(
+            recibo.tabela_de_itens(
+                self._itens_do_recibo(itens), largura, _largura_dos_itens(impressora, corpo)
+            )
+        )
         documento.append(BlocoTexto(cupom.linha_de_valor("Subtotal", subtotal, largura)))
         if ja_pago > ZERO:
             documento.append(BlocoTexto(cupom.linha_de_valor("Já pago", ja_pago, largura)))

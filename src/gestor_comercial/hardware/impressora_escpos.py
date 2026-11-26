@@ -106,6 +106,16 @@ class BlocoTexto:
     (§9.31), que precisa mostrar 1x, 2x, 3x e 4x lado a lado no mesmo papel —
     o único caso em que o documento, e não o cadastro, decide o tamanho. Fora
     dele, continua `None`: quem manda na escala é a impressora.
+
+    `fonte_cheia` (2026-11-26) é a linha que sai na fonte NORMAL da térmica (a
+    fonte A, 12 pontos por letra) mesmo quando o cupom está na condensada (a
+    B, 9 pontos) para caber 64 colunas. É a tabela de itens da conta: o Vitor
+    pediu os itens e os valores maiores sem a nota inteira crescer. A linha
+    ocupa a mesma largura de papel com menos colunas (48 na bobina de 80mm,
+    `colunas_da_fonte_cheia`), e quem monta o documento conta com isso. Ela sai
+    também em ALTURA DUPLA (o `GS !` com largura 1 e altura 2): a letra dobra
+    de altura sem roubar coluna nenhuma — o "ainda maior" do mesmo pedido.
+    Sem a condensada ligada a fonte já é a A, e só a altura muda.
     """
 
     texto: str
@@ -114,6 +124,7 @@ class BlocoTexto:
     dobro: bool = False
     ampliado: bool = False
     escala: int | None = None
+    fonte_cheia: bool = False
 
 
 Documento = list[BlocoTexto]
@@ -136,6 +147,7 @@ def documento_para_json(documento: Documento) -> str:
                 "dobro": bloco.dobro,
                 "ampliado": bloco.ampliado,
                 "escala": bloco.escala,
+                "fonte_cheia": bloco.fonte_cheia,
             }
             for bloco in documento
         ],
@@ -178,6 +190,8 @@ def documento_de_json(bruto: str) -> Documento:
                 # deste campo existir: a fila antiga reimprime na escala da
                 # impressora, como sempre reimprimiu.
                 escala=_escala_do_bloco_json(cru.get("escala")),
+                # Cupom guardado antes deste campo: sai como saía, condensado.
+                fonte_cheia=bool(cru.get("fonte_cheia", False)),
             )
         )
     return blocos
@@ -357,6 +371,18 @@ class _DriverEscpos:
             return self._escala
         return 2 if bloco.dobro else 1
 
+    @staticmethod
+    def _altura(bloco: BlocoTexto, tamanho: int) -> int:
+        """A linha `fonte_cheia` em 1x sobe para altura dupla; o resto, quadrado."""
+        if bloco.fonte_cheia and tamanho == 1:
+            return 2
+        return tamanho
+
+    def _fonte(self, bloco: BlocoTexto) -> str | None:
+        if not self._condensada:
+            return None
+        return "a" if bloco.fonte_cheia else "b"
+
     def imprimir(self, documento: Documento) -> None:
         try:
             # ESC @ antes de qualquer coisa: se um cupom anterior morreu no meio
@@ -383,11 +409,13 @@ class _DriverEscpos:
                     align="center" if bloco.centralizado else "left",
                     bold=bloco.negrito,
                     # `None` quando não é condensada: nada é enviado, e o cupom
-                    # de quem cabe na fonte normal não ganha bytes à toa.
-                    font="b" if self._condensada else None,
+                    # de quem cabe na fonte normal não ganha bytes à toa. Na
+                    # condensada, a linha `fonte_cheia` (os itens da conta)
+                    # volta à fonte A, e a seguinte à B de novo.
+                    font=self._fonte(bloco),
                     custom_size=True,
                     width=tamanho,
-                    height=tamanho,
+                    height=self._altura(bloco, tamanho),
                 )
                 # O texto é codificado AQUI, na página escolhida, e vai cru:
                 # `textln` do python-escpos trocaria de página no meio da
@@ -652,6 +680,20 @@ def colunas_efetivas(impressora: "Impressora") -> int:
     cadastro, que o resto do sistema usa para montar o cupom.
     """
     return min(_colunas_de(impressora), COLUNAS_MAXIMAS_DA_BOBINA[_bobina_de(impressora)])
+
+
+def colunas_da_fonte_cheia(impressora: "Impressora") -> int:
+    """Quantas colunas cabem numa linha `fonte_cheia` desta impressora.
+
+    Com o cupom na condensada (64 colunas na bobina de 80mm), a fonte cheia
+    imprime as colunas da fonte normal da bobina: 48 na de 80mm, 32 na de 58mm.
+    Sem a condensada, a fonte já é a cheia e as colunas são as mesmas do cupom.
+    """
+    colunas = colunas_efetivas(impressora)
+    bobina = _bobina_de(impressora)
+    if usa_fonte_condensada(colunas, bobina):
+        return COLUNAS_NA_FONTE_NORMAL[bobina]
+    return colunas
 
 
 def escala_de(impressora: "Impressora") -> int:

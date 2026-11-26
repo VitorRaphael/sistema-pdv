@@ -35,8 +35,9 @@ Configurações). A taxa foi removida do sistema: este service voltou a cuidar s
 de segredos.
 
 Desde o §9.30 cuida também dos **dados da loja** que o recibo imprime no
-cabeçalho (nome, telefone, cidade/UF): `dados_da_loja` e
-`salvar_dados_da_loja`, gravados num commit só.
+cabeçalho (nome e cidade/UF): `dados_da_loja` e `salvar_dados_da_loja`,
+gravados num commit só. O telefone da loja saiu em 2026-11-26 (pedido do
+Vitor): nenhuma notinha o imprime, e salvar os dados limpa o que estava gravado.
 """
 
 from __future__ import annotations
@@ -60,11 +61,8 @@ from gestor_comercial.services.transacao import transacional
 # recibo: em 4x numa bobina de 58mm cabem 8 letras por linha, e 60 é o que ainda
 # quebra em poucas linhas sem virar um parágrafo no topo do cupom.
 LIMITE_NOME_LOJA = 60
-LIMITE_TELEFONE = 20
 LIMITE_CIDADE = 60
 
-# Dígitos, espaço, parênteses, hífen e o "+" do DDI: "(11) 98765-4321".
-_TELEFONE = re.compile(r"[0-9()+\- ]+")
 _UF = re.compile(r"[A-Z]{2}")
 
 SENHA_MASTER_PADRAO = "050727"
@@ -189,28 +187,23 @@ class LojaConfigService:
         return DadosDaLoja.de(self.obter_ou_criar())
 
     def salvar_dados_da_loja(
-        self, nome: str | None, telefone: str | None, cidade: str | None, uf: str | None
+        self, nome: str | None, cidade: str | None, uf: str | None
     ) -> DadosDaLoja:
-        """Grava os quatro campos num commit só; vazio vira `NULL`.
+        """Grava os três campos num commit só; vazio vira `NULL`.
 
-        Tudo é validado ANTES de tocar na linha: um telefone recusado não pode
+        Tudo é validado ANTES de tocar na linha: uma UF recusada não pode
         deixar o nome novo gravado e o resto antigo — o recibo imprimiria uma
-        loja pela metade.
+        loja pela metade. O telefone, que saiu da tela, é limpo aqui.
         """
         nome_limpo = self._texto_opcional(nome, LIMITE_NOME_LOJA, "O nome da loja")
         cidade_limpa = self._texto_opcional(cidade, LIMITE_CIDADE, "A cidade")
-        telefone_limpo = self._texto_opcional(telefone, LIMITE_TELEFONE, "O telefone")
-        if telefone_limpo is not None and not _TELEFONE.fullmatch(telefone_limpo):
-            raise RegraDeNegocioError(
-                "O telefone só aceita números, espaço, parênteses, hífen e +."
-            )
         uf_limpa = (uf or "").strip().upper() or None
         if uf_limpa is not None and not _UF.fullmatch(uf_limpa):
             raise RegraDeNegocioError("A UF deve ter duas letras, como SP ou MG.")
 
         config = self.obter_ou_criar()
         config.nome_loja = nome_limpo
-        config.telefone = telefone_limpo
+        config.telefone = None
         config.cidade = cidade_limpa
         config.uf = uf_limpa
         self.uow.loja_config.salvar(config)

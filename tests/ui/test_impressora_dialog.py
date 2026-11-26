@@ -323,7 +323,6 @@ def test_o_cadastro_abre_em_arquivo_80mm_e_ativo(abrir):
     assert modal._campo_nome.text() == ""
     # O resto do default de `criar_impressora`: 48 colunas e destaque em 2x.
     assert [c for c, b in modal._botoes_colunas.items() if b.property("selecionada")] == [48]
-    assert [e for e, b in modal._botoes_escala.items() if b.property("selecionada")] == [2]
     assert (modal.resultado().colunas, modal.resultado().bobina_mm, modal.resultado().escala_fonte) == (48, 80, 2)
 
 
@@ -381,7 +380,8 @@ def test_abrir_e_salvar_sem_mexer_devolve_o_mesmo_cadastro(abrir, qapp, chave, c
     """A não-regressão que mais importa. Nenhum dado some por ter aberto a tela:
     nem o baudrate que o mockup não mostra, nem as 42 colunas que o seletor
     não tem, nem a bobina que a dedução de antes chamaria de outra coisa, nem a
-    escala da fonte. Roda também com a lista do Windows já carregada, que é o que
+    escala da fonte — que, sem seletor desde 2026-11-26, volta sempre ao 2x de
+    fábrica. Roda também com a lista do Windows já carregada, que é o que
     acontece de verdade."""
     campos = dict(CADASTROS[chave])
     tipo = campos.pop("tipo")
@@ -395,7 +395,7 @@ def test_abrir_e_salvar_sem_mexer_devolve_o_mesmo_cadastro(abrir, qapp, chave, c
     dados = modal.resultado()
 
     assert dados.tipo_conexao is tipo
-    assert (dados.colunas, dados.bobina_mm, dados.escala_fonte) == (colunas, bobina_mm, escala_fonte)
+    assert (dados.colunas, dados.bobina_mm, dados.escala_fonte) == (colunas, bobina_mm, 2)
     assert (dados.nome, dados.ativa, dados.padrao) == ("Caixa 01", True, True)
     for campo, valor in campos.items():
         assert getattr(dados, campo) == valor, campo
@@ -527,7 +527,7 @@ def test_o_resumo_acompanha_nome_conexao_e_bobina(abrir):
     _clicar(modal._cards[Conexao.LOCAL])
     _clicar(modal._botoes_bobina[Bobina.MM58])
 
-    assert modal._resumo.texto_completo() == "Caixa 01 · USB · 58mm · 32 col. · fonte 2x"
+    assert modal._resumo.texto_completo() == "Caixa 01 · USB · 58mm · 32 col."
     assert _rotulos(modal, "impDialogResumoRotulo") == ["RESUMO DA CONFIGURAÇÃO"]
 
 
@@ -636,7 +636,7 @@ def test_uma_largura_sem_botao_abre_sem_botao_aceso_e_volta_intacta(abrir):
     modal = abrir(_impressora(colunas=42, bobina_mm=80))
 
     assert _colunas_acesas(modal) == []
-    assert "· 42 col. ·" in modal._resumo.texto_completo()
+    assert modal._resumo.texto_completo().endswith("· 42 col.")
 
     _clicar(modal._botoes_bobina[Bobina.MM58])
     _clicar(modal._botoes_bobina[Bobina.MM80])
@@ -662,63 +662,26 @@ def test_sem_bobina_valida_a_bobina_sai_das_colunas(bobina_mm, colunas, bobina):
     assert bobina_da_impressora(_impressora(colunas=colunas, bobina_mm=bobina_mm)) is bobina
 
 
-def _escalas_acesas(modal: ImpressoraDialog) -> list[int]:
-    return [escala for escala, botao in modal._botoes_escala.items() if botao.property("selecionada")]
-
-
-def test_o_seletor_tem_as_tres_escalas_inteiras():
-    """2x · 3x · 4x: o 2,5x pedido não existe no `GS !` do ESC/POS (§9.30)."""
-    assert modulo.ESCALAS_FONTE == (2, 3, 4)
-
-
-def test_cada_botao_de_escala_mostra_o_multiplicador_e_explica(abrir):
-    modal = abrir()
-
-    assert [botao.text() for botao in modal._botoes_escala.values()] == ["2x", "3x", "4x"]
-    assert all(botao.toolTip() for botao in modal._botoes_escala.values())
-    assert all(botao.objectName() == "impDialogEscala" for botao in modal._botoes_escala.values())
-
-
-def test_a_espessura_saiu_do_cartao(abrir):
-    """"Letras finas"/"Letras grossas" não existem mais em lugar nenhum da tela."""
+def test_o_tamanho_da_fonte_saiu_do_cartao(abrir):
+    """Pedido do Vitor (2026-11-26): 3x e 4x nunca saíram direito no papel.
+    Nem o rótulo, nem os botões 2x/3x/4x, nem a espessura de antes."""
     modal = abrir()
     textos = [w.text() for w in modal.findChildren(QLabel)] + [w.text() for w in modal.findChildren(QPushButton)]
 
     assert not any("Letras" in texto or "ESPESSURA" in texto for texto in textos)
-    assert "TAMANHO DA FONTE" in textos
+    assert "TAMANHO DA FONTE" not in textos
+    assert not any(texto in ("2x", "3x", "4x") for texto in textos)
+    assert not hasattr(modal, "_botoes_escala")
     assert not hasattr(modulo, "Espessura")
 
 
-@pytest.mark.parametrize("escala", [2, 3, 4])
-def test_a_edicao_abre_na_escala_gravada(abrir, escala):
-    modal = abrir(_impressora(escala_fonte=escala))
-
-    assert _escalas_acesas(modal) == [escala]
-    assert modal.resultado().escala_fonte == escala
-
-
-@pytest.mark.parametrize("bruta", [None, 1, 5, 8])
-def test_escala_fora_do_seletor_abre_em_2x(abrir, bruta):
-    """Impressora ainda não gravada chega com `None` (o default do ORM só vale
-    no INSERT); um valor mexido à mão, com um número sem botão. Nos dois casos
-    o cartão abre em 2x com o botão aceso, e nunca devolve ao service uma escala
-    que ele recusaria."""
+@pytest.mark.parametrize("bruta", [None, 1, 2, 3, 4, 8])
+def test_toda_impressora_salva_volta_ao_2x(abrir, bruta):
+    """Sem seletor, a escala gravada não fica presa em 3x ou 4x: abrir e salvar
+    devolve o 2x de fábrica, que é o que o service aceita sempre."""
     modal = abrir(_impressora(escala_fonte=bruta))
 
-    assert _escalas_acesas(modal) == [2]
     assert modal.resultado().escala_fonte == 2
-
-
-def test_clicar_na_escala_troca_e_acende_so_ela(abrir):
-    modal = abrir()
-
-    _clicar(modal._botoes_escala[4])
-    assert modal.resultado().escala_fonte == 4
-    assert _escalas_acesas(modal) == [4]
-
-    _clicar(modal._botoes_escala[3])
-    assert modal.resultado().escala_fonte == 3
-    assert _escalas_acesas(modal) == [3]
 
 
 def test_o_resumo_do_mockup_sai_letra_por_letra(abrir):
@@ -727,9 +690,8 @@ def test_o_resumo_do_mockup_sai_letra_por_letra(abrir):
     modal._campo_nome.setText("Caixa 01")
     _clicar(modal._cards[Conexao.LOCAL])
     _clicar(modal._botoes_colunas[80])
-    _clicar(modal._botoes_escala[3])
 
-    assert modal._resumo.texto_completo() == "Caixa 01 · USB · 80mm · 80 col. · fonte 3x"
+    assert modal._resumo.texto_completo() == "Caixa 01 · USB · 80mm · 80 col."
 
 
 def test_o_resumo_muda_a_cada_seletor(abrir):
@@ -741,30 +703,27 @@ def test_o_resumo_muda_a_cada_seletor(abrir):
     for gesto in (
         lambda: _clicar(modal._botoes_bobina[Bobina.MM58]),
         lambda: _clicar(modal._botoes_colunas[64]),
-        lambda: _clicar(modal._botoes_escala[4]),
         lambda: _clicar(modal._cards[Conexao.REDE]),
     ):
         gesto()
         vistos.append(modal._resumo.texto_completo())
 
     assert vistos == [
-        "Caixa 01 · Arquivo · 80mm · 48 col. · fonte 2x",
-        "Caixa 01 · Arquivo · 58mm · 32 col. · fonte 2x",
-        "Caixa 01 · Arquivo · 58mm · 64 col. · fonte 2x",
-        "Caixa 01 · Arquivo · 58mm · 64 col. · fonte 4x",
-        "Caixa 01 · Rede · 58mm · 64 col. · fonte 4x",
+        "Caixa 01 · Arquivo · 80mm · 48 col.",
+        "Caixa 01 · Arquivo · 58mm · 32 col.",
+        "Caixa 01 · Arquivo · 58mm · 64 col.",
+        "Caixa 01 · Rede · 58mm · 64 col.",
     ]
 
 
 def test_o_formato_nao_mexe_no_veredito_nem_no_uso(abrir):
-    """Aparência do papel, e só: colunas e escala não ligam nem desligam o
+    """Aparência do papel, e só: colunas e bobina não ligam nem desligam o
     botão, nem mudam o uso ou a situação."""
     modal = abrir(outra_padrao_ativa=True)
     modal._campo_nome.setText("Cozinha")
     antes = (_veredito(modal), modal.resultado().padrao, modal.resultado().ativa)
 
     _clicar(modal._botoes_colunas[80])
-    _clicar(modal._botoes_escala[4])
     _clicar(modal._botoes_bobina[Bobina.MM58])
 
     assert (_veredito(modal), modal.resultado().padrao, modal.resultado().ativa) == antes
@@ -1240,7 +1199,6 @@ def test_nada_fica_espremido(qapp, com_fonte, claro, modo, conexao, ativa):
     modal._campo_nome.setText("C")  # o veredito mais largo que o nome produz
     for _ in range(3):
         qapp.processEvents()
-    larguras_escala = [botao.width() for botao in modal._botoes_escala.values()]
 
     medidas = [
         w
@@ -1263,21 +1221,15 @@ def test_nada_fica_espremido(qapp, com_fonte, claro, modo, conexao, ativa):
     janela.deleteLater()
     assert not apertadas, f"espremido (tem, pede): {apertadas}"
     assert altura <= 728, f"o cartão mede {altura}px de altura"
-    # Os três segmentos da escala do mesmo tamanho, como os das colunas.
-    assert max(larguras_escala) - min(larguras_escala) <= 1, larguras_escala
 
 
 @pytest.mark.parametrize("largura", [ImpressoraDialog.LARGURA_CARTAO_PX, 680])
-def test_desligar_a_impressora_nao_mexe_na_linha_da_escala(qapp, com_fonte, monkeypatch, largura):
-    """O card de Situação pede, como MÍNIMO, a largura da frase mais longa nos
-    dois estados. Sem isso, desligar redistribuía a linha e os botões de
-    escala andavam debaixo do dedo (160 → 142px, medido a 680px).
-
-    Roda também a 680px porque a 720 a divisão 5:4 da linha já dá à Situação
-    292px, 1px acima da frase longa: ali o mínimo não é o que segura, e a
-    checagem por mutação mostrou que o teste só a 720 passava sem ele. É com a
-    folga acabando (outra fonte, outra escala do Windows, um cartão mais
-    estreito) que o mínimo trabalha."""
+def test_desligar_a_impressora_nao_mexe_na_linha_da_situacao(qapp, com_fonte, monkeypatch, largura):
+    """Desligar a impressora troca a frase do card de Situação ("Impressora
+    ativa" → "Impressora desativada"), e o card não pode mudar de lugar nem de
+    tamanho debaixo do dedo. Desde 2026-11-26 a linha é só a Situação (o
+    "Tamanho da fonte" que dividia a linha com ela saiu); roda nas duas
+    larguras do cartão."""
     monkeypatch.setattr(ImpressoraDialog, "LARGURA_CARTAO_PX", largura)
     janela = QWidget()
     janela.resize(1366, 738)
@@ -1288,7 +1240,7 @@ def test_desligar_a_impressora_nao_mexe_na_linha_da_escala(qapp, com_fonte, monk
         qapp.processEvents()
 
     def geometria() -> list[tuple[int, int]]:
-        pecas = [*modal._botoes_escala.values(), modal._situacao]
+        pecas = [modal._situacao]
         return [(peca.x(), peca.width()) for peca in pecas]
 
     ligada = geometria()
@@ -1418,14 +1370,12 @@ def test_fechar_desliga_os_sinais(abrir):
     modal._campo_nome.setText("Caixa")
     cartao_rede = modal._cards[Conexao.REDE]
     botao_80 = modal._botoes_colunas[80]
-    escala_4 = modal._botoes_escala[4]
 
     modal.reject()
     modal._campo_nome.setText("Outro nome")
     cartao_rede.clicado.emit()
     modal._situacao.clicado.emit()
     botao_80.clicked.emit()
-    escala_4.clicked.emit()
 
     assert _rotulos(modal, "impDialogContador") == [f"5/{LIMITE_NOME}"]
     assert modal._conexao is Conexao.ARQUIVO
@@ -1433,7 +1383,7 @@ def test_fechar_desliga_os_sinais(abrir):
     assert (modal._colunas, modal._escala) == (48, 2)
     assert modal._backdrop is None
     assert modal._cards == {} and modal._botoes_bobina == {}
-    assert modal._botoes_colunas == {} and modal._botoes_escala == {}
+    assert modal._botoes_colunas == {}
 
 
 def test_fechar_para_o_relogio_da_busca(abrir, qapp):

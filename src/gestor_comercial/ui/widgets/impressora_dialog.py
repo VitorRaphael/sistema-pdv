@@ -51,12 +51,14 @@ letra", fina ou grossa). As três decisões do Vitor:
    enquanto o cartão está aberto, e a primeira visita sugere 32 na de 58mm e 48
    na de 80mm (`COLUNAS_SUGERIDAS`). Voltar à bobina de partida devolve as
    colunas cadastradas — inclusive uma largura antiga sem botão, como 42;
-3. **O tamanho da fonte é a escala das linhas de destaque** (`escala_fonte`,
-   §9.30): 2x, 3x ou 4x, pelo `GS !` do ESC/POS, no título, na mesa e no TOTAL.
-   Só inteiros: o 2,5x pedido não existe no comando, e o Vitor trocou a lista
-   por 2x · 3x · 4x. A tabela de itens fica na fonte normal.
+3. **O "Tamanho da fonte" saiu (2026-11-26).** Era a escala das linhas de
+   destaque (`escala_fonte`, §9.30: 2x, 3x ou 4x), e em 3x e 4x o cupom nunca
+   saiu direito no papel. O Vitor pediu para tirá-lo: toda impressora grava o
+   2x de fábrica (`ESCALA_FONTE_PADRAO`), e quem ganhou tamanho foi a tabela de
+   itens, na fonte cheia (`recibo_formatter`). A linha de baixo é só a
+   "Situação".
 
-O resumo diz as cinco coisas: `Caixa 01 · USB · 80mm · 48 col. · fonte 3x`.
+O resumo diz as quatro coisas: `Caixa 01 · USB · 80mm · 48 col.`.
 
 ## O que este diálogo NÃO faz
 
@@ -184,7 +186,6 @@ USO_RECIBO = "Recibo do cliente"
 USO_PRODUCAO = "Produção (por categoria)"
 
 _SECAO = "SAÍDA E PRODUÇÃO"
-_TAG_AJUSTE_VISUAL = "AJUSTE VISUAL"
 _SEM_NOME = "Sem nome"
 _ROTULO_RESUMO = "RESUMO DA CONFIGURAÇÃO"
 _ROTULO_ERRO_SERVICO = "NÃO FOI POSSÍVEL SALVAR"
@@ -242,13 +243,6 @@ class Bobina(Enum):
 # A primeira sugestão de cada bobina, na primeira vez que o gerente a escolhe
 # com o cartão aberto (o pedido: 58mm sugere 32, 80mm sugere 48).
 COLUNAS_SUGERIDAS: dict[Bobina, int] = {Bobina.MM58: COLUNAS_58MM, Bobina.MM80: COLUNAS_PADRAO}
-
-
-_DICA_DAS_ESCALAS = {
-    2: "O dobro do tamanho normal: o tamanho que a mesa já tinha.",
-    3: "O triplo. Na bobina de 58mm, o TOTAL pode descer para a linha de baixo.",
-    4: "Quatro vezes. Só o essencial cabe numa linha; confira no cupom de teste.",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -756,12 +750,10 @@ class ImpressoraDialog(QDialog):
     ALTURA_CAMPO_PX = 44
     ALTURA_CONEXAO_PX = 64
     LADO_GLIFO_ROTULO_PX = 14
-    # Quanto cada coluna das duas linhas do formato leva da largura. As colunas
-    # têm quatro botões e a bobina dois; a escala tem três e a situação uma
-    # frase ("Impressora desativada") com o interruptor ao lado.
+    # Quanto cada coluna da linha do formato leva da largura: as colunas têm
+    # quatro botões e a bobina dois. A Situação ocupa a linha de baixo inteira.
     PESO_BOBINA = 2
     PESO_COLUNAS = 3
-    PESO_ESCALA = 5
     PESO_SITUACAO = 4
 
     def __init__(
@@ -800,7 +792,9 @@ class ImpressoraDialog(QDialog):
         # Duas entradas, e morre com o cartão.
         self._colunas_da_bobina: dict[Bobina, int] = dict(COLUNAS_SUGERIDAS)
         self._colunas_da_bobina[self._bobina] = self._colunas
-        self._escala = self._retrato.escala_fonte
+        # Sem seletor (2026-11-26): toda impressora salva volta ao 2x de
+        # fábrica, inclusive a que tinha 3x ou 4x gravado.
+        self._escala = ESCALA_FONTE_PADRAO
         self._ativa = self._retrato.ativa
         # A última escolha EXPLÍCITA de uso. Separada do que o seletor mostra
         # porque desligar a impressora tira o recibo dela à força — e religar
@@ -816,7 +810,6 @@ class ImpressoraDialog(QDialog):
         self._cards: dict[Conexao, _CartaoConexao] = {}
         self._botoes_bobina: dict[Bobina, QPushButton] = {}
         self._botoes_colunas: dict[int, QPushButton] = {}
-        self._botoes_escala: dict[int, QPushButton] = {}
 
         self.setObjectName("impDialog")
         self.setWindowTitle(frases.titulo)
@@ -849,7 +842,6 @@ class ImpressoraDialog(QDialog):
         self._pintar_conexao()
         self._pintar_bobina()
         self._pintar_colunas()
-        self._pintar_escala()
         self._pintar_situacao()
         self._pintar_placeholder_local()
         self._atualizar()
@@ -974,7 +966,7 @@ class ImpressoraDialog(QDialog):
         coluna.addLayout(self._montar_conexoes())
         coluna.addLayout(self._montar_destino_e_uso())
         coluna.addLayout(self._montar_bobina_e_colunas())
-        coluna.addLayout(self._montar_escala_e_situacao())
+        coluna.addLayout(self._montar_situacao())
         coluna.addWidget(self._montar_resumo())
         return faixa
 
@@ -1146,35 +1138,11 @@ class ImpressoraDialog(QDialog):
         linha.addLayout(direita, self.PESO_COLUNAS)
         return linha
 
-    def _montar_escala_e_situacao(self) -> QHBoxLayout:
+    def _montar_situacao(self) -> QHBoxLayout:
         linha = QHBoxLayout()
         linha.setSpacing(16)
 
-        esquerda = QVBoxLayout()
-        esquerda.setSpacing(8)
-        topo = QHBoxLayout()
-        topo.addWidget(self._rotulo("TAMANHO DA FONTE"))
-        topo.addStretch()
-        # A etiqueta diz o que a escolha é: aparência do papel, e nada da
-        # conexão, do uso ou do roteamento muda com ela.
-        tag = QLabel(_TAG_AJUSTE_VISUAL)
-        tag.setObjectName("impDialogTag")
-        topo.addWidget(tag)
-        esquerda.addLayout(topo)
-        botoes = QHBoxLayout()
-        botoes.setSpacing(8)
-        # O mesmo segmento da bobina e das colunas (DRY): um QPushButton âmbar
-        # quando escolhido, sem widget próprio para a escala.
-        for escala in ESCALAS_FONTE:
-            botao = self._botao_de_segmento(f"{escala}x", "impDialogEscala")
-            botao.setProperty("escala", escala)
-            botao.setToolTip(_DICA_DAS_ESCALAS[escala])
-            botao.clicked.connect(self._escala_clicada)
-            botoes.addWidget(botao, 1)
-            self._botoes_escala[escala] = botao
-        esquerda.addLayout(botoes)
-        linha.addLayout(esquerda, self.PESO_ESCALA)
-
+        # O "Tamanho da fonte" saiu daqui (2026-11-26): a linha é só a Situação.
         direita = QVBoxLayout()
         direita.setSpacing(8)
         direita.addWidget(self._rotulo("SITUAÇÃO"))
@@ -1319,20 +1287,6 @@ class ImpressoraDialog(QDialog):
             if botao.property("selecionada") != selecionada:
                 aplicar_propriedade(botao, "selecionada", selecionada)
 
-    def _escala_clicada(self) -> None:
-        botao = self.sender()
-        if not isinstance(botao, QPushButton):
-            return
-        self._escala = int(botao.property("escala"))
-        self._pintar_escala()
-        self._atualizar()
-
-    def _pintar_escala(self) -> None:
-        for escala, botao in self._botoes_escala.items():
-            selecionada = escala == self._escala
-            if botao.property("selecionada") != selecionada:
-                aplicar_propriedade(botao, "selecionada", selecionada)
-
     def _situacao_clicada(self) -> None:
         self._ativa = not self._ativa
         self._pintar_situacao()
@@ -1393,14 +1347,13 @@ class ImpressoraDialog(QDialog):
         self._botao_confirmar.setEnabled(estado in ("ok", "aviso"))
 
     def _texto_do_resumo(self, nome: str) -> str:
-        """`Caixa 01 · USB · 80mm · 48 col. · fonte 3x`."""
+        """`Caixa 01 · USB · 80mm · 48 col.`."""
         return " · ".join(
             (
                 nome or _SEM_NOME,
                 CONEXOES[self._conexao].titulo,
                 self._bobina.value,
                 f"{self._colunas} col.",
-                f"fonte {self._escala}x",
             )
         )
 
@@ -1676,7 +1629,7 @@ class ImpressoraDialog(QDialog):
           com os filhos, e explicitá-las é o que impede uma ligação a um objeto
           de FORA do cartão de entrar um dia sem ninguém notar;
         * o **escurecedor**, que é filho da JANELA e o Qt não recolheria junto;
-        * as quatro tabelas de widgets (cards, bobina, colunas e escala).
+        * as três tabelas de widgets (cards, bobina e colunas).
 
         A trava `_limpo` é a do §9.12: o segundo `disconnect` desta versão do
         PySide6 não levanta, imprime `RuntimeWarning` — um por ligação e por
@@ -1699,8 +1652,6 @@ class ImpressoraDialog(QDialog):
             botao.clicked.disconnect(self._bobina_clicada)
         for botao in self._botoes_colunas.values():
             botao.clicked.disconnect(self._colunas_clicadas)
-        for botao in self._botoes_escala.values():
-            botao.clicked.disconnect(self._escala_clicada)
         self._situacao.clicado.disconnect(self._situacao_clicada)
         self._botao_fechar.clicked.disconnect(self.reject)
         self._botao_cancelar.clicked.disconnect(self.reject)
@@ -1708,6 +1659,5 @@ class ImpressoraDialog(QDialog):
         self._cards.clear()
         self._botoes_bobina.clear()
         self._botoes_colunas.clear()
-        self._botoes_escala.clear()
         backdrop, self._backdrop = self._backdrop, None
         cartao_modal.descartar(backdrop)

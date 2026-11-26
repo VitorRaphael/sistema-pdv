@@ -12,12 +12,12 @@ from gestor_comercial.ui.views.configuracoes_view import ConfiguracoesView
 
 
 def test_a_tela_abre_com_o_que_esta_gravado(qapp, auth):
-    auth.loja_config.salvar_dados_da_loja("Solvix Lanches", "(11) 98765-4321", "Campinas", "SP")
+    auth.loja_config.salvar_dados_da_loja("Solvix Lanches", "Campinas", "SP")
 
     tela = ConfiguracoesView(auth)
 
     assert tela._campo_nome_loja.text() == "Solvix Lanches"
-    assert tela._campo_telefone.text() == "(11) 98765-4321"
+    assert not hasattr(tela, "_campo_telefone"), "o telefone da loja saiu (2026-11-26)"
     assert tela._campo_cidade.text() == "Campinas"
     assert tela._campo_uf.text() == "SP"
 
@@ -25,7 +25,6 @@ def test_a_tela_abre_com_o_que_esta_gravado(qapp, auth):
 def test_salvar_grava_e_devolve_os_campos_normalizados(qapp, auth):
     tela = ConfiguracoesView(auth)
     tela._campo_nome_loja.setText("  Solvix   Lanches ")
-    tela._campo_telefone.setText("(11) 98765-4321")
     tela._campo_cidade.setText("Campinas")
     tela._campo_uf.setText("sp")
 

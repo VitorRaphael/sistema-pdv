@@ -761,3 +761,55 @@ def test_as_colunas_efetivas_nao_passam_do_que_a_bobina_imprime(colunas, bobina_
     cadastro.colunas, cadastro.bobina_mm, cadastro.nome = colunas, bobina_mm, "Cozinha"
 
     assert impressora_escpos.colunas_efetivas(cadastro) == efetivas
+
+
+# ---------------------------------------------------------------------------
+# Fonte cheia: os itens da conta maiores, na nota condensada (2026-11-26)
+# ---------------------------------------------------------------------------
+
+FONTE_CHEIA = b"\x1bM\x00"
+
+
+def test_a_linha_de_fonte_cheia_sai_na_fonte_a_e_a_seguinte_volta_a_b():
+    textos = ["PRECO", "X-Burger   20,00 001   20,00", "Subtotal"]
+    saida = _bytes_do_cupom(
+        [BlocoTexto(textos[0]), BlocoTexto(textos[1], fonte_cheia=True), BlocoTexto(textos[2])],
+        condensada=True,
+    )
+
+    antes, item, depois = _pedacos_por_texto(saida, textos)
+    assert FONTE_CONDENSADA in antes
+    assert FONTE_CHEIA in item and FONTE_CONDENSADA not in item
+    assert FONTE_CONDENSADA in depois
+
+
+def test_sem_condensada_a_fonte_cheia_nao_manda_comando():
+    assert b"\x1bM" not in _bytes_do_cupom([BlocoTexto("X-Burger", fonte_cheia=True)])
+
+
+@pytest.mark.parametrize(
+    ("colunas", "bobina_mm", "cheia"),
+    [(64, 80, 48), (80, 80, 48), (48, 80, 48), (42, 58, 32), (32, 58, 32)],
+)
+def test_colunas_da_fonte_cheia(colunas, bobina_mm, cheia):
+    impressora = impressora_falsa(colunas=colunas, bobina_mm=bobina_mm)
+    assert impressora_escpos.colunas_da_fonte_cheia(impressora) == cheia
+
+
+def test_a_fonte_cheia_atravessa_a_fila_de_contingencia():
+    documento = [BlocoTexto("X-Burger", fonte_cheia=True), BlocoTexto("Subtotal")]
+
+    volta = impressora_escpos.documento_de_json(impressora_escpos.documento_para_json(documento))
+
+    assert [b.fonte_cheia for b in volta] == [True, False]
+    assert impressora_escpos.documento_de_json('[{"texto": "antigo"}]')[0].fonte_cheia is False
+
+
+def test_a_linha_de_fonte_cheia_sai_em_altura_dupla_sem_perder_coluna():
+    """GS ! 0x01: altura 2, largura 1. A linha seguinte volta ao normal."""
+    textos = ["X-Burger   20,00 001   20,00", "Subtotal"]
+    saida = _bytes_do_cupom([BlocoTexto(textos[0], fonte_cheia=True), BlocoTexto(textos[1])], condensada=True)
+
+    item, depois = _pedacos_por_texto(saida, textos)
+    assert b"\x1d!\x01" in item
+    assert TAMANHO_NORMAL in depois
