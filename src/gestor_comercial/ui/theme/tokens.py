@@ -27,18 +27,13 @@ TEMA_ESCURO_LOGIN: dict[str, str] = {
         "qradialgradient(cx:0.26, cy:0.42, radius:0.88, fx:0.24, fy:0.38, "
         "stop:0 rgba(229, 169, 60, 0.24), stop:0.42 rgba(47, 91, 214, 0.14), stop:1 #000000)"
     ),
-    "painel_terminal_fundo": (
-        "qradialgradient(cx:0.74, cy:0.42, radius:0.88, fx:0.76, fy:0.38, "
-        "stop:0 rgba(192, 132, 252, 0.18), stop:0.42 rgba(192, 132, 252, 0.07), stop:1 #101010)"
-    ),
+    # Lado do terminal liso, sem halo (2026-11-26, pedido do Vitor).
+    "painel_terminal_fundo": "#101010",
     "marca_acento_texto": "#E5A93C",
     "tecla_borda_baixo": "1px solid #242220",
     "canto_azul": "#2f5bd6",
     "halo_centro": "rgba(229, 169, 60, 0.24)",
     "halo_meio": "rgba(47, 91, 214, 0.14)",
-    # Halo roxo do painel do terminal (espelho do halo laranja da marca).
-    "halo_roxo_centro": "rgba(192, 132, 252, 0.18)",
-    "halo_roxo_meio": "rgba(192, 132, 252, 0.07)",
     "superficie": "#161514",
     "superficie_2": "#1C1B19",
     "borda": "#242220",
@@ -48,9 +43,11 @@ TEMA_ESCURO_LOGIN: dict[str, str] = {
     "acento": "#E5A93C",
     "acento_hover": "#F0B854",
     "acento_texto": "#0C0E12",
-    "roxo_marca": "#C084FC",
-    "roxo_suave": "#261A30",
-    "roxo_borda": "rgba(192, 132, 252, 0.30)",
+    # Detalhes do cartão de autenticação e do selo (2026-11-26: o roxo saiu do
+    # login a pedido do Vitor, só o laranja da marca fica).
+    "destaque_login": "#E5A93C",
+    "destaque_login_suave": "#261E14",
+    "destaque_login_borda": "rgba(229, 169, 60, 0.30)",
     "sucesso": "#22c55e",
     "perigo": "#DC2626",
     "perigo_hover": "#ef4444",
@@ -71,23 +68,18 @@ TEMA_CLARO_LOGIN: dict[str, str] = {
     "bg_terminal": "#F3EFE6",
     "divisor_vertical": "#E4DDD0",
     # Login claro: degradê linear diagonal laranja->branco na marca (vetor de
-    # direção) e halo roxo forte no terminal; teclas com relevo (borda inferior).
+    # direção) e terminal liso, sem halo; teclas com relevo (borda inferior).
+    # O roxo e o halo do terminal saíram em 2026-11-26 (pedido do Vitor).
     "painel_marca_fundo": (
         "qlineargradient(x1:0, y1:0, x2:1, y2:1, "
         "stop:0 #FF8A1F, stop:0.30 #FFA652, stop:0.62 #FFFFFF, stop:1 #FFFFFF)"
     ),
-    "painel_terminal_fundo": (
-        "qradialgradient(cx:0.74, cy:0.42, radius:0.72, fx:0.74, fy:0.42, "
-        "stop:0 #A24FD0, stop:0.35 #C9A0E6, stop:0.75 #E9DDF0, stop:1 #F3EFE6)"
-    ),
+    "painel_terminal_fundo": "#F3EFE6",
     "marca_acento_texto": "#C2560A",
     "tecla_borda_baixo": "3px solid #C4B9A6",
     "canto_azul": "rgba(234, 126, 30, 0.50)",
     "halo_centro": "rgba(234, 126, 30, 0.50)",
     "halo_meio": "rgba(244, 162, 82, 0.24)",
-    # Halo roxo Scooby do painel do terminal (espelho do halo laranja da marca).
-    "halo_roxo_centro": "rgba(123, 63, 160, 0.40)",
-    "halo_roxo_meio": "rgba(150, 95, 190, 0.18)",
     "superficie": "#FFFFFF",
     "superficie_2": "#F2EDE3",
     "borda": "#DCD3C4",
@@ -97,9 +89,9 @@ TEMA_CLARO_LOGIN: dict[str, str] = {
     "acento": "#EA7E1E",
     "acento_hover": "#D46B10",
     "acento_texto": "#FFFFFF",
-    "roxo_marca": "#6B21A8",
-    "roxo_suave": "#EFE2FA",
-    "roxo_borda": "#C49AE6",
+    "destaque_login": "#C2560A",
+    "destaque_login_suave": "#FDEBD6",
+    "destaque_login_borda": "#F4B27A",
     "sucesso": "#16A34A",
     "perigo": "#DC2626",
     "perigo_hover": "#B91C1C",
@@ -643,13 +635,14 @@ TEMA_CLARO: dict[str, str] = {
     "aviso": "#C25E0A",
     "ciano_metrica": "#2563EB",
     # Cards de mesa (experimento do Vitor, 2026-11-24): LIVRE em verde vivo e
-    # claro, com número e tag verdes (o preto pesava); OCUPADA toda laranja
-    # Scooby (fundo, borda, número e tag).
+    # claro, com número e tag verdes (o preto pesava). OCUPADA voltou ao
+    # vermelho em 2026-11-26 (pedido do Vitor): o laranja Scooby se confundia
+    # com os botões da marca. Fundo, borda, número e tag vermelhos.
     "mesa_bg": "#FFFFFF",
-    "mesa_ocupada_bg": "#FFEDD5",
-    "mesa_ocupada_borda": "#EA7E1E",
-    "mesa_ocupada_texto": "#C2410C",
-    "mesa_ocupada_tag": "#C2410C",
+    "mesa_ocupada_bg": "#FEE2E2",
+    "mesa_ocupada_borda": "#DC2626",
+    "mesa_ocupada_texto": "#B91C1C",
+    "mesa_ocupada_tag": "#B91C1C",
     "mesa_livre_bg": "#DCFCE7",
     # Logo isométrico (fallback caso falte `resources/icons/scooby-logo.png`).
     "logo_clara": "#FDE4C8",

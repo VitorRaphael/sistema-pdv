@@ -162,19 +162,21 @@ def _seletores_que_leem(chave: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-# Experimento do Vitor (2026-11-24): no tema claro a mesa ocupada é toda laranja
-# Scooby e a fechando toda roxa; o escuro segue no Vermelho Ferrari.
+# O tema claro teve a mesa ocupada laranja Scooby (2026-11-24); voltou ao
+# vermelho em 2026-11-26, a pedido do Vitor. Os dois temas pintam de vermelho.
 LARANJA_SCOOBY = "#EA7E1E"
-ROXO_SCOOBY = "#7B3FA0"
 
 
 def test_a_mesa_ocupada_escura_segue_no_vermelho_ferrari():
     assert PALETAS["escuro"]["mesa_ocupada_borda"] == VERMELHO_FERRARI
 
 
-def test_o_tema_claro_pinta_ocupada_de_laranja():
+def test_o_tema_claro_pinta_ocupada_de_vermelho():
     claro = PALETAS["claro"]
-    assert claro["mesa_ocupada_borda"] == LARANJA_SCOOBY
+    assert claro["mesa_ocupada_borda"] == VERMELHO_FERRARI
+    assert LARANJA_SCOOBY.lower() not in {
+        valor.lower() for chave, valor in claro.items() if chave.startswith("mesa_ocupada_")
+    }
 
 
 @pytest.mark.parametrize("nome", sorted(PALETAS))

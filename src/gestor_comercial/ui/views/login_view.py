@@ -206,9 +206,9 @@ def _construir_qss(t: dict[str, str]) -> str:
         border-right: 1px solid {t['divisor_vertical']};
     }}
     QLabel#loginMarcaSelo {{
-        color: {t['roxo_marca']};
-        background: {t['roxo_suave']};
-        border: 1.5px solid {t['roxo_borda']};
+        color: {t['destaque_login']};
+        background: {t['destaque_login_suave']};
+        border: 1.5px solid {t['destaque_login_borda']};
         border-radius: 14px;
         padding: 6px 16px;
         font-size: 13px;
@@ -223,31 +223,31 @@ def _construir_qss(t: dict[str, str]) -> str:
     QLabel#loginRodapeMarca {{ color: {t['texto']}; font-size: 13px; font-weight: 700; }}
     QLabel#loginRodapeTags {{ color: {t['texto_fraquissimo']}; font-size: 10px; font-weight: 600; letter-spacing: 1px; }}
 
-    /* Halo roxo no lado do terminal: o espelho do halo laranja da marca. */
+    /* Lado do terminal liso: só o lado da marca tem degradê. */
     QFrame#loginPainelTerminal {{
         background: {t['painel_terminal_fundo']};
     }}
     QFrame#loginCartao {{
         background: {t['superficie']};
-        border: 1.5px solid {t['roxo_borda']};
+        border: 1.5px solid {t['destaque_login_borda']};
         border-radius: 18px;
     }}
-    QLabel#loginTerminalId {{ color: {t['roxo_marca']}; font-weight: 700; font-size: 10px; letter-spacing: 2px; }}
-    QLabel#loginTerminalTitulo {{ color: {t['roxo_marca']}; font-size: 20px; font-weight: 700; }}
+    QLabel#loginTerminalId {{ color: {t['destaque_login']}; font-weight: 700; font-size: 10px; letter-spacing: 2px; }}
+    QLabel#loginTerminalTitulo {{ color: {t['destaque_login']}; font-size: 20px; font-weight: 700; }}
     QLabel#loginStatusOnline {{
         color: {t['sucesso']};
         background: transparent;
-        border: 1px solid {t['roxo_borda']};
+        border: 1px solid {t['destaque_login_borda']};
         border-radius: 10px;
         padding: 3px 10px;
         font-size: 10px;
         font-weight: 600;
         letter-spacing: 1px;
     }}
-    QLabel#loginCampoRotulo {{ color: {t['roxo_marca']}; font-weight: 600; font-size: 10px; letter-spacing: 1px; }}
+    QLabel#loginCampoRotulo {{ color: {t['destaque_login']}; font-weight: 600; font-size: 10px; letter-spacing: 1px; }}
     QPushButton#loginVerPin {{
         background: transparent;
-        color: {t['roxo_marca']};
+        color: {t['destaque_login']};
         border: none;
         font-size: 10px;
         letter-spacing: 1px;
@@ -264,7 +264,7 @@ def _construir_qss(t: dict[str, str]) -> str:
         color: {t['texto']};
         font-size: 14px;
     }}
-    QComboBox#loginOperador:focus, QLineEdit#loginPin:focus {{ border: 1.5px solid {t['roxo_marca']}; }}
+    QComboBox#loginOperador:focus, QLineEdit#loginPin:focus {{ border: 1.5px solid {t['destaque_login']}; }}
     QLineEdit#loginPin {{ font-size: 22px; letter-spacing: 6px; }}
     QComboBox#loginOperador::drop-down {{ border: none; width: 20px; }}
     QComboBox#loginOperador::down-arrow {{ image: none; width: 0px; height: 0px; }}
@@ -301,8 +301,8 @@ def _construir_qss(t: dict[str, str]) -> str:
         font-weight: 600;
         padding: 14px 0px;
     }}
-    QPushButton#loginTecla:hover {{ background: {t['roxo_suave']}; border: 1px solid {t['roxo_borda']}; }}
-    QPushButton#loginTecla:pressed {{ background: {t['roxo_marca']}; color: #FFFFFF; }}
+    QPushButton#loginTecla:hover {{ background: {t['destaque_login_suave']}; border: 1px solid {t['destaque_login_borda']}; }}
+    QPushButton#loginTecla:pressed {{ background: {t['destaque_login']}; color: #FFFFFF; }}
     QPushButton#loginTecla[apagar="true"] {{ color: {t['perigo']}; }}
 
     QPushButton#loginConfirmar {{
