@@ -70,8 +70,19 @@ def registrar_tratadores(app: FastAPI) -> None:
     """Pendura no app os três tratadores: negócio, corpo malformado e o resto."""
 
     @app.exception_handler(GestorComercialError)
-    async def _erro_de_negocio(_: Request, erro: GestorComercialError) -> JSONResponse:
+    async def _erro_de_negocio(requisicao: Request, erro: GestorComercialError) -> JSONResponse:
         status = _status_de(erro)
+        # A recusa fica no log com rota e motivo (nunca o token, que vai no
+        # cabeçalho): sem esta linha, um pedido do tablet recusado com 409 não
+        # deixava rastro nenhum no PDV, e "não chegou" não tinha como ser lido.
+        logger_do_app().warning(
+            "API recusou %s %s com %d (%s): %s",
+            requisicao.method,
+            requisicao.url.path,
+            status,
+            type(erro).__name__,
+            erro,
+        )
         return JSONResponse(
             status_code=status,
             content=corpo(
