@@ -17,6 +17,7 @@ import { Dimensions, StyleSheet } from 'react-native';
 import { Cardapio, PedidoTotemAceito, PreviaTotem, Saude, VitrineTotem } from '../contrato';
 import { FalhaDoNucleo } from '../nucleo';
 import { FluxoDoTotem } from '../telas/totem/FluxoDoTotem';
+import { AVISO_SEM_NOME } from '../telas/totem/TotemNome';
 
 jest.mock('expo-crypto', () => {
   let n = 0;
@@ -246,6 +247,29 @@ describe('FluxoDoTotem', () => {
 
     await irParaCardapio('Para levar');
     expect(screen.getByText('🛍️ Para levar')).toBeTruthy();
+  });
+
+  it('na tela do nome o teclado já abre, e confirmar sem nome avisa em vez de ficar mudo', async () => {
+    await montar();
+    await irParaCardapio();
+    await xTudoComBacon();
+    await finalizarAteONome();
+
+    // Teclado aberto sem precisar tocar no campo
+    expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
+    expect(screen.queryByText(AVISO_SEM_NOME)).toBeNull();
+
+    // O botão responde sem nome: explica o que falta e não envia nada
+    await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
+    expect(screen.getByText(AVISO_SEM_NOME)).toBeTruthy();
+    expect(mockNucleo.criarPedidoTotem).not.toHaveBeenCalled();
+
+    // Começou a digitar, o aviso sai; com nome, o pedido vai
+    await digitarNoTecladoDoTotem('Ana');
+    expect(screen.queryByText(AVISO_SEM_NOME)).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Confirmar pedido'));
+    expect(await screen.findByText('T-017')).toBeTruthy();
+    expect(mockNucleo.criarPedidoTotem.mock.calls[0][1].nome_cliente).toBe('Ana');
   });
 
   it('percorre o pedido inteiro: adicional pela folha, sugestão, revisão, nome e confirmado', async () => {
@@ -650,6 +674,9 @@ describe('FluxoDoTotem', () => {
     await xTudoComBacon();
     await finalizarAteONome();
 
+    // Já chega aberto (2026-11-28); fechado, o toque no campo reabre
+    expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Fechar teclado'));
     expect(screen.queryByLabelText('Teclado do totem')).toBeNull();
     await fireEvent.press(screen.getByLabelText('Digite seu nome'));
     expect(screen.getByLabelText('Teclado do totem')).toBeTruthy();

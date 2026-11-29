@@ -5,6 +5,9 @@ import { temaTotem } from '../../totem/tema';
 import { TecladoNomeTotem } from './TecladoNomeTotem';
 
 const MAX_NOME = 40;
+
+/** Mostrado ao tocar em confirmar sem nome: o botão nunca fica "morto" sem explicar o porquê. */
+export const AVISO_SEM_NOME = 'Digite seu nome para confirmar o pedido.';
 const LOGO_SCOOBY = require('../../../assets/scooby-logo.png');
 
 type Props = {
@@ -45,12 +48,20 @@ export function TotemNome({
   erro = null,
 }: Props) {
   const [nome, setNome] = useState(nomeInicial);
-  const [tecladoAberto, setTecladoAberto] = useState(false);
+  // O teclado já abre: no ensaio de 2026-11-28 o botão desligado sem nome
+  // passou por "pedido que não envia", sem nada na tela dizendo o que faltava.
+  const [tecladoAberto, setTecladoAberto] = useState(true);
+  const [faltaNome, setFaltaNome] = useState(false);
   const nomeLimpo = nome.trim();
 
   function continuar() {
     aoInteragir();
-    if (!nomeLimpo || enviando) return;
+    if (enviando) return;
+    if (!nomeLimpo) {
+      setFaltaNome(true);
+      setTecladoAberto(true);
+      return;
+    }
     aoAvancar(nomeLimpo);
   }
 
@@ -61,6 +72,7 @@ export function TotemNome({
 
   function digitar(caractere: string) {
     aoInteragir();
+    setFaltaNome(false);
     setNome((atual) => acrescentarCaractere(atual, caractere));
   }
 
@@ -128,9 +140,9 @@ export function TotemNome({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={labelBotao}
-              disabled={!nomeLimpo || enviando}
+              disabled={enviando}
               onPress={continuar}
-              style={[estilos.botao, (!nomeLimpo || enviando) && estilos.botaoDesligado]}
+              style={[estilos.botao, enviando && estilos.botaoDesligado]}
             >
               {enviando ? (
                 <ActivityIndicator color="#FFFFFF" />
@@ -140,7 +152,13 @@ export function TotemNome({
             </Pressable>
           </View>
 
-          {erro ? <Text style={estilos.erro}>{erro}</Text> : null}
+          {faltaNome && !nomeLimpo ? (
+            <Text accessibilityRole="alert" style={estilos.erro}>
+              {AVISO_SEM_NOME}
+            </Text>
+          ) : erro ? (
+            <Text style={estilos.erro}>{erro}</Text>
+          ) : null}
 
           {aoVoltar && !tecladoAberto ? (
             <Pressable
