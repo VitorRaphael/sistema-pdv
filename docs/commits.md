@@ -9,6 +9,12 @@ aconteceu. Os diários (`docs/V2.md`, `REMASTERIZACAO-V1.md`) guardam o porquê 
 profundidade; o `git log` tem que responder, sozinho e em uma tela, a três
 perguntas: *o que mudou*, *de que parte do projeto* e *em que fase*.
 
+## Antes de tudo: integridade
+
+O repositório é público. Nenhum commit pode trazer dado pessoal real, segredo
+ou arquivo pessoal ou de IA, e os hooks em `.githooks/` mais o CI `Integridade`
+bloqueiam isso. Regras em [`docs/integridade.md`](integridade.md).
+
 ## A forma
 
 ```
