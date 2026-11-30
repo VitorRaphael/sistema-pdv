@@ -4,7 +4,7 @@
  * Menu. A aba Avisos mostra quantos ainda não foram vistos.
  *
  * A navegação segue como estado local aqui, no mesmo espírito do `App.tsx`
- * (sem Expo Router; ver `mobile/AGENTS.md`). As ferramentas que não ficam na
+ * (sem Expo Router; ver `mobile/README.md`). As ferramentas que não ficam na
  * barra (Vendas, Financeiro, Produtos, Funcionários, Desempenho, Horários)
  * abrem pelo Menu ou pelos atalhos da Visão Geral, com uma barra de "Voltar"
  * no topo e a aba Menu acesa.

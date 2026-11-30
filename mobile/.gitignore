@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Variáveis locais (chave do Firebase etc.); o modelo é o .env.example
+.env
+.env.*.local
