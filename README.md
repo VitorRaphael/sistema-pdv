@@ -1,8 +1,19 @@
 # Sistema PDV
 
+[![Testes](https://github.com/VitorRaphael/sistema-pdv/actions/workflows/testes.yml/badge.svg?branch=main)](https://github.com/VitorRaphael/sistema-pdv/actions/workflows/testes.yml)
+[![Integridade](https://github.com/VitorRaphael/sistema-pdv/actions/workflows/integridade.yml/badge.svg?branch=main)](docs/integridade.md)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-propriet%C3%A1ria-lightgrey)
+
 Sistema de gestão feito para um negócio real: o food truck da minha família.
 Começou como um PDV desktop offline e virou um ecossistema com app do garçom,
 totem de autoatendimento, espelho na nuvem e app do dono.
+
+> 🇺🇸 **In English:** a point-of-sale ecosystem built for my family's food truck
+> and in daily use there: an offline-first desktop POS (Python/PySide6, SQLite),
+> a local API (FastAPI) for the waiter app and a self-service kiosk (React
+> Native), and a one-way cloud mirror (Firebase) for the owner's dashboard.
+> 3,300+ automated tests. Proprietary code, public for evaluation only.
 
 > **Código proprietário: todos os direitos reservados.** O repositório é
 > público só para leitura e avaliação. Não é open source; veja [`LICENSE`](LICENSE).
@@ -30,8 +41,9 @@ totem de autoatendimento, espelho na nuvem e app do dono.
   executável é um `.exe` único gerado com PyInstaller.
 - **Contrato antes da rota.** Toda mudança na API local começa no contrato
   documentado em [`docs/mobile/contrato-da-api.md`](docs/mobile/contrato-da-api.md).
-- **Testado.** Milhares de testes (pytest no Núcleo, Jest no mobile) e
-  migrações de banco versionadas com Alembic.
+- **Testado.** Mais de 4.000 testes automatizados (3.380 em pytest no Núcleo e
+  657 em Jest no mobile), rodando no CI a cada push, e migrações de banco
+  versionadas com Alembic.
 
 ## Telas
 
