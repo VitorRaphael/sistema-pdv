@@ -184,7 +184,7 @@ def main() -> int:
             # impede o PDV de abrir: se não subiu, `subir` devolve `None`,
             # registra o motivo no `gestor.log` e a seção de pareamento explica
             # ao dono que o celular não vai conectar hoje. A regra que não cai
-            # (`Projeto Turing.md`): o caixa não depende de rede.
+            # (`docs/nucleo-pdv/arquitetura.md`): o caixa não depende de rede.
             #
             # Cada requisição abre a SUA Session (ver `api/contexto.py`) — a
             # `uow` daqui é do Qt e não atravessa thread.

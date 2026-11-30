@@ -6,7 +6,7 @@ embutido e um servidor que derruba o caixa:
 **1. Ele nunca impede o PDV de abrir.** Porta ocupada, rede estranha, uvicorn
 que não sobe: registra no `gestor.log`, avisa quem chamou e o PDV segue
 vendendo. O pai do Vitor não pode ficar sem caixa porque o Wi-Fi está esquisito
-— é a regra que não cai (`Projeto Turing.md`).
+— é a regra que não cai (`docs/nucleo-pdv/arquitetura.md`).
 
 **2. Ele não segura o fechamento do programa.** `daemon=True` e nada de
 `join()` no encerramento: quando a janela fecha, o processo morre e a thread vai

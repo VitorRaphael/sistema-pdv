@@ -4,7 +4,8 @@
  *
  * **Por que isto é um módulo e não seis constantes dentro do `firebase.ts`.**
  * Os valores vêm do `app.json` (`expo.extra.firebase`), que é texto que um
- * humano preenche depois de criar o app Web no console — ver
+ * humano preenche depois de criar o app Web no console; a `apiKey` entra pelo
+ * `app.config.js`, lida do `mobile/.env` (fora do git) — ver
  * `docs/nuvem/configurar-firebase.md`. Preenchido pela metade é o caso que
  * acontece de verdade, e o SDK do Firebase reage a campo faltando com erro de
  * rede no meio do login, dentro de um `try` qualquer, horas depois. Aqui a
@@ -14,9 +15,9 @@
  * **Estes valores não são segredo.** A configuração Web do Firebase viaja
  * dentro de qualquer app que o use e o Google documenta isso: o que protege os
  * dados são as regras do Firestore (etapa 4 do documento acima) e o Auth, não
- * o sigilo da `apiKey`. É por isso que ela pode morar no `app.json`, que está
- * no repositório — ao contrário da chave da service account do PDV, que dá
- * escrita e por isso nunca entra aqui.
+ * o sigilo da `apiKey`. Mesmo assim ela fica fora do repositório público (no
+ * `mobile/.env`), e a chave da service account do PDV, que dá escrita, nunca
+ * entra aqui.
  */
 
 import Constants from 'expo-constants';

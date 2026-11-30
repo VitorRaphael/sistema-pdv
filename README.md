@@ -1,60 +1,79 @@
-# Projeto Turing
+# PDV Offline
 
-Ecossistema de gestão para o food truck do meu pai. Nasceu como um PDV desktop
-offline e hoje tem três partes:
+Sistema de gestão feito para um negócio real: o food truck da minha família.
+Começou como um PDV desktop offline e virou um ecossistema com app do garçom,
+totem de autoatendimento, espelho na nuvem e app do dono.
 
-| Parte | O que é | Situação |
+> **Código proprietário: todos os direitos reservados.** O repositório é
+> público só para leitura e avaliação. Não é open source; veja [`LICENSE`](LICENSE).
+
+![Arquitetura do ecossistema](docs/imagens/arquitetura.png)
+
+## As partes
+
+| Parte | O que faz | Stack |
 |---|---|---|
-| **Núcleo** (este código) | PDV desktop em Python, 100% offline, e servidor da rede local | V1 em produção; V2 Fase 1 em andamento |
-| **App do Atendente** | React Native, o garçom lança na mesa pelo Wi-Fi | V2 Fase 2 |
-| **Nuvem + App do Dono** | Firebase, dashboards e acesso remoto | V2 Fases 3 e 4 |
+| **Núcleo (PDV desktop)** | Caixa, mesas, comandas, pagamentos, cardápio, relatórios e impressão térmica. Roda 100% offline numa máquina fraca. Em uso na loja. | Python, PySide6, SQLAlchemy + Alembic, SQLite, python-escpos |
+| **Servidor da rede local** | API que o PDV sobe para os apps do salão, com pareamento por QR e token por aparelho. | FastAPI, uvicorn |
+| **App do Atendente e Totem** | O garçom lança o pedido na mesa; o cliente monta o próprio pedido no tablet. Tudo pelo Wi-Fi da loja, sem internet. | React Native, Expo, TypeScript |
+| **Nuvem e App do Dono** | Cópia assíncrona e de mão única das vendas encerradas; dashboards para o dono acompanhar de fora. | Firebase (Auth + Firestore) |
 
-O mapa do ecossistema, com o porquê de cada parte, está em
-[`Projeto Turing.md`](Projeto%20Turing.md).
+## Decisões de engenharia
 
-## O Núcleo
+- **O caixa nunca depende da internet.** A nuvem é um espelho assíncrono: se a
+  rede cair, a venda continua e o envio é retomado depois.
+- **Dinheiro é `Decimal` no PDV e `string` na API.** O app mobile nunca faz
+  conta com dinheiro; quem calcula é o Núcleo.
+- **Impressora com defeito não derruba venda.** A impressão roda isolada e roteada
+  por categoria (cozinha, bar, balcão) em impressoras ESC/POS.
+- **Feito para hardware fraco.** Nada de dependências pesadas no PDV; o
+  executável é um `.exe` único gerado com PyInstaller.
+- **Contrato antes da rota.** Toda mudança na API local começa no contrato
+  documentado em [`docs/mobile/contrato-da-api.md`](docs/mobile/contrato-da-api.md).
+- **Testado.** Milhares de testes (pytest no Núcleo, Jest no mobile) e
+  migrações de banco versionadas com Alembic.
 
-PDV desktop standalone, feito para rodar 100% offline em uma máquina fraca no food truck do meu pai.
+## Telas
 
-**Este é um projeto próprio e independente**, com seu próprio repositório e código-fonte — não é uma alteração do [Gestor Comercial](../GESTOR%20COMERCIAL) original (Java/Spring Boot). O que ele faz é portar as regras de negócio e a identidade visual já validadas do Gestor Comercial para uma stack Python. O projeto Java/Spring Boot continua existindo e não é tocado por este trabalho.
+| PDV: salão | PDV: comanda |
+|---|---|
+| ![Salão](docs/imagens/pdv-salao.png) | ![Comanda](docs/imagens/pdv-comanda.png) |
 
-## Por quê
+| Totem de autoatendimento | Dashboard mensal |
+|---|---|
+| ![Totem](docs/imagens/totem-cardapio.png) | ![Dashboard](docs/imagens/pdv-dashboard.png) |
 
-O Gestor Comercial original resolve o problema certo, mas sua arquitetura (Spring Boot + PWA em rede local) exige mais hardware e uma rede estável do que a máquina do food truck oferece. Em vez de esperar um SaaS completo amadurecer, este projeto entrega uma versão enxuta e real primeiro: um executável único, sem instalação, que funciona mesmo se o Wi-Fi cair no meio do expediente.
+<p align="center"><img src="docs/imagens/atendente-salao.png" alt="App do Atendente" width="260"></p>
 
-## Stack
-
-| Camada | Tecnologia | Papel |
-|---|---|---|
-| Interface | **PySide6** | Telas desktop (Qt/LGPL), réplica visual do front-end web já validado |
-| Regras de negócio | Python puro | Camada de serviços — troco, fechamento de caixa, cancelamentos |
-| Persistência | **SQLAlchemy** + **Alembic** | ORM (equivalente ao JPA/Hibernate) + migrações versionadas de schema |
-| Banco | **SQLite** | Arquivo local único, sem servidor de banco |
-| Impressão | **python-escpos** | Comandos ESC/POS para a impressora térmica da comanda |
-| Empacotamento | **PyInstaller** | Gera o `.exe` final para a máquina do food truck |
-
-## Escopo da V1 (MVP)
-
-Autenticação por PIN, Mesas, Comandas, Itens de Comanda, Pagamentos (com troco e consumo interno), Caixa (abertura/fechamento/sangria/reforço), Cardápio (Produtos/Categorias/Combos) e Impressão roteada por categoria.
-
-**Fora da V1** (backlog, nesta ordem de prioridade): app mobile para atendentes, Controle de Estoque, Ficha Técnica.
-
-Detalhes completos de requisitos, regras de negócio e diagramas em [`docs/nucleo-pdv/arquitetura.md`](docs/nucleo-pdv/arquitetura.md).
+Todas as telas são de um ambiente de teste com dados fictícios.
 
 ## Rodando localmente
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -e .
+# Núcleo (Python 3.11+)
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
 alembic upgrade head
-python -m gestor_comercial.main
+gestor-comercial
+
+# Testes
+pytest -q
+
+# App mobile
+cd mobile
+cp .env.example .env   # preencha a chave Web do Firebase (só o app do dono usa)
+npm install && npx expo start
 ```
 
-## Estrutura do projeto
+## Documentação
 
-Ver árvore completa e responsabilidade de cada camada em [`docs/nucleo-pdv/arquitetura.md`](docs/nucleo-pdv/arquitetura.md#árvore-de-pastas).
+- Arquitetura e regras de negócio do PDV: [`docs/nucleo-pdv/arquitetura.md`](docs/nucleo-pdv/arquitetura.md)
+- App mobile: [`mobile/README.md`](mobile/README.md)
+- Nuvem: [`docs/nuvem/`](docs/nuvem/)
 
-## Progresso
+## Histórico
 
-Acompanhado em [`docs/nucleo-pdv/TODO.md`](docs/nucleo-pdv/TODO.md).
+O projeto nasceu em agosto de 2026 como *Gestor Comercial Python*, uma
+reescrita do meu PDV em Java/Spring Boot pensada para a máquina da loja, e foi
+chamado de *Projeto Turing* quando ganhou os apps e a nuvem (é o nome que
+aparece em vários commits). O histórico de commits é contínuo desde o primeiro dia.

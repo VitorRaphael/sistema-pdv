@@ -2,7 +2,7 @@
  * Os ícones de traço do app do dono.
  *
  * Desenhados aqui, em SVG, e não um pacote de ícones: formas simples na grade
- * 24×24 com traço limpo, sem inflar dependências (`mobile/AGENTS.md`).
+ * 24×24 com traço limpo, sem inflar dependências (`mobile/README.md`).
  *
  * Só o lado do dono importa este arquivo: o celular do garçom não carrega o
  * `react-native-svg`.

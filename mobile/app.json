@@ -28,7 +28,6 @@
     },
     "extra": {
       "firebase": {
-        "apiKey": "CHAVE_REMOVIDA_DO_HISTORICO",
         "authDomain": "projeto-turing.firebaseapp.com",
         "projectId": "projeto-turing",
         "appId": "1:565076099077:web:5473fdb3288bba42c59c6c"

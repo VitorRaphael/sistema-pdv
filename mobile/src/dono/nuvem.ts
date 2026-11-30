@@ -19,7 +19,7 @@
  * não há como a tela achar que pode ler o que o banco vai recusar.
  *
  * **O dinheiro continua chegando como texto e sendo exibido como veio.** Vale
- * aqui a mesma regra do app do atendente (`mobile/AGENTS.md`): o espelho grava
+ * aqui a mesma regra do app do atendente (`mobile/README.md`): o espelho grava
  * `"146.00"` como `string` justamente para o centavo não virar
  * `0.30000000000000004` no caminho. Nada neste módulo converte valor para
  * número.
