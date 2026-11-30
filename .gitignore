@@ -72,3 +72,21 @@ docs/Detalhamento-Tecnico-2.6.pdf
 docs/mobile/apresentacao.md
 docs/mobile/entrega-04/
 fotos app dono mobile/
+
+# Configurações pessoais e de IA: ficam só na máquina (ver docs/integridade.md)
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+CONTEXT.md
+/Projeto Turing.md
+.claude/
+.gemini/
+/cerebro/
+/docs/auditoria/
+/docs/app-totem/PROMPT-AGY*.md
+relatorios-agy/
+/docs/nucleo-pdv/historico/diario-context*
+/docs/midia-linkedin/
+.env
+.env.*
+!.env.example
