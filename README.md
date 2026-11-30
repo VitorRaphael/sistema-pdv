@@ -1,4 +1,4 @@
-# PDV Offline
+# Sistema PDV
 
 Sistema de gestão feito para um negócio real: o food truck da minha família.
 Começou como um PDV desktop offline e virou um ecossistema com app do garçom,
