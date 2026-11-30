@@ -9,11 +9,11 @@ Sistema de gestão feito para um negócio real: o food truck da minha família.
 Começou como um PDV desktop offline e virou um ecossistema com app do garçom,
 totem de autoatendimento, espelho na nuvem e app do dono.
 
-> 🇺🇸 **In English:** a point-of-sale ecosystem built for my family's food truck
-> and in daily use there: an offline-first desktop POS (Python/PySide6, SQLite),
-> a local API (FastAPI) for the waiter app and a self-service kiosk (React
-> Native), and a one-way cloud mirror (Firebase) for the owner's dashboard.
-> 3,300+ automated tests. Proprietary code, public for evaluation only.
+> 🇺🇸 **In English:** a point-of-sale ecosystem built for my family's food truck.
+> The offline-first desktop POS (Python/PySide6, SQLite) is in daily use there;
+> the waiter app and self-service kiosk (React Native, over a local FastAPI) and
+> the owner's cloud dashboard (Firebase) are being rolled out. 4,000+ automated
+> tests. Proprietary code, public for evaluation only.
 
 > **Código proprietário: todos os direitos reservados.** O repositório é
 > público só para leitura e avaliação. Não é open source; veja [`LICENSE`](LICENSE).
